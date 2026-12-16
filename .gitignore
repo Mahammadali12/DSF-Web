@@ -1,0 +1,18 @@
+# This checkout sits inside a local game installation. Opt in source files only.
+/*
+!/.gitignore
+!/README.md
+!/native-port/
+/native-port/*
+!/native-port/*.c
+!/native-port/*.cpp
+!/native-port/*.inc
+!/native-port/*.h
+!/native-port/*.hpp
+!/native-port/*.py
+!/native-port/*.sh
+!/native-port/*.md
+!/native-port/components/
+/native-port/components/*
+!/native-port/components/*.c
+!/native-port/imports_full.txt
