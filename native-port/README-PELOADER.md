@@ -71,8 +71,8 @@ and a desktop OpenGL 3.3 driver with S3TC texture support.
 ## Sound and movies
 
 Install the `ffmpeg` executable with Bink video and audio support. The
-launcher decodes the local movie data and sends Y, Cr and Cb planes back
-to the game's own texture locks. The game controls the frame rate, pause,
+launcher decodes the local movie data and sends Y, Cr, Cb and optional
+full-resolution alpha planes to the game's texture locks. The game controls the frame rate, pause,
 transitions and overlays. The current audio mix selects English dialogue
 and shared music and effects.
 
@@ -113,24 +113,28 @@ Shadows, sky, reflections, some HUD elements and post-processing can
 differ from the original. Some Win32 APIs and online services are stubbed.
 Per-track movie volume controls and some DirectSound operations are stubbed.
 The mixer can drop samples if the sound server falls behind. Tests with
-isolated local profiles have reached gameplay in Chapters 1, 4 and 8
+isolated local profiles have reached gameplay in Chapters 1, 4, 8 and 9
 by selecting chapter starts in a private test copy. This does not verify
 all objectives, save reloads or uninterrupted campaign progression.
 
 ## Testing
 
-`DSF_CAPTURE=/tmp/dsf` writes a PPM every 300 presentations. For regression
+`DSF_CAPTURE=/tmp/dsf` writes a PPM every 300 presentations. Change that
+interval with `DSF_CAPTURE_EVERY`. For regression
 testing only, `DSF_TEST` accepts space-separated triples of start frame,
 SDL key name and hold length in frames. Use underscores for spaces in
 names like `Left_Shift`. It disables VSync through the last scheduled event. Set `DSF_CAPTURE_UNTIL`
 to the last frame to capture. Replays operate
 on the active profile, so use a separate test profile for menu automation.
 
-To exercise resource locks, shader expressions, keyboard input, audio ring
-buffer wrapping and movie frame layout
-from the game directory, run
+Run the following commands in the game directory to exercise resource locks,
+shader expressions, keyboard input, audio ring buffer wrapping and movie
+frame layout. The Python test decodes short samples from the installed
+Chapter 9 movie and a dialogue clip. It checks stereo separation, timing,
+seeking and transparency without opening an audio device.
 
 ```sh
 gcc -m32 -static -nostdlib -ffreestanding -fno-stack-protector -fno-pic -no-pie -fno-builtin -O2 -o /tmp/dsf-resource-test native-port/test_resources.c
 /tmp/dsf-resource-test
+python3 native-port/test_movies.py
 ```

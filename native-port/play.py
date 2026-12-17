@@ -94,7 +94,8 @@ class Movie:
             size -= len(part)
         self.source.seek(0)
         header = struct.unpack('<11I', self.source.read(44))
-        self.w, self.h, self.rate, self.div, _, tracks = header[5:]
+        self.w, self.h, self.rate, self.div, flags, tracks = header[5:]
+        self.alpha = bool(flags & 0x100000)
         self.source.seek(44 + 8 * tracks)
         ids = struct.unpack(f'<{tracks}I', self.source.read(4 * tracks))
         # English dialogue is track 0. Effects/music are shared. Track 9 is Russian.
@@ -112,7 +113,8 @@ class Movie:
     def begin(self):
         stop(self.video)
         stop(self.sound)
-        self.video = self.decoder(['-an', '-pix_fmt', 'yuv420p', '-f', 'rawvideo'])
+        fmt = 'yuva420p' if self.alpha else 'yuv420p'
+        self.video = self.decoder(['-an', '-pix_fmt', fmt, '-f', 'rawvideo'])
         if self.audio and not self.output.disabled:
             # The first track can be mono dialogue. Preserve stereo effects
             # by negotiating stereo for each input before mixing.
@@ -130,9 +132,10 @@ class Movie:
             self.begin()
         y = self.w * self.h
         c = ((self.w + 1)//2) * ((self.h + 1)//2)
+        size = y + 2*c + (y if self.alpha else 0)
         while self.next <= number:
-            pixels = self.video.stdout.read(y + 2*c)
-            if len(pixels) != y + 2*c:
+            pixels = self.video.stdout.read(size)
+            if len(pixels) != size:
                 return None
             if self.sound:
                 end = self.next * 48000 * self.div // self.rate
@@ -142,7 +145,8 @@ class Movie:
                     self.output.write(audio)
             self.next += 1
         view = memoryview(pixels)
-        return view[:y], view[y+c:], view[y:y+c]
+        planes = view[:y], view[y+c:y+2*c], view[y:y+c]
+        return planes + (view[y+2*c:],) if self.alpha else planes
 
     def close(self):
         stop(self.video)

@@ -272,7 +272,9 @@ static void flip(unsigned frame){
     }
     static const unsigned stopCapture=getenv("DSF_CAPTURE_UNTIL")
         ?strtoul(getenv("DSF_CAPTURE_UNTIL"),nullptr,10):~0u;
-    if(getenv("DSF_CAPTURE")&&frame<=stopCapture&&frame%300==0&&w>0&&h>0){
+    static const unsigned captureEvery=getenv("DSF_CAPTURE_EVERY")
+        ?strtoul(getenv("DSF_CAPTURE_EVERY"),nullptr,10):300;
+    if(getenv("DSF_CAPTURE")&&captureEvery&&frame<=stopCapture&&frame%captureEvery==0&&w>0&&h>0){
         std::vector<unsigned char> rgb(w*h*3);
         glPixelStorei(GL_PACK_ALIGNMENT,1);glReadPixels(0,0,w,h,GL_RGB,GL_UNSIGNED_BYTE,rgb.data());
         char name[512];snprintf(name,sizeof(name),"%s-%u.ppm",getenv("DSF_CAPTURE"),frame);

@@ -899,7 +899,11 @@ EXPORT(BinkGetRealtime,s32)(Movie*h,void*o,u32 a){ (void)a;
 EXPORT(BinkGetTrackID,u32)(void*h,u32 t){ return t<32?((Movie*)h)->tracks[t]:0; }
 EXPORT(BinkGetPlatformInfo,u32)(void*h,void*o){ (void)h;(void)o; return 0; }
 EXPORT(BinkGetFrameBuffersInfo,void)(Movie*h,void*o){ u32*q=o;
-    q[0]=2;q[1]=h->w;q[2]=h->h;q[3]=(h->w+1)/2;q[4]=(h->h+1)/2;q[5]=0;for(int i=0;i<2;i++){q[6+i*12]=q[9+i*12]=q[12+i*12]=1;}
+    q[0]=2;q[1]=h->w;q[2]=h->h;q[3]=(h->w+1)/2;q[4]=(h->h+1)/2;q[5]=0;
+    for(int i=0;i<2;i++){
+        q[6+i*12]=q[9+i*12]=q[12+i*12]=1;
+        q[15+i*12]=(h->video_flags&0x100000)!=0;
+    }
 }
 EXPORT(BinkRegisterFrameBuffers,void)(void*h,void*fb){ ((Movie*)h)->buffers=fb; }
 EXPORT(BinkStartAsyncThread,void)(void*h,void*a){ (void)h;(void)a; }

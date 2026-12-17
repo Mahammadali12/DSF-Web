@@ -59,6 +59,10 @@ void _start(void){
     CHECK((u8*)&movie.read_error-(u8*)&movie==0x1c);
     BinkGetFrameBuffersInfo(&movie,fb);
     CHECK(fb[0]==2&&fb[3]==161&&fb[4]==91&&fb[6]&&fb[18]);
+    CHECK(!fb[15]&&!fb[27]);
+    movie.video_flags=0x100000;
+    BinkGetFrameBuffersInfo(&movie,fb);
+    CHECK(fb[15]==1&&fb[27]==1);
     BinkNextFrame(&movie);CHECK(movie.frame==2);
     BinkGoto(&movie,1,0);CHECK(movie.frame==1);
     /* Up arrow, including DirectInput peek vs. consume. */

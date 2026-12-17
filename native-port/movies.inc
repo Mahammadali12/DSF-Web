@@ -2,7 +2,7 @@
  * header (particularly ReadError at 0x1c and NumTracks at 0x38) intact. */
 typedef struct {
     u32 w,h,frames,frame,last,rate,div,read_error;
-    u32 reserved[128];
+    u32 open_flags,video_flags,reserved[126];
     u32 *buffers,started,base_frame,paused,muted,remote,tracks[32];
 } Movie;
 static int movie_player,audio_fd=-1;
@@ -53,7 +53,7 @@ EXPORT(BinkOpen,void*)(const char*n,u32 f){
        hdr[10]>32||bytes<44+12*hdr[10])goto done;
     m=xalloc(sizeof(Movie));if(!m)goto done;
     *m=(Movie){.w=hdr[5],.h=hdr[6],.frames=hdr[2],.frame=1,.rate=hdr[7],.div=hdr[8]};
-    m->reserved[6]=hdr[10];
+    m->open_flags=f;m->video_flags=hdr[9];m->reserved[4]=hdr[10];
     memcpy_(m->tracks,hdr+11+2*hdr[10],4*hdr[10]);
     if(movie_player==1||(movie_player==2&&file.data)){
         spin_lock(&movie_lock);
@@ -79,16 +79,19 @@ EXPORT(BinkDoFrame,int)(Movie*m){
     u32 *p=q+6+12*q[5];
     /* Check all locks before the decoder starts sending a frame. A partial
      * read would leave pixel data in front of the next protocol message. */
+    int planes=(m->video_flags&0x100000)?4:3;
     if(q[1]!=m->w||q[2]!=m->h||q[3]!=(m->w+1)/2||q[4]!=(m->h+1)/2||
-       !p[1]||p[2]<q[1]||!p[4]||p[5]<q[3]||!p[7]||p[8]<q[3]){
+       !p[1]||p[2]<q[1]||!p[4]||p[5]<q[3]||!p[7]||p[8]<q[3]||
+       (planes==4&&(!p[10]||p[11]<q[1]))){
         m->read_error=1;return 1;
     }
     spin_lock(&movie_lock);
     u32 ok=0;
     if(!request(m,2,m->frame)||!movie_io(&ok,4,1)||!ok)goto failure;
-    for(int i=0;i<3;i++,p+=3){
-        /* Bink planes are Y, Cr, Cb. Each has a separate lock pitch. */
-        u32 w=i?q[3]:q[1],h=i?q[4]:q[2];
+    for(int i=0;i<planes;i++,p+=3){
+        /* Y, Cr, Cb and optional full-resolution alpha, each with its own pitch. */
+        int chroma=i==1||i==2;
+        u32 w=chroma?q[3]:q[1],h=chroma?q[4]:q[2];
         if(p[2]==w){
             if(!movie_io((void*)p[1],w*h,1))goto failure;
         }else for(u32 y=0;y<h;y++)if(!movie_io((void*)(p[1]+y*p[2]),w,1))goto failure;
