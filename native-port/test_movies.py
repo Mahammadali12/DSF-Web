@@ -1,10 +1,29 @@
-"""Decode short samples from the local installation, without a sound device."""
+"""Test launcher backups and decode local samples without a sound device."""
 import array
 import os
+from pathlib import Path
+import tempfile
 import unittest
 from unittest.mock import patch
 
-from play import Movie, ROOT
+from play import Movie, ROOT, backup_autosaves
+
+
+class ProfileTest(unittest.TestCase):
+    def test_preserve_distinct_saves(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            save = root / 'Ubisoft/Driver San Francisco/player/savegames/autosave.dat'
+            save.parent.mkdir(parents=True)
+            backup_autosaves(root)
+            self.assertFalse(save.exists())
+            for data in (b'first', b'first', b'second'):
+                save.write_bytes(data)
+                backup_autosaves(root)
+                self.assertEqual(save.read_bytes(), data)
+            copies = root / 'native-port/profile-backups/player'
+            self.assertCountEqual([p.read_bytes() for p in copies.iterdir()],
+                                  [b'first', b'second'])
 
 
 class MovieTest(unittest.TestCase):

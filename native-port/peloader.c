@@ -1416,16 +1416,7 @@ EXPORT(CloseHandle,int)(u32 h){
     kobj_close(h);
     return 1;
 }
-/* File enumeration: report no files so the game's FindFirst/Next loop ends
- * immediately instead of iterating garbage from a genstub's uninitialized eax. */
-EXPORT(FindFirstFileA,u32)(const char*name,void*data){
-    static u32 ff_budget=20;
-    if(ff_budget){ ff_budget--; putstr("[fs] FindFirstFileA "); putstr(name?name:"?"); putstr("\n"); }
-    if(data) memset_(data,0,520); /* WIN32_FIND_DATAA size */
-    SetLastError(2); return 0xFFFFFFFFu;       /* INVALID_HANDLE_VALUE */
-}
-EXPORT(FindNextFileA,int)(u32 h,void*data){ (void)h;(void)data; return 0; }
-EXPORT(FindClose,int)(u32 h){ (void)h; return 1; }
+#include "find_files.inc"
 EXPORT(GetFileType,u32)(u32 h){ if(h==1||h==2) return 3; return handle_fd(h)>=0?1:0; }
 EXPORT(GetFileAttributesA,u32)(const char*p){
     char upath[512]; resolve_win_path(p, upath, sizeof upath, 0);
@@ -1465,8 +1456,6 @@ EXPORT(CreateDirectoryA,int)(const char*p,void*sa){
     if(r==-17){ SetLastError(183); return 0; } /* ERROR_ALREADY_EXISTS */
     SetLastError(3); return 0;
 }
-EXPORT(GetCurrentDirectoryA,u32)(u32 n,char*b){ if(n&&b){ b[0]='.'; b[1]=0; return 1; } return 0; }
-EXPORT(SetCurrentDirectoryA,int)(const char*p){ (void)p; return 1; }
 EXPORT(GetFullPathNameA,u32)(const char*p,u32 n,char*o,char**fp){ (void)fp; u32 i=0; if(o&&n){ for(;p[i]&&i+1<n;i++)o[i]=p[i]; o[i]=0; } return i; }
 EXPORT(GetDriveTypeA,u32)(const char*p){ (void)p; return 3; }
 EXPORT(GetLogicalDriveStringsA,u32)(u32 n,char*b){ if(n>=6&&b){ const char*s="C:\\\0"; for(int i=0;i<5;i++)b[i]=s[i]; return 4; } return 0; }

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Run the native bridge and serve the game's Bink and PCM streams."""
 import array
+import hashlib
 import os
 from pathlib import Path
 import shutil
@@ -177,7 +178,24 @@ def serve(sock):
             movie.close()
 
 
+def backup_autosaves(root):
+    """Preserve each distinct offline save before the game can replace it."""
+    profiles = root / 'Ubisoft' / 'Driver San Francisco'
+    for save in profiles.glob('*/savegames/autosave.dat'):
+        data = save.read_bytes()
+        directory = root / 'native-port' / 'profile-backups' / save.parents[1].name
+        directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+        dest = directory / (hashlib.sha256(data).hexdigest() + '.dat')
+        if dest.exists() and dest.read_bytes() == data:
+            continue
+        with tempfile.NamedTemporaryFile(dir=directory, delete=False) as out:
+            out.write(data)
+        os.replace(out.name, dest)
+        print(f'[profile] Saved a copy of {save} in {dest}', file=sys.stderr)
+
+
 def main():
+    backup_autosaves(ROOT)
     mode = 0 if os.getenv('DSF_SKIP_MOVIES') else 2 if os.getenv('DSF_SKIP_LOGOS') else 1
     if mode and not shutil.which('ffmpeg'):
         print('[bink] FFmpeg unavailable, skipping movies', file=sys.stderr)

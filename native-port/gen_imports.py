@@ -116,7 +116,8 @@ ARITY = {
 }
 
 # Names already implemented by hand in peloader.c (EXPORT(X,...) / direct impls).
-src = open(SRC).read() + open("effect.inc").read() + open("movies.inc").read()
+src = '\n'.join(open(path).read() for path in
+                (SRC, 'effect.inc', 'movies.inc', 'find_files.inc'))
 hand = set(re.findall(r'EXPORT\((\w+),', src))
 hand.discard('name'); hand.discard('ret')
 

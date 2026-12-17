@@ -97,6 +97,25 @@ void _start(void){
     camera.progress=1.0f;
     CHECK(recover_shift(&camera)&&camera.current==2&&camera.target==2&&camera.level==2.0f);
     CHECK(!recover_shift(&camera));
-    putstr("Resource, shader, sound, movie, input and Shift camera tests passed\n");
+    setup_tls();
+    CHECK(match_name("*.*","Player")&&match_name("*.DAT","autosave.dat"));
+    CHECK(!match_name("*.dat","graphics.ini"));
+    CHECK(SetCurrentDirectoryA(".\\NATIVE-PORT"));
+    u32 entry[81]={0};
+    entry[80]=0xcafef00d;
+    u32 search=FindFirstFileA("*.INC",entry);
+    CHECK(search!=~0u);
+    CHECK(SetCurrentDirectoryA("."));
+    int found=0;
+    do {
+        CHECK(entry[80]==0xcafef00d);
+        CHECK(entry[0]==0x80&&entry[8]>0);
+        if(!strcmp_((char*)entry+44,"find_files.inc"))found=1;
+    }while(FindNextFileA(search,entry));
+    CHECK(found&&GetLastError()==18&&FindClose(search));
+    CHECK(!FindNextFileA(search,entry)&&GetLastError()==6);
+    search=FindFirstFileA("native-port",entry);
+    CHECK(search!=~0u&&entry[0]==0x10&&FindClose(search));
+    putstr("Resource, shader, sound, movie, input, Shift camera and profile lookup tests passed\n");
     sys_exit(0);
 }

@@ -54,7 +54,12 @@ allows it. Use WASD in the aerial view. Left Ctrl activates boost when
 available. Escape opens the pause menu. Close the SDL window to exit.
 
 The launcher uses the installation's local Ubisoft profile. The game may
-write configuration, replays and autosaves. The loader adapts the mapped
+write configuration, replays and autosaves. Before starting the game,
+`play.py` copies each distinct local `autosave.dat` to
+`native-port/profile-backups/<player>/<sha256>.dat`. These copies stay
+local and are ignored by Git. To restore one, close the game and copy
+it to `Ubisoft/Driver San Francisco/<player>/savegames/autosave.dat`.
+The loader adapts the mapped
 image in memory. The optional movie skip mode also changes the chapter
 script in memory. The installed PE and resource archives are left unchanged.
 
@@ -110,6 +115,9 @@ have a separate stream. Both use 48 kHz, 16-bit stereo samples.
   even after the game records level 2. The bridge restores that recorded
   level when the transition has settled. This brings back the city and
   selectable traffic. The outer Shift effect can still be overexposed.
+* `find_files.inc` implements the directory search used by offline profile
+  discovery. The search directory is separate from the install directory
+  used to resolve game asset paths.
 
 ## Limitations
 
@@ -121,9 +129,9 @@ Per-track movie volume controls and some DirectSound operations are stubbed.
 The mixer can drop samples if the sound server falls behind. Tests with
 isolated local profiles have reached gameplay in Chapters 1, 4, 8 and 9
 by selecting chapter starts in a private test copy. The Shift tutorial
-also reached vehicle selection, driving and the City Missions prompt.
-This does not verify
-all objectives, save reloads or uninterrupted campaign progression.
+also reached vehicle selection, driving and the City Missions prompt
+through Story → Continue using a copy of a local save and unmodified scripts.
+Other checkpoints and uninterrupted campaign progression remain unverified.
 
 ## Testing
 
@@ -138,8 +146,9 @@ to the last frame to capture. Replays operate
 on the active profile, so use a separate test profile for menu automation.
 
 Run the following commands in the game directory to exercise resource locks,
-shader expressions, keyboard and mouse input, Shift camera recovery, audio ring buffer wrapping and movie
-frame layout. The Python test decodes short samples from the installed
+shader expressions, keyboard and mouse input, Shift camera recovery, profile
+lookup, audio ring buffer wrapping and movie frame layout. The Python test
+checks save backups in a temporary directory and decodes samples from the installed
 Chapter 9 movie and a dialogue clip. It checks stereo separation, timing,
 seeking and transparency without opening an audio device.
 
