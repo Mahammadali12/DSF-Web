@@ -3,7 +3,7 @@
 typedef struct {
     u32 w,h,frames,frame,last,rate,div,read_error;
     u32 open_flags,video_flags,reserved[126];
-    u32 *buffers,started,base_frame,paused,muted,remote,tracks[32];
+    u32 *buffers,started,base_frame,paused,muted,remote,tracks[32],skipped;
 } Movie;
 static int movie_player,audio_fd=-1;
 static volatile u32 movie_lock;
@@ -60,7 +60,13 @@ EXPORT(BinkOpen,void*)(const char*n,u32 f){
         m->remote=request(m,1,bytes)&&movie_io((void*)hdr,bytes,0);
         spin_unlock(&movie_lock);
     }
-    m->read_error=!m->remote;
+    /* Let the game's normal end-of-movie callback update chapter state
+     * even when the offline launcher skips decoding. */
+    if(!movie_player && file.data){
+        if(m->frames>12)m->frames=12;
+        m->skipped=1;
+    }
+    m->read_error=!m->remote&&!m->skipped;
 done:
     resource_free(&file);
     return m;
@@ -73,7 +79,7 @@ EXPORT(BinkClose,void)(Movie*m){
     putstr("[bink] closed at ");putdec(m->frame);putstr("/");putdec(m->frames);putstr("\n");
 }
 EXPORT(BinkDoFrame,int)(Movie*m){
-    if(!m||!m->buffers||!m->remote)return 1;
+    if(!m||!m->buffers||(!m->remote&&!m->skipped))return 1;
     u32 *q=m->buffers;
     q[5]=(m->frame-1)&1;
     u32 *p=q+6+12*q[5];
@@ -84,6 +90,17 @@ EXPORT(BinkDoFrame,int)(Movie*m){
        !p[1]||p[2]<q[1]||!p[4]||p[5]<q[3]||!p[7]||p[8]<q[3]||
        (planes==4&&(!p[10]||p[11]<q[1]))){
         m->read_error=1;return 1;
+    }
+    if(m->skipped){
+        for(int i=0;i<planes;i++,p+=3){
+            int chroma=i==1||i==2;
+            u32 width=chroma?q[3]:q[1],height=chroma?q[4]:q[2];
+            for(u32 y=0;y<height;y++)
+                memset_((void*)(p[1]+y*p[2]),chroma?128:i?0:16,width);
+        }
+        if(!m->started){m->started=now_ms();m->base_frame=m->frame;}
+        m->last=m->frame;
+        return 0;
     }
     spin_lock(&movie_lock);
     u32 ok=0;

@@ -59,9 +59,14 @@ write configuration, replays and autosaves. Before starting the game,
 `native-port/profile-backups/<player>/<sha256>.dat`. These copies stay
 local and are ignored by Git. To restore one, close the game and copy
 it to `Ubisoft/Driver San Francisco/<player>/savegames/autosave.dat`.
-The loader adapts the mapped
-image in memory. The optional movie skip mode also changes the chapter
-script in memory. The installed PE and resource archives are left unchanged.
+
+For the supported 1.04 build, `checkpoints.inc` stages a replacement of
+`savegames/autosave.dat` beside the previous file. On close it checks for
+write failures and the expected 19,704-byte size, flushes the file and
+renames it over the previous save. A partial write leaves the previous
+checkpoint in place. An abrupt exit may leave a temporary file. The bridge
+does not change mission completion flags or choose when the game saves.
+The installed PE and resource archives are left unchanged.
 
 ## Build
 
@@ -90,7 +95,10 @@ have a separate stream. Both use 48 kHz, 16-bit stereo samples.
 * `DSF_SKIP_LOGOS=1` skips embedded movies, including startup logos and
   the menu background. File-based story movies still play.
 * `DSF_SKIP_MOVIES=1` disables movie playback for diagnostics. The launcher
-  also uses this mode if FFmpeg is missing. Some sequences depend on movies.
+  also uses this mode if FFmpeg is missing. The bridge supplies a short
+  blank clip for file-based movies so the game can process its end-of-movie
+  callback. It leaves the chapter scripts intact. Some sequences still
+  require Enter to dismiss the cutscene.
 
 ## How frames reach the screen
 
@@ -139,13 +147,20 @@ The mixer can drop samples if the sound server falls behind. Tests with
 isolated profiles loaded 22 progression starts across several builds.
 These include nine introductory stages, the chapter starts for Chapters 1–7,
 three Chapter 8 stages, the two epilogue stages and Free Drive. Tests selected
-these starts in private copies of the game scripts. Leave movies enabled
-for chapter recaps. Skipping them can leave the camera on the pavement.
+these starts in private copies of the game scripts. Keep movies enabled
+for normal play.
 
-With unmodified scripts and a copy of a local save, Story → Continue reached
-Shift vehicle selection, driving and the City Missions prompt. The scripted
-driving runs also encountered mission failures. Individual starts do not
-verify mission completion, all optional missions or continuous progression.
+Jumping to a chapter with a fresh profile can leave only New Game available
+after restarting. The test used copies of an established profile and the
+game's progression and autosave functions to prepare separate checkpoints.
+With the original scripts restored, Story → Continue loaded Chapter 1,
+Chapter 5, the second epilogue and Free Drive. A second Chapter 5 save
+also resumed after a restart.
+
+Starting from a copy of a normal save, the game reached Go for a Spin.
+Reloading during its overtaking objective returned to the Shift tutorial.
+Mission failures also occurred in scripted driving runs. These checks do
+not establish uninterrupted campaign progression or mission completion.
 
 ## Testing
 
@@ -161,7 +176,10 @@ on the active profile, so use a separate test profile for menu automation.
 
 Run the following commands in the game directory to exercise resource locks,
 shader expressions, keyboard and mouse input, Shift camera recovery, profile
-lookup, audio ring buffer wrapping and movie frame layout. The Python test
+lookup, audio ring buffer wrapping and movie frame layout. The checkpoint
+test uses a private temporary directory and checks complete writes, missing
+blocks, truncated files and replacement while the old save is readable.
+The Python test
 checks save backups in a temporary directory and decodes samples from the installed
 Chapter 9 movie and a dialogue clip. It checks stereo separation, timing,
 seeking and transparency without opening an audio device.
@@ -169,6 +187,8 @@ seeking and transparency without opening an audio device.
 ```sh
 gcc -m32 -static -nostdlib -ffreestanding -fno-stack-protector -fno-pic -no-pie -fno-builtin -O2 -o /tmp/dsf-resource-test native-port/test_resources.c
 /tmp/dsf-resource-test
+gcc -m32 -static -nostdlib -ffreestanding -fno-stack-protector -fno-pic -no-pie -fno-builtin -O2 -o /tmp/dsf-save-test native-port/test_checkpoints.c
+/tmp/dsf-save-test
 python3 native-port/test_movies.py
 ```
 

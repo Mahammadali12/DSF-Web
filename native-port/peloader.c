@@ -1193,7 +1193,6 @@ static u32 g_start_sec=0, g_start_usec=0;
 /* fd-backed handles: 0x100..0x1ff */
 static long g_fd[256]; static u8 g_fd_used[256];
 static volatile u32 g_fd_lock=0;
-static u32 chapter_package;
 static u32 fd_handle(long fd){
     spin_lock(&g_fd_lock);
     for(u32 i=0;i<256;i++) if(!g_fd_used[i]){ g_fd_used[i]=1; g_fd[i]=fd; spin_unlock(&g_fd_lock); return 0x100+i; }
@@ -1306,6 +1305,7 @@ static void ensure_parent_dirs(const char *path){
     }
 }
 
+#include "checkpoints.inc"
 EXPORT(CreateFileA,u32)(const char*path,u32 acc,u32 sh,void*sa,u32 disp,u32 fl,void*tm){
     (void)sh;(void)sa;(void)fl;(void)tm;
     long of=0;
@@ -1316,16 +1316,21 @@ EXPORT(CreateFileA,u32)(const char*path,u32 acc,u32 sh,void*sa,u32 disp,u32 fl,v
     char upath[512];
     resolve_win_path(path, upath, sizeof upath, create);
     if(create) ensure_parent_dirs(upath);
-    long fd=sys_open(upath,of,0644);
+    PendingSave save={0};
+    int staged=disp==2&&(acc&0x40000000u)&&profile_path(upath);
+    long fd=staged?open_save(&save,upath,of):sys_open(upath,of,0644);
     if(fd<0){
         static u32 miss_budget=40;
         if(miss_budget){ miss_budget--; putstr("[fs] CreateFile miss: "); putstr(path?path:"?"); putstr(" -> "); putstr(upath); putstr("\n"); }
         SetLastError(2); return 0xFFFFFFFFu;
     }
     u32 h=fd_handle(fd);
-    if(!strcmp_(upath,"media/ScriptsLuaScripts.fchunk"))chapter_package=h;
-    else if(chapter_package==h)chapter_package=0;
-    if(!h){ sys_close(fd); SetLastError(4); return 0xFFFFFFFFu; }
+    if(!h){
+        sys_close(fd);
+        if(staged)sc3(10,(long)save.temp,0,0);
+        SetLastError(4);return 0xFFFFFFFFu;
+    }
+    if(staged)memcpy_(&pending_saves[h-0x100],&save,sizeof save);
     return h;
 }
 EXPORT(CreateFileW,u32)(const u16*path,u32 acc,u32 sh,void*sa,u32 disp,u32 fl,void*tm){
@@ -1353,21 +1358,6 @@ EXPORT(ReadFile,int)(u32 h,void*b,u32 n,u32*rd,void*ov){
         r=sys_read(fd,b,n);
         if(r<0){ SetLastError(29); if(rd)*rd=0; return 0; }
     }
-    if(chapter_package==h&&!movie_player&&r>=32){
-        /* chapterloadingflow.lua, use the game's no-intro branch for
-         * externally skipped videos. Only operate on the loaded copy. */
-        const u32 pattern[]={0xcf0046,0x5a,0x8008c016,0x800044,0x405a,0x80080016,0x1000044,0x405a};
-        for(long i=0;i<=r-32;i++){
-            if(((u8*)b)[i]!=0x46)continue;
-            u32 j=0;
-            while(j<sizeof(pattern)&&((u8*)b)[i+j]==((u8*)pattern)[j])j++;
-            if(j==sizeof(pattern)){
-                u32 loadNil=0x800043;
-                memcpy_((u8*)b+i,&loadNil,4);
-                putstr("[movie] no-intro branch enabled\n");
-            }
-        }
-    }
     if(rd)*rd=(u32)r;
     SetLastError(0);
     return 1;
@@ -1375,25 +1365,43 @@ EXPORT(ReadFile,int)(u32 h,void*b,u32 n,u32*rd,void*ov){
 EXPORT(WriteFile,int)(u32 h,const void*b,u32 n,u32*wr,void*ov){
     long fd=handle_fd(h);
     if(fd<0){ SetLastError(6); if(wr)*wr=0; return 0; }
+    PendingSave *save=h>=0x100&&h<0x200?&pending_saves[h-0x100]:0;
+    if(save&&!save->path[0])save=0;
+    u64 offset=0;
+    if(save){
+        if(ov)offset=((u64)((u32*)ov)[3]<<32)|((u32*)ov)[2];
+        else if(sys_llseek(fd,0,0,&offset,1)<0)save->failed=1;
+    }
     long r=0;
     if(ov){
         u32 *ovp=(u32*)ov;
-        u32 lo=ovp[2], hi=ovp[3], hev=ovp[4];
+        u32 lo=ovp[2], hi=ovp[3];
         spin_lock(&g_fd_lock);
         u64 cur=0;
-        sys_llseek(fd,0,0,&cur,1);
-        sys_llseek(fd,hi,lo,0,0);
-        r=sys_write(fd,b,n);
-        sys_llseek(fd,(u32)(cur>>32),(u32)cur,0,0);
+        r=sys_llseek(fd,0,0,&cur,1);
+        if(!r)r=sys_llseek(fd,hi,lo,0,0);
+        if(!r){
+            r=sys_write(fd,b,n);
+            if(sys_llseek(fd,(u32)(cur>>32),(u32)cur,0,0)<0)r=-1;
+        }
         spin_unlock(&g_fd_lock);
-        if(r<0){ SetLastError(29); if(wr)*wr=0; return 0; }
-        ovp[0]=0; ovp[1]=(u32)r;
-        if(hev) SetEvent(hev);
     } else {
         r=sys_write(fd,b,n);
-        if(r<0){ SetLastError(29); if(wr)*wr=0; return 0; }
     }
+    if(save){
+        if(r>=0&&(u32)r!=n)r=-28;
+        /* The game fills the profile sequentially. A seek past the last
+         * written byte must not turn a missing block into a valid save. */
+        if(r<0||offset>save->written||n>PROFILE_BYTES-offset)save->failed=1;
+        else if(offset+n>save->written)save->written=(u32)offset+n;
+    }
+    if(r<0){SetLastError(r==-28?112:29);if(wr)*wr=0;return 0;}
     if(wr)*wr=(u32)r;
+    if(ov){
+        u32 *ovp=(u32*)ov;
+        ovp[0]=0;ovp[1]=(u32)r;
+        if(ovp[4])SetEvent(ovp[4]);
+    }
     SetLastError(0);
     return 1;
 }
@@ -1428,9 +1436,17 @@ EXPORT(CloseHandle,int)(u32 h){
     if(h>=0x100 && h<0x200){
         spin_lock(&g_fd_lock);
         long fd=handle_fd(h);
-        if(fd>=0){ sys_close(fd); g_fd_used[h-0x100]=0; }
+        if(fd<0){spin_unlock(&g_fd_lock);SetLastError(6);return 0;}
+        PendingSave *save=&pending_saves[h-0x100],closing;
+        int staged=save->path[0]!=0;
+        if(staged)memcpy_(&closing,save,sizeof closing);
+        save->path[0]=0;
+        g_fd_used[h-0x100]=0;
         spin_unlock(&g_fd_lock);
-        return 1;
+        /* A slow directory sync must not stall asset streaming. */
+        int ok=staged?finish_save(&closing,fd):sys_close(fd)==0;
+        if(!ok)SetLastError(29);
+        return ok;
     }
     kobj_close(h);
     return 1;
@@ -1478,8 +1494,28 @@ EXPORT(CreateDirectoryA,int)(const char*p,void*sa){
 EXPORT(GetFullPathNameA,u32)(const char*p,u32 n,char*o,char**fp){ (void)fp; u32 i=0; if(o&&n){ for(;p[i]&&i+1<n;i++)o[i]=p[i]; o[i]=0; } return i; }
 EXPORT(GetDriveTypeA,u32)(const char*p){ (void)p; return 3; }
 EXPORT(GetLogicalDriveStringsA,u32)(u32 n,char*b){ if(n>=6&&b){ const char*s="C:\\\0"; for(int i=0;i<5;i++)b[i]=s[i]; return 4; } return 0; }
-EXPORT(FlushFileBuffers,int)(u32 h){ (void)h; return 1; }
-EXPORT(SetEndOfFile,int)(u32 h){ (void)h; return 1; }
+static int file_result(u32 h,long r){
+    if(r>=0)return 1;
+    if(h>=0x100&&h<0x200)pending_saves[h-0x100].failed=1;
+    SetLastError(r==-9?6:r==-28?112:29);
+    return 0;
+}
+EXPORT(FlushFileBuffers,int)(u32 h){
+    long fd=handle_fd(h);
+    return file_result(h,fd<0?-9:sync_file(fd));
+}
+EXPORT(SetEndOfFile,int)(u32 h){
+    long fd=handle_fd(h);
+    if(fd<0)return file_result(h,-9);
+    u64 pos;
+    spin_lock(&g_fd_lock);
+    long r=sys_llseek(fd,0,0,&pos,1);
+    if(!r)r=sc3(194,fd,(u32)pos,(u32)(pos>>32));
+    if(!r&&h>=0x100&&h<0x200&&pos<pending_saves[h-0x100].written)
+        pending_saves[h-0x100].written=(u32)pos;
+    spin_unlock(&g_fd_lock);
+    return file_result(h,r);
+}
 EXPORT(GetFileTime,int)(u32 h,void*a,void*b,void*c){ (void)h;(void)a;(void)b;(void)c; return 1; }
 
 /* locale / string conversion */

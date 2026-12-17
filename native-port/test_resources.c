@@ -104,6 +104,20 @@ void _start(void){
     CHECK(fb[15]==1&&fb[27]==1);
     BinkNextFrame(&movie);CHECK(movie.frame==2);
     BinkGoto(&movie,1,0);CHECK(movie.frame==1);
+    /* A diagnostic skip still presents a valid frame to the game. */
+    Movie skip={.w=3,.h=3,.frames=2,.frame=1,.rate=30,.div=1,
+                .video_flags=0x100000,.skipped=1,.buffers=fb};
+    u8 planes[4][16];
+    memset_(planes,0xff,sizeof planes);
+    BinkGetFrameBuffersInfo(&skip,fb);
+    for(u32 i=0;i<4;i++){
+        fb[7+3*i]=(u32)planes[i];
+        fb[8+3*i]=4;
+    }
+    CHECK(!BinkDoFrame(&skip)&&skip.last==1&&!skip.read_error);
+    CHECK(planes[0][10]==16&&planes[1][5]==128&&planes[2][5]==128&&planes[3][10]==0);
+    CHECK(planes[0][3]==255&&planes[1][6]==255&&planes[3][11]==255);
+    BinkNextFrame(&skip);BinkNextFrame(&skip);CHECK(skip.frame==2);
     /* Up arrow, including DirectInput peek vs. consume. */
     u8 state[256];
     keys.vk[38]=200;keys.scan[200]=128;
