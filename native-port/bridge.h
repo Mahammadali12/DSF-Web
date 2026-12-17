@@ -1,7 +1,7 @@
 /* Fixed-width messages between the i386 PE process and native GL host.
  * Both ends are little-endian. Resource ids are opaque to the host. */
 typedef struct { unsigned op,id,bytes; } Header;
-enum {UPLOAD=1,DRAW,FLIP,CLEAR,RELEASE,PROGRAM,TARGET,BLIT,FILL,VIEWPORT,UPLOAD_DDS};
+enum {UPLOAD=1,DRAW,FLIP,CLEAR,RELEASE,PROGRAM,TARGET,BLIT,FILL,VIEWPORT,UPLOAD_DDS,DEPTH_TARGET};
 typedef struct { unsigned width,height,format; } ImageInfo;
 typedef struct {
     unsigned type,stride,verts,indices,element,blend,src,dst,alphaTest,alphaRef;
@@ -21,7 +21,14 @@ typedef struct {
     Attribute decl[16];
     unsigned colorMask,stencil[8],cull,zfunc,alphaFunc,blendOp;
     unsigned sampler[16];
+    /* Vertex blocks follow Batch in increasing stream order. The first
+       uses Batch.stride, the rest use the strides below, zero if absent. */
+    unsigned short extraStride[15],reserved;
+    unsigned scissor;
+    int clip[4];
+    float slopeBias,depthBias;
 } Pipeline;
+typedef struct {unsigned x,y,width,height;float minZ,maxZ;} Viewport;
 typedef struct { ImageInfo image; unsigned color; int rect[4]; } Fill;
 typedef struct { unsigned flags; float depth; unsigned stencil; } ClearState;
 typedef struct { unsigned to; ImageInfo image; int src[4],dst[4]; unsigned filter; } Stretch;

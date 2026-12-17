@@ -1,18 +1,43 @@
 #include "bridge.h"
 static u32 frame_number,graphics,g_vdecl_cur;
-static D3DOBJ *target,*textures[16];
+static D3DOBJ *color_surface,*depth_surface,*textures[16];
+static int scissor[4]={0,0,1280,720};
+static Viewport viewport={0,0,1280,720,0,1};
 static void send_header(u32,u32,u32);
 static void send_bytes(const void*,u32);
-static long STDCALL bind_target(void*s,u32 index,D3DOBJ*t){
-    if(!index)target=t&&t->kind==0x21?(D3DOBJ*)t->pad[0]:t;
-    if(!index&&graphics&&target){
-        ImageInfo info={target->pad[0],target->pad[1],target->pad[3]};
-        send_header(TARGET,target->kind==0x20?0:(u32)target,sizeof(info));send_bytes(&info,sizeof(info));
+static void bind_surface(u32 op,D3DOBJ **slot,D3DOBJ *surface){
+    D3DOBJ *old=*slot;
+    if(surface)res_AddRef(surface);
+    *slot=surface;
+    if(graphics){
+        D3DOBJ *t=surface&&surface->kind==0x21?(D3DOBJ*)surface->pad[0]:surface;
+        ImageInfo info={0};
+        if(t)info=(ImageInfo){t->pad[0],t->pad[1],t->pad[3]};
+        send_header(op,t&&t->kind!=0x20?(u32)t:0,sizeof(info));
+        send_bytes(&info,sizeof(info));
     }
+    if(old)res_Release(old);
+}
+static long STDCALL bind_target(void*s,u32 index,D3DOBJ*t){
+    if(index)return t?0x8876086c:0;
+    if(!t)return 0x8876086c;
+    D3DOBJ *image=t->kind==0x21?(D3DOBJ*)t->pad[0]:t;
+    u32 mip=t->kind==0x21?t->pad[1]:0;
+    u32 w=image->pad[0]>>mip,h=image->pad[1]>>mip;
+    viewport=(Viewport){0,0,w?w:1,h?h:1,0,1};
+    scissor[0]=scissor[1]=0;
+    scissor[2]=viewport.width;scissor[3]=viewport.height;
+    bind_surface(TARGET,&color_surface,t);
+    return 0;
+}
+static long STDCALL bind_depth(void*s,D3DOBJ*t){
+    bind_surface(DEPTH_TARGET,&depth_surface,t);
     return 0;
 }
 static D3DOBJ *stream0,*indices,*texture0;
 static u32 stream_offset,stream_stride;
+typedef struct {D3DOBJ *buffer;u32 offset,stride;} VertexStream;
+static VertexStream extra_stream[15];
 static u32 rs[256]={[7]=1,[14]=1,[19]=2,[20]=1,[22]=3,[23]=4,[25]=8,[168]=15,[171]=1,[53]=1,[54]=1,[55]=1,[56]=8,[58]=~0u,[59]=~0u};
 static Input keys;
 typedef struct {u32 events[256][5],head,tail;} InputQueue;
@@ -94,7 +119,9 @@ static long STDCALL set_state(void*s,u32 k,u32 value){
     return 0;
 }
 static long STDCALL bind_stream(void*s,u32 slot,D3DOBJ*vb,u32 offset,u32 stride){
+    if(slot>=16||stride>2048)return 0x8876086c;
     if(!slot){stream0=vb;stream_offset=offset;stream_stride=stride;}
+    else extra_stream[slot-1]=(VertexStream){vb,offset,stride};
     return 0;
 }
 static long STDCALL bind_indices(void*s,D3DOBJ*ib){indices=ib;return 0;}
@@ -106,6 +133,22 @@ static u32 primitive_size(u32 type,u32 count){
         default:return 0;
     }
 }
+/* DXT levels are contiguous in the wire message. Each level occupies
+ * whole 4x4 blocks, even below four texels. Keep the game's authored
+ * lower-resolution images when streaming supplies them. */
+static u32 upload_levels(D3DOBJ *t,u32 *size){
+    u32 n=1,w=t->pad[0],h=t->pad[1];
+    *size=t->levels[0].bytes;
+    if((t->pad[3]&0xffffff)!=0x545844)return n;
+    while(n<16&&(w>1||h>1)&&t->levels[n].data){
+        w=w>1?w/2:1;h=h>1?h/2:1;
+        u32 bytes=((w+3)/4)*((h+3)/4)*(t->pad[3]==0x31545844?8:16);
+        if(t->levels[n].bytes!=bytes||*size>0x0ffffff0u-bytes)break;
+        *size+=bytes;
+        n++;
+    }
+    return n;
+}
 static void upload(D3DOBJ*t){
     Mapping *m=&t->levels[0];
     if(!m->data||t->uploaded)return;
@@ -115,8 +158,10 @@ static void upload(D3DOBJ*t){
         return;
     }
     ImageInfo info={t->pad[0],t->pad[1],t->pad[3]};
-    send_header(UPLOAD,(u32)t,sizeof(info)+m->bytes);
-    send_bytes(&info,sizeof(info));send_bytes(m->data,m->bytes);
+    u32 bytes,levels=upload_levels(t,&bytes);
+    send_header(UPLOAD,(u32)t,sizeof(info)+bytes);
+    send_bytes(&info,sizeof(info));
+    for(u32 level=0;level<levels;level++)send_bytes(m[level].data,m[level].bytes);
     t->uploaded=1;
 }
 /* Resolve CTAB constant register layouts against the effect parameters. */
@@ -179,7 +224,25 @@ static void program_upload(Effect*fx){
     send_bytes(fx->vs,sizes.vs);send_bytes(fx->ps,sizes.ps);
     fx->sent=1;
 }
-static void record_draw(u32 type,const u8 *v,u32 stride,u32 nv,const u8*idx,u32 count,u32 element,u32 min){
+/* The game frequently stores a second set of attributes separately. Slice
+ * all of them with the same base vertex as the compacted position data. */
+static u32 vertex_blocks(Pipeline *p,u32 first,u32 nv,const u8 **blocks){
+    u32 bytes=0;
+    for(u32 i=0;i<p->declCount;i++){
+        u32 slot=p->decl[i].stream;
+        if(!slot||slot>=16||p->extraStride[slot-1])continue;
+        VertexStream *s=&extra_stream[slot-1];
+        if(!s->buffer||!s->stride)continue;
+        Mapping *m=s->buffer->levels;
+        u64 start=s->offset+(u64)first*s->stride;
+        if(!m->data||start+(u64)nv*s->stride>m->bytes)continue;
+        blocks[slot-1]=m->data+(u32)start;
+        p->extraStride[slot-1]=s->stride;
+        bytes+=nv*s->stride;
+    }
+    return bytes;
+}
+static void record_draw(u32 type,const u8 *v,u32 stride,u32 nv,const u8*idx,u32 count,u32 element,u32 min,u32 first){
     draw_calls++;
     if(!graphics||!v||!nv||!stride||stride>256||nv>262144||count>1048576)return;
     if(texture0)upload(texture0);
@@ -200,6 +263,10 @@ static void record_draw(u32 type,const u8 *v,u32 stride,u32 nv,const u8*idx,u32 
     }
     Pipeline state={0};
     state.colorMask=rs[168];state.blendOp=rs[171];
+    state.scissor=rs[174];
+    if(state.scissor)memcpy_(state.clip,scissor,sizeof(scissor));
+    memcpy_(&state.slopeBias,&rs[175],4);
+    memcpy_(&state.depthBias,&rs[195],4);
     state.cull=rs[22];state.zfunc=rs[23];state.alphaFunc=rs[25];
     memcpy_(state.sampler,sampler,sizeof(sampler));
     for(unsigned i=0;i<8;i++)state.stencil[i]=rs[52+i];
@@ -219,9 +286,15 @@ static void record_draw(u32 type,const u8 *v,u32 stride,u32 nv,const u8*idx,u32 
         state.vc=fill_constants(&active_effect->vertex,vc);
         state.pc=fill_constants(&active_effect->pixel,pc);
     }
-    send_header(DRAW,(u32)texture0,sizeof(b)+stride*nv+count*element+4+sizeof(state)+16*(state.vc+state.pc));
+    const u8 *blocks[15];
+    u32 extra=first==~0u?0:vertex_blocks(&state,first,nv,blocks);
+    if(extra>128u*1024*1024)return;
+    send_header(DRAW,(u32)texture0,sizeof(b)+stride*nv+extra+count*element+4+sizeof(state)+16*(state.vc+state.pc));
     send_bytes(&state,sizeof(state));send_bytes(vc,state.vc*16);send_bytes(pc,state.pc*16);
-    send_bytes(&b,sizeof(b));send_bytes(v,stride*nv);send_bytes(&min,4);
+    send_bytes(&b,sizeof(b));send_bytes(v,stride*nv);
+    if(extra)for(u32 i=0;i<15;i++)
+        if(state.extraStride[i])send_bytes(blocks[i],state.extraStride[i]*nv);
+    send_bytes(&min,4);
     if(count)send_bytes(idx,count*element);
 }
 static long STDCALL draw_indexed(void*s,u32 type,u32 base,u32 min,u32 nv,u32 start,u32 count){
@@ -244,29 +317,46 @@ static long STDCALL draw_indexed(void*s,u32 type,u32 base,u32 min,u32 nv,u32 sta
     if(low<min||high-min>=available)return 0;
     off+=(u64)(low-min)*stream_stride;min=low;nv=high-low+1;
     if(off+(u64)nv*stream_stride<=vb->bytes&&((u64)start+n)*el<=ib->bytes)
-        record_draw(type,vb->data+(u32)off,stream_stride,nv,ib->data+start*el,n,el,min);
+        record_draw(type,vb->data+(u32)off,stream_stride,nv,ib->data+start*el,n,el,min,base+min);
     return 0;
 }
 static long STDCALL draw_arrays(void*s,u32 type,u32 start,u32 count){
     u32 n=primitive_size(type,count);
     if(stream0&&stream_offset+((u64)start+n)*stream_stride<=stream0->levels->bytes)
-        record_draw(type,stream0->levels->data+stream_offset+start*stream_stride,stream_stride,n,0,0,0,0);
+        record_draw(type,stream0->levels->data+stream_offset+start*stream_stride,stream_stride,n,0,0,0,0,start);
     return 0;
 }
 static long STDCALL draw_up(void*s,u32 type,u32 count,void*data,u32 stride){
-    record_draw(type,data,stride,primitive_size(type,count),0,0,0,0);
+    record_draw(type,data,stride,primitive_size(type,count),0,0,0,0,~0u);
     stream0=0;return 0;
 }
 static long STDCALL draw_indexed_up(void*s,u32 type,u32 min,u32 nv,u32 count,void*idx,u32 fmt,void*data,u32 stride){
-    record_draw(type,(u8*)data+min*stride,stride,nv,idx,primitive_size(type,count),fmt==102?4:2,min);
+    record_draw(type,(u8*)data+min*stride,stride,nv,idx,primitive_size(type,count),fmt==102?4:2,min,~0u);
     stream0=indices=0;return 0;
 }
 static u32 target_id(D3DOBJ*s){
     if(!s||s->kind==0x20)return 0;
     return s->kind==0x21?s->pad[0]:(u32)s;
 }
-static long STDCALL set_viewport(void *device,const u32 *rect){
-    if(graphics&&rect){send_header(VIEWPORT,0,16);send_bytes(rect,16);}
+static long STDCALL set_viewport(void *device,const Viewport *rect){
+    if(!rect||!rect->width||!rect->height)return 0x8876086c;
+    viewport=*rect;
+    if(graphics){send_header(VIEWPORT,0,sizeof(viewport));send_bytes(rect,sizeof(viewport));}
+    return 0;
+}
+static long STDCALL get_viewport(void *device,Viewport *out){
+    if(!out)return 0x8876086c;
+    *out=viewport;
+    return 0;
+}
+static long STDCALL set_scissor(void *device,const int *rect){
+    if(!rect||rect[2]<rect[0]||rect[3]<rect[1])return 0x8876086c;
+    memcpy_(scissor,rect,sizeof(scissor));
+    return 0;
+}
+static long STDCALL get_scissor(void *device,int *rect){
+    if(!rect)return 0x8876086c;
+    memcpy_(rect,scissor,sizeof(scissor));
     return 0;
 }
 static long STDCALL stretch(void*d,D3DOBJ*src,void*sr,D3DOBJ*dst,void*dr,u32 filter){

@@ -96,7 +96,9 @@ have a separate stream. Both use 48 kHz, 16-bit stereo samples.
 
 * `draw.inc` records D3D9 state and indexed or immediate geometry, resolves
   constant table entries against the current effect, and sends batches over
-  a local socket. `bridge.h` defines the fixed-width wire format.
+  a local socket. Indexed draws use the same vertex range across as many
+  as 16 streams, preserving each stream's offset and stride. `bridge.h`
+  defines the fixed-width wire format. Rebuild both binaries together.
 * `effect.inc` handles D3DX effect parameters and finds the first SM3 pass.
   `preshader.inc` evaluates FXLC expressions on each draw to supply derived
   constants for lighting, shadows, foliage and other effects.
@@ -117,6 +119,10 @@ have a separate stream. Both use 48 kHz, 16-bit stereo samples.
   selectable traffic. The renderer uses alpha blending for the Shift
   distortion pass because the shader already includes the scene color.
   The outer ring can still appear bright during vehicle selection.
+* Color targets and depth-stencil surfaces have independent lifetimes.
+  The renderer preserves the viewport and depth range across temporary
+  blits, applies scissor rectangles and depth bias, and uploads authored
+  mip levels for compressed textures when available.
 * `find_files.inc` implements the directory search used by offline profile
   discovery. The search directory is separate from the install directory
   used to resolve game asset paths.
@@ -129,11 +135,16 @@ Shadows, sky, reflections, some HUD elements and post-processing can
 differ from the original. Some Win32 APIs and online services are stubbed.
 Per-track movie volume controls and some DirectSound operations are stubbed.
 The mixer can drop samples if the sound server falls behind. Tests with
-isolated local profiles have reached gameplay in Chapters 1, 4, 8 and 9
-by selecting chapter starts in a private test copy. The Shift tutorial
-also reached vehicle selection, driving and the City Missions prompt
-through Story → Continue using a copy of a local save and unmodified scripts.
-Other checkpoints and uninterrupted campaign progression remain unverified.
+isolated profiles loaded 22 progression starts across several builds.
+These include nine introductory stages, the chapter starts for Chapters 1–7,
+three Chapter 8 stages, the two epilogue stages and Free Drive. Tests selected
+these starts in private copies of the game scripts. Leave movies enabled
+for chapter recaps. Skipping them can leave the camera on the pavement.
+
+With unmodified scripts and a copy of a local save, Story → Continue reached
+Shift vehicle selection, driving and the City Missions prompt. The scripted
+driving runs also encountered mission failures. Individual starts do not
+verify mission completion, all optional missions or continuous progression.
 
 ## Testing
 
@@ -158,4 +169,16 @@ seeking and transparency without opening an audio device.
 gcc -m32 -static -nostdlib -ffreestanding -fno-stack-protector -fno-pic -no-pie -fno-builtin -O2 -o /tmp/dsf-resource-test native-port/test_resources.c
 /tmp/dsf-resource-test
 python3 native-port/test_movies.py
+```
+
+With a working OpenGL display, run the hidden renderer checks for depth
+attachments, viewport state, clipping, vertex streams and texture levels.
+The optional full movie check uses FFmpeg to decode every installed cinematic
+and dialogue clip with the selected audio tracks and checks frame counts.
+In-game synchronization and transitions require separate play tests.
+
+```sh
+g++ -std=c++17 -Wall -O2 native-port/test_renderer.cpp -o /tmp/dsf-test-renderer -lSDL2 -lGL
+/tmp/dsf-test-renderer
+DSF_TEST_ALL_MOVIES=1 python3 native-port/test_movies.py
 ```

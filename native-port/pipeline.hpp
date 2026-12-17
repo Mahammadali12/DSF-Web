@@ -46,9 +46,46 @@ static void translate(Header h,unsigned char *p){
 }
 struct Target {GLuint fbo,depth;int w,h;};
 static std::unordered_map<unsigned,Target> surfaces;
+static std::unordered_map<unsigned,GLuint> depthBuffers;
+static GLuint activeDepth;
 static unsigned current;
+static void attach_depth(Target &s){
+    if(s.depth==activeDepth)return;
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER,GL_DEPTH_STENCIL_ATTACHMENT,GL_RENDERBUFFER,activeDepth);
+    s.depth=activeDepth;
+}
+static void set_depth(unsigned id,ImageInfo info){
+    if(!id)activeDepth=0;
+    else{
+        if(!info.width||!info.height||info.width>8192||info.height>8192)return;
+        auto &buffer=depthBuffers[id];
+        if(!buffer){
+            glGenRenderbuffers(1,&buffer);
+            glBindRenderbuffer(GL_RENDERBUFFER,buffer);
+            glRenderbufferStorage(GL_RENDERBUFFER,GL_DEPTH24_STENCIL8,info.width,info.height);
+        }
+        activeDepth=buffer;
+    }
+    if(current)attach_depth(surfaces.at(current));
+}
+static void release_depth(unsigned id){
+    auto it=depthBuffers.find(id);
+    if(it==depthBuffers.end())return;
+    GLuint buffer=it->second;
+    if(activeDepth==buffer)activeDepth=0;
+    // GL keeps references on other framebuffers even after deletion.
+    for(auto &[key,target]:surfaces)if(target.depth==buffer){
+        glBindFramebuffer(GL_FRAMEBUFFER,target.fbo);
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER,GL_DEPTH_STENCIL_ATTACHMENT,GL_RENDERBUFFER,0);
+        target.depth=0;
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER,current?surfaces.at(current).fbo:0);
+    glDeleteRenderbuffers(1,&buffer);
+    depthBuffers.erase(it);
+}
 static void set_target(unsigned id,ImageInfo info){
     current=id;
+    glDepthRange(0.,1.);
     if(!id){
         glBindFramebuffer(GL_FRAMEBUFFER,0);glViewport(0,0,w,h);return;
     }
@@ -67,21 +104,34 @@ static void set_target(unsigned id,ImageInfo info){
         glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAX_LEVEL,0);
         glGenFramebuffers(1,&s.fbo);glBindFramebuffer(GL_FRAMEBUFFER,s.fbo);
         glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,t,0);
-        glGenRenderbuffers(1,&s.depth);
-        glBindRenderbuffer(GL_RENDERBUFFER,s.depth);
-        glRenderbufferStorage(GL_RENDERBUFFER,GL_DEPTH24_STENCIL8,s.w,s.h);
-        glFramebufferRenderbuffer(GL_FRAMEBUFFER,GL_DEPTH_STENCIL_ATTACHMENT,GL_RENDERBUFFER,s.depth);
     }
     glBindFramebuffer(GL_FRAMEBUFFER,s.fbo);
+    attach_depth(s);
     glViewport(0,0,s.w,s.h);
 }
+// Temporary bindings for ColorFill and StretchRect must not reset the
+// game's viewport or its depth range.
+struct RestoreTarget {
+    unsigned id=current;
+    GLint rect[4];
+    GLdouble range[2];
+    RestoreTarget(){
+        glGetIntegerv(GL_VIEWPORT,rect);
+        glGetDoublev(GL_DEPTH_RANGE,range);
+    }
+    ~RestoreTarget(){
+        set_target(id,{});
+        glViewport(rect[0],rect[1],rect[2],rect[3]);
+        glDepthRange(range[0],range[1]);
+    }
+};
 static void blit(unsigned from,Stretch msg){
     unsigned to=msg.to;
     if(from==to||(from&&!surfaces.count(from)))return;
+    glDisable(GL_SCISSOR_TEST);
     if(to&&!surfaces.count(to)){
-        unsigned old=current;
+        RestoreTarget restore;
         set_target(to,msg.image);
-        set_target(old,{});
     }
     Target a=from?surfaces[from]:Target{0,0,w,h};
     Target b=to?surfaces[to]:Target{0,0,w,h};
@@ -99,12 +149,20 @@ static void blit(unsigned from,Stretch msg){
                       GL_COLOR_BUFFER_BIT,msg.filter==2?GL_LINEAR:GL_NEAREST);
     glBindFramebuffer(GL_FRAMEBUFFER,current?surfaces[current].fbo:0);
 }
-static void attr(const Attribute &d,unsigned location,unsigned stride){
+static void attr(const Attribute &d,unsigned location,const Pipeline &state,const Batch &batch){
     static const GLenum types[]={GL_FLOAT,GL_FLOAT,GL_FLOAT,GL_FLOAT,GL_UNSIGNED_BYTE,GL_UNSIGNED_BYTE,GL_SHORT,GL_SHORT,GL_UNSIGNED_BYTE,GL_SHORT,GL_SHORT,GL_UNSIGNED_SHORT,GL_UNSIGNED_SHORT,GL_UNSIGNED_INT_2_10_10_10_REV,GL_INT_2_10_10_10_REV,GL_HALF_FLOAT,GL_HALF_FLOAT};
     static const int sizes[]={1,2,3,4,4,4,2,4,4,2,4,2,4,4,4,2,4};
-    if(d.stream||d.offset>=stride||d.type>=17||location>=16)return;
+    static const unsigned bytes[]={4,8,12,16,4,4,4,8,4,4,8,4,8,4,4,4,8};
+    if(d.stream>=16||d.type>=17||location>=16)return;
+    unsigned stride=batch.stride;
+    uintptr_t offset=d.offset;
+    for(unsigned i=0;i<d.stream;i++){
+        offset+=uintptr_t(stride)*batch.verts;
+        stride=state.extraStride[i];
+    }
+    if(d.offset+bytes[d.type]>stride)return;
     glEnableVertexAttribArray(location);
-    glVertexAttribPointer(location,d.type==4?GL_BGRA:sizes[d.type],types[d.type],d.type==4||(d.type>=8&&d.type<=12)||d.type==14,stride,(void*)(uintptr_t)d.offset);
+    glVertexAttribPointer(location,d.type==4?GL_BGRA:sizes[d.type],types[d.type],d.type==4||(d.type>=8&&d.type<=12)||d.type==14,stride,(void*)offset);
 }
 static GLuint sampler_object(unsigned bits){
     if(!bits)return 0;
@@ -149,7 +207,7 @@ static void use_pipeline(NativeProgram &pr,Pipeline&s,Batch&b,float*constants){
     for(unsigned i=0;i<s.declCount&&i<16;i++){
         auto &d=s.decl[i];
         auto it=pr.attributes.find(d.usage|(d.index<<4));
-        if(it!=pr.attributes.end())attr(d,it->second,b.stride);
+        if(it!=pr.attributes.end())attr(d,it->second,s,b);
     }
     glDepthMask(s.zwrite);
     if(s.ztest){glEnable(GL_DEPTH_TEST);glDepthFunc(s.zfunc>=1&&s.zfunc<=8?GL_NEVER+s.zfunc-1:GL_LEQUAL);}else glDisable(GL_DEPTH_TEST);
@@ -160,6 +218,24 @@ static void use_pipeline(NativeProgram &pr,Pipeline&s,Batch&b,float*constants){
     }else glDisable(GL_CULL_FACE);
 }
 
+static void set_raster(const Pipeline &p){
+    if(p.scissor){
+        int x0=p.clip[0],y0=p.clip[1],x1=p.clip[2],y1=p.clip[3];
+        // Offscreen targets are stored with D3D row zero at GL y=0.
+        // Only the window uses a bottom-left origin and drawable scaling.
+        if(!current){
+            x0=x0*w/1280;x1=x1*w/1280;
+            int bottom=h-y1*h/720;
+            y1=h-y0*h/720;y0=bottom;
+        }
+        glEnable(GL_SCISSOR_TEST);
+        glScissor(x0,y0,x1-x0,y1-y0);
+    }else glDisable(GL_SCISSOR_TEST);
+    if(p.slopeBias!=0||p.depthBias!=0){
+        glEnable(GL_POLYGON_OFFSET_FILL);
+        glPolygonOffset(p.slopeBias,p.depthBias*16777215.f);
+    }else glDisable(GL_POLYGON_OFFSET_FILL);
+}
 static void set_masks(const Pipeline &p){
     unsigned mask=p.colorMask;
     glColorMask(mask&1,mask&2,mask&4,mask&8);

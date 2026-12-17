@@ -314,6 +314,7 @@ static long STDCALL dev_GetVertexDeclaration(void*,void**);
 static long STDCALL dev_GetBackBuffer(void*,u32,u32,u32,void**);
 static long STDCALL dev_GetRenderTarget(void*,u32,void**);
 static long STDCALL dev_GetDepthStencilSurface(void*,void**);
+static long STDCALL dev_CreateDepth(void*,u32,u32,u32,u32,u32,u32,void**,void*);
 static long STDCALL dev_CreateRenderTarget(void*,u32,u32,u32,u32,u32,u32,void**,void*);
 static long STDCALL dev_CreateOffscreenPlainSurface(void*,u32,u32,u32,u32,void**,void*);
 static u32 STDCALL res_AddRef(void*),res_Release(void*);
@@ -346,14 +347,18 @@ static long STDCALL d3d9_CreateDevice(void *s,u32 adapter,u32 devtype,u32 hwnd,u
         g_dev9_vtbl[26]=(void*)dev_CreateVertexBuffer;
         g_dev9_vtbl[27]=(void*)dev_CreateIndexBuffer;
         g_dev9_vtbl[28]=(void*)dev_CreateRenderTarget;
-        g_dev9_vtbl[29]=(void*)dev_CreateRenderTarget; /* depth-stencil surface shares shape */
+        g_dev9_vtbl[29]=(void*)dev_CreateDepth;
         g_dev9_vtbl[36]=(void*)dev_CreateOffscreenPlainSurface;
         g_dev9_vtbl[34]=stretch;
         g_dev9_vtbl[35]=color_fill;
         g_dev9_vtbl[37]=bind_target;
         g_dev9_vtbl[38]=(void*)dev_GetRenderTarget;
+        g_dev9_vtbl[39]=bind_depth;
         g_dev9_vtbl[40]=(void*)dev_GetDepthStencilSurface;
         g_dev9_vtbl[47]=set_viewport;
+        g_dev9_vtbl[48]=get_viewport;
+        g_dev9_vtbl[75]=set_scissor;
+        g_dev9_vtbl[76]=get_scissor;
         g_dev9_vtbl[57]=set_state;
         g_dev9_vtbl[69]=set_sampler;
         g_dev9_vtbl[65]=bind_texture; g_dev9_vtbl[100]=bind_stream; g_dev9_vtbl[104]=bind_indices;
@@ -401,7 +406,8 @@ static u32  STDCALL res_AddRef(void*s){ return __sync_add_and_fetch(&SELF(s)->re
 static u32  STDCALL res_Release(void*s){ 
     u32 count=__sync_sub_and_fetch(&SELF(s)->ref,1);
     if(!count){
-        if(graphics&&(SELF(s)->uploaded||SELF(s)->kind==0x22)){send_header(RELEASE,(u32)s,0);SELF(s)->uploaded=0;}
+        if(graphics&&(SELF(s)->uploaded||SELF(s)->kind==0x22||
+            (SELF(s)->kind==0x30&&(SELF(s)->pad[4]&3))))send_header(RELEASE,(u32)s,0);
         if(SELF(s)->kind==0x21)res_Release((void*)SELF(s)->pad[0]);
         for(int i=0;i<16;i++)resource_free(&SELF(s)->levels[i]);
         if(SELF(s)->kind==0x21){
@@ -483,10 +489,18 @@ static long STDCALL dev_GetBackBuffer(void*s,u32 swap,u32 bb,u32 type,void**out)
     return 0;
 }
 static long STDCALL dev_GetRenderTarget(void*s,u32 i,void**out){
-    (void)s;(void)i; if(out)*out=d3d9_surface(); return 0;
+    if(!out)return 0x8876086c;
+    if(i){*out=0;return 0x88760866;}
+    if(color_surface){res_AddRef(color_surface);*out=color_surface;}
+    else *out=d3d9_surface();
+    return 0;
 }
 static long STDCALL dev_GetDepthStencilSurface(void*s,void**out){
-    (void)s; if(out)*out=d3d9_surface(); return 0;
+    if(!out)return 0x8876086c;
+    *out=depth_surface;
+    if(!*out)return 0x88760866;
+    res_AddRef(*out);
+    return 0;
 }
 
 /* IDirect3DTexture9 */
@@ -518,7 +532,6 @@ static long STDCALL tex_GetSurfaceLevel(void*s,u32 lvl,void**out){
 }
 static long STDCALL tex_LockRect(void*s,u32 lvl,void*r,void*rect,u32 flags){
     D3DOBJ *t=s;
-    if(!lvl)t->uploaded=0;
     if(!r||lvl>=tex_GetLevelCount(s))return 0x8876086c;
     u32 w=t->pad[0]>>lvl,h=t->pad[1]>>lvl,f=t->pad[3];
     if(!w)w=1;
@@ -542,6 +555,7 @@ static long STDCALL tex_LockRect(void*s,u32 lvl,void*r,void*rect,u32 flags){
     u32 pitch=((w+block-1)/block)*bytes;
     u8 *base=resource_map(&t->levels[lvl],pitch*((h+block-1)/block));
     if(!base)return 0x8007000e;
+    if(!(flags&0x10))t->uploaded=0; /* D3DLOCK_READONLY */
     u32 *q=r;
     q[0]=pitch;q[1]=(u32)(base+y*pitch+x*bytes);
     return 0;
@@ -659,6 +673,11 @@ static long STDCALL dev_CreateRenderTarget(void*s,u32 w,u32 h,u32 fmt,u32 ms,u32
     t->pad[0]=w;t->pad[1]=h;t->pad[2]=1;t->pad[3]=fmt;
     t->pad[4]=1;
     return 0;
+}
+static long STDCALL dev_CreateDepth(void*s,u32 w,u32 h,u32 fmt,u32 ms,u32 q,u32 discard,void**out,void*sh){
+    long hr=dev_CreateRenderTarget(s,w,h,fmt,ms,q,discard,out,sh);
+    if(!hr)SELF(*out)->pad[4]=2;
+    return hr;
 }
 static long STDCALL dev_CreateOffscreenPlainSurface(void*s,u32 w,u32 h,u32 fmt,u32 pool,void**out,void*sh){
     return dev_CreateRenderTarget(s,w,h,fmt,0,0,0,out,sh);

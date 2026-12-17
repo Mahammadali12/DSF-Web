@@ -2,6 +2,8 @@
 import array
 import os
 from pathlib import Path
+import struct
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -56,6 +58,39 @@ class MovieTest(unittest.TestCase):
         self.assertNotEqual(samples[::2], samples[1::2])
         clip.frame(31, True)
         self.assertEqual(len(pcm), 2 * len(samples))
+
+
+class CampaignMediaTest(unittest.TestCase):
+    @unittest.skipUnless(os.getenv('DSF_TEST_ALL_MOVIES'), 'full Bink decode is opt-in')
+    def test_decode_every_frame(self):
+        """Check complete video and selected audio streams, independently of gameplay."""
+        checked = frames = 0
+        for folder in ('cinematics', 'pips'):
+            files = sorted((ROOT / 'Common' / 'fmv' / folder).glob('*.bik'))
+            self.assertTrue(files, f'No movies in {folder}')
+            for path in files:
+                with self.subTest(movie=path.name):
+                    with path.open('rb') as source:
+                        header = struct.unpack('<11I', source.read(44))
+                        expected, tracks = header[2], header[10]
+                        self.assertLessEqual(tracks, 32)
+                        source.seek(44 + tracks * 8)
+                        ids = struct.unpack(f'<{tracks}I', source.read(tracks * 4))
+                    cmd = ['ffmpeg', '-nostdin', '-v', 'error', '-xerror', '-threads', '1',
+                           '-i', str(path), '-map', '0:v:0']
+                    for i, track in enumerate(ids):
+                        if track in (0, 1, 2, 3, 4):
+                            cmd.extend(['-map', f'0:a:{i}'])
+                    cmd.extend(['-progress', 'pipe:1', '-nostats', '-f', 'null', '-'])
+                    result = subprocess.run(cmd, capture_output=True, text=True)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    counts = [int(line[6:]) for line in result.stdout.splitlines()
+                              if line.startswith('frame=')]
+                    self.assertTrue(counts)
+                    self.assertEqual(counts[-1], expected)
+                    checked += 1
+                    frames += expected
+        print(f'Validated {checked} Bink files and {frames} video frames')
 
 
 if __name__ == '__main__':

@@ -100,10 +100,19 @@ static void upload(Header hd,unsigned char *p){
     if((i.format&0xffffff)==0x545844){
         int d=i.format>>24;
         GLenum f=d=='1'?0x83f1:d=='3'?0x83f2:0x83f3;
-        glCompressedTexImage2D(GL_TEXTURE_2D,0,f,i.width,i.height,0,n,p);
-        if(i.width>=32&&i.height>=32){
-            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAX_LEVEL,14);
-            glGenerateMipmap(GL_TEXTURE_2D);
+        unsigned level=0,width=i.width,height=i.height;
+        while(n){
+            unsigned bytes=((width+3)/4)*((height+3)/4)*(d=='1'?8:16);
+            if(bytes>n)return;
+            glCompressedTexImage2D(GL_TEXTURE_2D,level++,f,width,height,0,bytes,p);
+            n-=bytes;p+=bytes;
+            if(width==1&&height==1)break;
+            width=width>1?width/2:1;
+            height=height>1?height/2:1;
+        }
+        if(level>1||(level==1&&i.width>=32&&i.height>=32)){
+            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAX_LEVEL,level>1?level-1:14);
+            if(level==1)glGenerateMipmap(GL_TEXTURE_2D);
             glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR_MIPMAP_LINEAR);
         }
     }else if(n>=4ull*i.width*i.height){
@@ -172,14 +181,17 @@ static void draw(Header hd,unsigned char*p){
     float *constants=(float*)p;
     p+=extra-sizeof(state);hd.bytes-=extra;
     Batch b;memcpy(&b,p,sizeof(b));p+=sizeof(b);
-    if(sizeof(b)+4+1ull*b.stride*b.verts+1ull*b.indices*b.element!=hd.bytes)return;
+    uint64_t vertexBytes=uint64_t(b.stride)*b.verts;
+    for(auto stride:state.extraStride)vertexBytes+=uint64_t(stride)*b.verts;
+    if(sizeof(b)+4+vertexBytes+1ull*b.indices*b.element!=hd.bytes)return;
+    set_raster(state);
     if(b.effect==8396&&current&&surfaces.count(hd.id)){
         glColorMask(1,1,1,1);glDisable(GL_STENCIL_TEST);
         resolve_scene(textures.at(hd.id));return;
     }
     set_masks(state);
     if(b.type<1||b.type>6||!b.stride)return;
-    glBufferData(GL_ARRAY_BUFFER,b.stride*b.verts,p,GL_STREAM_DRAW);
+    glBufferData(GL_ARRAY_BUFFER,vertexBytes,p,GL_STREAM_DRAW);
     for(int i=0;i<16;i++)glDisableVertexAttribArray(i);
     if(b.blend){
         static const GLenum eq[]={GL_FUNC_ADD,GL_FUNC_ADD,GL_FUNC_SUBTRACT,GL_FUNC_REVERSE_SUBTRACT,GL_MIN,GL_MAX};
@@ -224,7 +236,7 @@ static void draw(Header hd,unsigned char*p){
     }
     static GLenum modes[]={0,GL_POINTS,GL_LINES,GL_LINE_STRIP,GL_TRIANGLES,GL_TRIANGLE_STRIP,GL_TRIANGLE_FAN};
     if(b.indices){
-        p+=b.stride*b.verts;
+        p+=vertexBytes;
         unsigned first;memcpy(&first,p,4);p+=4;
         glBufferData(GL_ELEMENT_ARRAY_BUFFER,b.indices*b.element,p,GL_STREAM_DRAW);
         glDrawElementsBaseVertex(modes[b.type],b.indices,b.element==4?GL_UNSIGNED_INT:GL_UNSIGNED_SHORT,0,-int(first));
@@ -313,6 +325,7 @@ static void flip(unsigned frame){
     }
     SDL_GL_SwapWindow(window);
     SDL_GL_GetDrawableSize(window,&w,&h);
+    glDisable(GL_SCISSOR_TEST);
     glViewport(0,0,w,h);glColorMask(1,1,1,1);
     glClearColor(0,0,0,1);glClear(GL_COLOR_BUFFER_BIT);
     if(write(0,&input,sizeof(input))!=sizeof(input))exit(1);
@@ -339,13 +352,13 @@ int main(){
         switch(hd.op){
             case FILL:if(hd.bytes==sizeof(Fill)){
                 Fill f;memcpy(&f,payload.data(),sizeof(f));
-                unsigned old=current,c=f.color;
+                RestoreTarget restore;
+                unsigned c=f.color;
                 set_target(hd.id,f.image);
                 glColorMask(1,1,1,1);glEnable(GL_SCISSOR_TEST);
                 glScissor(f.rect[0],f.rect[1],f.rect[2]-f.rect[0],f.rect[3]-f.rect[1]);
                 glClearColor(((c>>16)&255)/255.f,((c>>8)&255)/255.f,(c&255)/255.f,(c>>24)/255.f);
                 glClear(GL_COLOR_BUFFER_BIT);glDisable(GL_SCISSOR_TEST);
-                set_target(old,{});
             }break;
             case UPLOAD_DDS:upload_dds(hd,payload.data());break;
             case UPLOAD:upload(hd,payload.data());break;
@@ -353,9 +366,12 @@ int main(){
             case FLIP:flip(hd.id);break;
             case PROGRAM:translate(hd,payload.data());break;
             case TARGET:if(hd.bytes==sizeof(ImageInfo))set_target(hd.id,*(ImageInfo*)payload.data());break;
-            case VIEWPORT:if(hd.bytes==16&&current){
-                int rect[4];memcpy(rect,payload.data(),16);
-                glViewport(rect[0],rect[1],rect[2],rect[3]);
+            case DEPTH_TARGET:if(hd.bytes==sizeof(ImageInfo))set_depth(hd.id,*(ImageInfo*)payload.data());break;
+            case VIEWPORT:if(hd.bytes==sizeof(Viewport)){
+                Viewport v;memcpy(&v,payload.data(),sizeof(v));
+                if(current)glViewport(v.x,v.y,v.width,v.height);
+                else glViewport(v.x*w/1280,h-(v.y+v.height)*h/720,v.width*w/1280,v.height*h/720);
+                glDepthRange(v.minZ,v.maxZ);
             }break;
             case BLIT:if(hd.bytes==sizeof(Stretch)){
                 Stretch op;memcpy(&op,payload.data(),sizeof(op));
@@ -363,6 +379,7 @@ int main(){
             }break;
             case CLEAR:if(hd.bytes==sizeof(ClearState)){
                 ClearState msg;memcpy(&msg,payload.data(),sizeof(msg));
+                glDisable(GL_SCISSOR_TEST);
                 unsigned c=hd.id,flags=msg.flags;
                 glClearDepth(msg.depth);glClearStencil(msg.stencil);
                 glColorMask(1,1,1,1);glStencilMask(~0u);glDepthMask(GL_TRUE);
@@ -370,12 +387,15 @@ int main(){
                 glClear((flags&1?GL_COLOR_BUFFER_BIT:0)|(flags&4?GL_STENCIL_BUFFER_BIT:0)|
                         (flags&2?GL_DEPTH_BUFFER_BIT:0));
             }break;
-            case RELEASE:if(surfaces.count(hd.id)){
-                auto s=surfaces[hd.id];glDeleteFramebuffers(1,&s.fbo);glDeleteRenderbuffers(1,&s.depth);surfaces.erase(hd.id);
+            case RELEASE:release_depth(hd.id);
+            if(surfaces.count(hd.id)){
+                if(hd.id==current)set_target(0,{});
+                auto s=surfaces[hd.id];glDeleteFramebuffers(1,&s.fbo);surfaces.erase(hd.id);
             }
             specialTextures.erase(hd.id);
             if(textures.count(hd.id)){glDeleteTextures(1,&textures[hd.id]);textures.erase(hd.id);}break;
         }
     }
     SDL_Quit();
+    return 0;
 }
