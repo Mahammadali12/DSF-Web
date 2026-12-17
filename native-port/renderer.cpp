@@ -183,7 +183,14 @@ static void draw(Header hd,unsigned char*p){
     for(int i=0;i<16;i++)glDisableVertexAttribArray(i);
     if(b.blend){
         static const GLenum eq[]={GL_FUNC_ADD,GL_FUNC_ADD,GL_FUNC_SUBTRACT,GL_FUNC_REVERSE_SUBTRACT,GL_MIN,GL_MAX};
-        glEnable(GL_BLEND);glBlendFunc(blend(b.src),blend(b.dst));
+        glEnable(GL_BLEND);
+        // The Shift refraction pass samples the scene in s1 and returns
+        // the distorted scene plus highlights. Inheriting additive particle
+        // blending adds the scene twice and clips the edges to white.
+        bool refraction=b.effect==12016 && surfaces.count(state.textures[1])
+                        && b.dst==2 && (b.src==5||b.src==11);
+        if(refraction)glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
+        else glBlendFunc(blend(b.src),blend(b.dst));
         glBlendEquation(eq[state.blendOp<=5?state.blendOp:1]);
     }else glDisable(GL_BLEND);
     auto prog=programs.find(state.shader);

@@ -114,7 +114,9 @@ have a separate stream. Both use 48 kHz, 16-bit stereo samples.
 * On a direct start in Shift, the 1.04 camera can stay at its initial level 7
   even after the game records level 2. The bridge restores that recorded
   level when the transition has settled. This brings back the city and
-  selectable traffic. The outer Shift effect can still be overexposed.
+  selectable traffic. The renderer uses alpha blending for the Shift
+  distortion pass because the shader already includes the scene color.
+  The outer ring can still appear bright during vehicle selection.
 * `find_files.inc` implements the directory search used by offline profile
   discovery. The search directory is separate from the install directory
   used to resolve game asset paths.
