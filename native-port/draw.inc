@@ -218,7 +218,7 @@ static void program_upload(Effect*fx){
     if(fx->sent)return;
     bind_stage(fx,fx->vs,fx->vsBytes,&fx->vertex);
     bind_stage(fx,fx->ps,fx->psBytes,&fx->pixel);
-    ProgramSize sizes={fx->vsBytes,fx->psBytes};
+    ProgramSize sizes={fx->vsBytes,fx->psBytes,fx->length};
     send_header(PROGRAM,(u32)fx,sizeof(sizes)+sizes.vs+sizes.ps);
     send_bytes(&sizes,sizeof(sizes));
     send_bytes(fx->vs,sizes.vs);send_bytes(fx->ps,sizes.ps);

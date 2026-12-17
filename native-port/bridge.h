@@ -14,7 +14,9 @@ typedef struct {
     int cursor[2],motion[3];
     unsigned char buttons[8];
 } Input;
-typedef struct { unsigned vs,ps; } ProgramSize;
+/* Effect lengths identify passes in the supported 1.04 build. */
+enum { SHIFT_REFRACTION=12016 };
+typedef struct { unsigned vs,ps,effect; } ProgramSize;
 typedef struct { unsigned short stream,offset;unsigned char type,method,usage,index; } Attribute;
 typedef struct {
     unsigned shader,declCount,textures[16],vc,pc,ztest,zwrite;

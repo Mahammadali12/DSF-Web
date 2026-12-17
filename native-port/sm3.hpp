@@ -70,7 +70,7 @@ struct Stage {
         static const char*cmp[]={"==",">","==",">=","<","!=","<=","=="};
         return "("+a+").x"+cmp[(token>>16)&7]+"("+b+").x";
     }
-    string generate(const U *code,U n,bool vs){
+    string generate(const U *code,U n,bool vs,bool compressHighlights=false){
         vertex=vs;prefix=vs?"v":"p";
         decl<<"#version 330 core\nuniform vec4 "<<prefix<<"c[256];\n";
         if(vs)decl<<"uniform float flipY;\n";
@@ -187,6 +187,18 @@ struct Stage {
                 if(alphaFunc==1 || (alphaFunc==2 && a>=ref) || (alphaFunc==3 && a!=ref)
                   || (alphaFunc==4 && a>ref) || (alphaFunc==5 && a<=ref)
                   || (alphaFunc==6 && a==ref) || (alphaFunc==7 && a<ref))discard;
+            }
+        )";
+        // Shift adds bright particles to the already tone-mapped scene.
+        // Roll off peaks before the 8-bit target clips individual channels.
+        // Scale RGB together to preserve hue and leave coverage unchanged.
+        if(!vs&&compressHighlights)finish+=R"(
+            const float knee=0.6;
+            float peak=max(frag.r,max(frag.g,frag.b));
+            if(peak>knee){
+                float excess=peak-knee;
+                float mapped=knee+excess/(1.+excess/(1.-knee));
+                frag.rgb*=mapped/peak;
             }
         )";
         return decl.str()+body.str()+finish+"}\n";

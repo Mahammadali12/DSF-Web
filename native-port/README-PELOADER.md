@@ -118,7 +118,8 @@ have a separate stream. Both use 48 kHz, 16-bit stereo samples.
   level when the transition has settled. This brings back the city and
   selectable traffic. The renderer uses alpha blending for the Shift
   distortion pass because the shader already includes the scene color.
-  The outer ring can still appear bright during vehicle selection.
+  The same pass compresses bright highlights before the 8-bit color
+  target clips them. The strength of the glow is approximate.
 * Color targets and depth-stencil surfaces have independent lifetimes.
   The renderer preserves the viewport and depth range across temporary
   blits, applies scissor rectangles and depth bias, and uploads authored

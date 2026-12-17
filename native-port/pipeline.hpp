@@ -25,7 +25,7 @@ static void translate(Header h,unsigned char *p){
     try {
         sm3::Stage v,f;
         auto vert=v.generate((unsigned*)p,size.vs/4,true);
-        auto frag=f.generate((unsigned*)(p+size.vs),size.ps/4,false);
+        auto frag=f.generate((unsigned*)(p+size.vs),size.ps/4,false,size.effect==SHIFT_REFRACTION);
         auto key=vert+frag;
         auto it=compiled.find(key);
         if(it!=compiled.end()){programs[h.id]=it->second;return;}

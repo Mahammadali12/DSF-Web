@@ -199,7 +199,7 @@ static void draw(Header hd,unsigned char*p){
         // The Shift refraction pass samples the scene in s1 and returns
         // the distorted scene plus highlights. Inheriting additive particle
         // blending adds the scene twice and clips the edges to white.
-        bool refraction=b.effect==12016 && surfaces.count(state.textures[1])
+        bool refraction=b.effect==SHIFT_REFRACTION && surfaces.count(state.textures[1])
                         && b.dst==2 && (b.src==5||b.src==11);
         if(refraction)glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
         else glBlendFunc(blend(b.src),blend(b.dst));

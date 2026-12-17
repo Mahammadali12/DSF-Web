@@ -11,12 +11,46 @@ static float depth_at_center(){
     assert(glGetError()==GL_NO_ERROR);
     return depth;
 }
+static void check_highlights(bool compress,float red,float expected){
+    // ps_3_0 mov oC0, c0
+    const unsigned code[]={0xffff0300,0x02000001,0x800f0800,0xa0e40000,0xffff};
+    auto fragment=sm3::Stage{}.generate(code,5,false,compress);
+    GLuint vs=compile_stage(GL_VERTEX_SHADER,R"(#version 330 core
+        void main(){
+            vec2 uv=vec2((gl_VertexID<<1)&2,gl_VertexID&2);
+            gl_Position=vec4(2.*uv-1.,0.,1.);
+        })");
+    GLuint ps=compile_stage(GL_FRAGMENT_SHADER,fragment);
+    GLuint prog=glCreateProgram();
+    glAttachShader(prog,vs);glAttachShader(prog,ps);
+    glLinkProgram(prog);
+    GLint linked;
+    glGetProgramiv(prog,GL_LINK_STATUS,&linked);
+    assert(linked);
+    glUseProgram(prog);
+    glUniform1i(glGetUniformLocation(prog,"alphaFunc"),8);
+    glUniform4f(glGetUniformLocation(prog,"pc"),red,red/2,red/4,.25f);
+    glDisable(GL_BLEND);glDisable(GL_DEPTH_TEST);
+    glDrawArrays(GL_TRIANGLES,0,3);
+    float pixel[4];
+    glReadPixels(8,8,1,1,GL_RGBA,GL_FLOAT,pixel);
+    assert(std::abs(pixel[0]-expected)<.005f);
+    assert(std::abs(pixel[1]-expected/2)<.005f);
+    assert(std::abs(pixel[2]-expected/4)<.005f);
+    assert(std::abs(pixel[3]-.25f)<.005f);
+    glUseProgram(0);
+    glDeleteShader(vs);glDeleteShader(ps);glDeleteProgram(prog);
+}
 int main(){
     setenv("DSF_TEST","1",1);
     setenv("DSF_HIDDEN","1",1);
     init();
     ImageInfo color{16,16,21},depth{16,16,75};
     set_target(1,color);
+    check_highlights(false,1.f,1.f);
+    check_highlights(true,.5f,.5f);
+    check_highlights(true,1.f,.8f);
+    check_highlights(true,1.8f,.9f);
     set_depth(3,depth);
     glClearDepth(.25);
     glClear(GL_DEPTH_BUFFER_BIT);
