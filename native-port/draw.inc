@@ -13,7 +13,7 @@ static long STDCALL bind_target(void*s,u32 index,D3DOBJ*t){
 }
 static D3DOBJ *stream0,*indices,*texture0;
 static u32 stream_offset,stream_stride;
-static u32 rs[256]={[7]=1,[14]=1,[19]=2,[20]=1,[168]=15,[53]=1,[54]=1,[55]=1,[56]=8,[58]=~0u,[59]=~0u};
+static u32 rs[256]={[7]=1,[14]=1,[19]=2,[20]=1,[22]=3,[23]=4,[25]=8,[168]=15,[171]=1,[53]=1,[54]=1,[55]=1,[56]=8,[58]=~0u,[59]=~0u};
 static Input keys;
 static u32 key_events[256][5],key_head,key_tail;
 static u32 now_ms(void);
@@ -73,6 +73,15 @@ static void flip(void){
     }
     keys=next;
 }
+/* Three bits per state, with zero reserved for the host's default. */
+static u32 sampler[16];
+static long STDCALL set_sampler(void*s,u32 slot,u32 k,u32 value){
+    if(slot<16&&k>=1&&k<=7&&k!=4){
+        u32 shift=(k-1)*3;
+        sampler[slot]=(sampler[slot]&~(7u<<shift))|((value&7)<<shift);
+    }
+    return 0;
+}
 static long STDCALL set_state(void*s,u32 k,u32 value){
     if(k<256)rs[k]=value;
     return 0;
@@ -93,6 +102,11 @@ static u32 primitive_size(u32 type,u32 count){
 static void upload(D3DOBJ*t){
     Mapping *m=&t->levels[0];
     if(!m->data||t->uploaded)return;
+    if(t->kind==0x31||t->kind==0x32){
+        send_header(UPLOAD_DDS,(u32)t,m->bytes);send_bytes(m->data,m->bytes);
+        t->uploaded=1;
+        return;
+    }
     ImageInfo info={t->pad[0],t->pad[1],t->pad[3]};
     send_header(UPLOAD,(u32)t,sizeof(info)+m->bytes);
     send_bytes(&info,sizeof(info));send_bytes(m->data,m->bytes);
@@ -139,17 +153,19 @@ static u32 map_constants(Effect*fx,u32 *code,u32 size,ConstantMap *map){
     map->count=used;
     return used;
 }
+#include "preshader.inc"
 /* Parameters own stable backing storage. A register points at its current
  * source, so per-object updates need no string lookup or CTAB parsing. */
 static u32 fill_constants(const ConstantMap *map,u32 *dest){
     for(u32 i=0;i<map->count*4;i++)
         dest[i]=map->words[i]?*map->words[i]:0;
+    if(map->pre)run_pre(map->pre,dest);
     return map->count;
 }
 static void program_upload(Effect*fx){
     if(fx->sent)return;
-    map_constants(fx,fx->vs,fx->vsBytes,&fx->vertex);
-    map_constants(fx,fx->ps,fx->psBytes,&fx->pixel);
+    bind_stage(fx,fx->vs,fx->vsBytes,&fx->vertex);
+    bind_stage(fx,fx->ps,fx->psBytes,&fx->pixel);
     ProgramSize sizes={fx->vsBytes,fx->psBytes};
     send_header(PROGRAM,(u32)fx,sizeof(sizes)+sizes.vs+sizes.ps);
     send_bytes(&sizes,sizeof(sizes));
@@ -176,7 +192,9 @@ static void record_draw(u32 type,const u8 *v,u32 stride,u32 nv,const u8*idx,u32 
         }
     }
     Pipeline state={0};
-    state.colorMask=rs[168];
+    state.colorMask=rs[168];state.blendOp=rs[171];
+    state.cull=rs[22];state.zfunc=rs[23];state.alphaFunc=rs[25];
+    memcpy_(state.sampler,sampler,sizeof(sampler));
     for(unsigned i=0;i<8;i++)state.stencil[i]=rs[52+i];
     u32 vc[1024],pc[1024];
     if(active_effect&&active_effect->vs&&active_effect->ps&&!b.mesh&&b.effect!=3180&&b.effect!=2788){

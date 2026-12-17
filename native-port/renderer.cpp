@@ -13,6 +13,7 @@ using uint32=unsigned;
 static SDL_Window *window;
 static GLuint program,vbo,ibo,white;
 static std::unordered_map<unsigned,GLuint> textures;
+static std::unordered_map<unsigned,GLenum> specialTextures;
 static int w,h;
 static Input input;
 static const char *vs=R"(#version 330 core
@@ -76,6 +77,7 @@ static void init(){
     glGenTextures(1,&white);glBindTexture(GL_TEXTURE_2D,white);
     unsigned pixel=~0u;
     glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,1,1,0,GL_RGBA,GL_UNSIGNED_BYTE,&pixel);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAX_LEVEL,0);
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
     glPixelStorei(GL_UNPACK_ALIGNMENT,1);
     glClearColor(0,0,0,1);glClear(GL_COLOR_BUFFER_BIT);
@@ -87,6 +89,7 @@ static void upload(Header hd,unsigned char *p){
     GLuint &tex=textures[hd.id];
     if(!tex)glGenTextures(1,&tex);
     glBindTexture(GL_TEXTURE_2D,tex);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAX_LEVEL,0);
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_REPEAT);
@@ -97,6 +100,7 @@ static void upload(Header hd,unsigned char *p){
         GLenum f=d=='1'?0x83f1:d=='3'?0x83f2:0x83f3;
         glCompressedTexImage2D(GL_TEXTURE_2D,0,f,i.width,i.height,0,n,p);
         if(i.width>=32&&i.height>=32){
+            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAX_LEVEL,14);
             glGenerateMipmap(GL_TEXTURE_2D);
             glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR_MIPMAP_LINEAR);
         }
@@ -109,6 +113,45 @@ static void upload(Header hd,unsigned char *p){
         if(i.format==28){sw[0]=sw[1]=sw[2]=GL_ONE;sw[3]=GL_RED;}
         glTexParameteriv(GL_TEXTURE_2D,GL_TEXTURE_SWIZZLE_RGBA,sw);
     }
+}
+static void upload_dds(Header hd,const unsigned char *p){
+    unsigned d[32];
+    if(hd.bytes<sizeof(d)||textures.count(hd.id))return;
+    memcpy(d,p,sizeof(d));p+=sizeof(d);
+    unsigned remaining=hd.bytes-sizeof(d);
+    unsigned width=d[4],height=d[3],depth=d[6],levels=d[7]?d[7]:1,format=d[21];
+    if(!width||!height||levels>15)return;
+    GLenum target;
+    if((d[28]&0xfe00)==0xfe00&&width==height&&width<=8192&&
+       (format==0x31545844||format==0x33545844||format==0x35545844)){
+        target=GL_TEXTURE_CUBE_MAP;
+    }else if((d[28]&0x200000)&&format==113&&depth&&width<=256&&height<=256&&depth<=256){
+        target=GL_TEXTURE_3D;
+    }else return;
+    GLuint tex;
+    glGenTextures(1,&tex);glBindTexture(target,tex);
+    if(target==GL_TEXTURE_CUBE_MAP){
+        GLenum f=format==0x31545844?0x83f1:format==0x33545844?0x83f2:0x83f3;
+        for(int face=0;face<6;face++){
+            unsigned edge=width;
+            for(unsigned level=0;level<levels;++level){
+                unsigned blocks=(edge+3)/4,bytes=blocks*blocks*(f==0x83f1?8:16);
+                if(bytes>remaining){glDeleteTextures(1,&tex);return;}
+                glCompressedTexImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X+face,level,f,edge,edge,0,bytes,p);
+                p+=bytes;remaining-=bytes;edge=std::max(1u,edge/2);
+            }
+        }
+    }else{
+        if(remaining<width*height*depth*8){glDeleteTextures(1,&tex);return;}
+        glTexImage3D(target,0,GL_RGBA16F,width,height,depth,0,GL_RGBA,GL_HALF_FLOAT,p);
+        levels=1;
+    }
+    glTexParameteri(target,GL_TEXTURE_MAX_LEVEL,levels-1);
+    glTexParameteri(target,GL_TEXTURE_MIN_FILTER,levels>1?GL_LINEAR_MIPMAP_LINEAR:GL_LINEAR);
+    glTexParameteri(target,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+    for(GLenum axis:{GL_TEXTURE_WRAP_S,GL_TEXTURE_WRAP_T,GL_TEXTURE_WRAP_R})
+        glTexParameteri(target,axis,GL_CLAMP_TO_EDGE);
+    textures[hd.id]=tex;specialTextures[hd.id]=target;
 }
 static GLenum blend(unsigned id){
     static GLenum f[]={GL_ONE,GL_ZERO,GL_ONE,GL_SRC_COLOR,GL_ONE_MINUS_SRC_COLOR,GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA,GL_DST_ALPHA,GL_ONE_MINUS_DST_ALPHA,GL_DST_COLOR,GL_ONE_MINUS_DST_COLOR,GL_SRC_ALPHA_SATURATE};
@@ -136,12 +179,17 @@ static void draw(Header hd,unsigned char*p){
     if(b.type<1||b.type>6||!b.stride)return;
     glBufferData(GL_ARRAY_BUFFER,b.stride*b.verts,p,GL_STREAM_DRAW);
     for(int i=0;i<16;i++)glDisableVertexAttribArray(i);
-    if(b.blend){glEnable(GL_BLEND);glBlendFunc(blend(b.src),blend(b.dst));}else glDisable(GL_BLEND);
+    if(b.blend){
+        static const GLenum eq[]={GL_FUNC_ADD,GL_FUNC_ADD,GL_FUNC_SUBTRACT,GL_FUNC_REVERSE_SUBTRACT,GL_MIN,GL_MAX};
+        glEnable(GL_BLEND);glBlendFunc(blend(b.src),blend(b.dst));
+        glBlendEquation(eq[state.blendOp<=5?state.blendOp:1]);
+    }else glDisable(GL_BLEND);
     auto prog=programs.find(state.shader);
     if(prog!=programs.end()){
         use_pipeline(prog->second,state,b,constants);
     }else{
         if(b.stride<24)return;
+        glDisable(GL_CULL_FACE);glBindSampler(0,0);
         glDisable(GL_DEPTH_TEST);glDepthMask(GL_FALSE);glUseProgram(program);
         glUniform1f(loc("flipY"),current?-1.f:1.f);
         bool mesh=b.mesh&&b.stride==24;
@@ -185,7 +233,7 @@ static void keyboard(SDL_Scancode k,bool down){
         KEY(LEFT,37,203);KEY(RIGHT,39,205);KEY(UP,38,200);KEY(DOWN,40,208);
         KEY(LSHIFT,16,42);KEY(RSHIFT,16,54);KEY(LCTRL,17,29);KEY(RCTRL,17,157);
         KEY(LALT,18,56);KEY(RALT,18,184);KEY(DELETE,46,211);KEY(HOME,36,199);KEY(END,35,207);
-        KEY(PAGEUP,33,201);KEY(PAGEDOWN,34,209);KEY(KP_ENTER,13,156);
+        KEY(PAGEUP,33,201);KEY(PAGEDOWN,34,209);KEY(KP_ENTER,13,156);KEY(GRAVE,192,41);
 #undef KEY
         default:return;
     }
@@ -199,7 +247,12 @@ static void flip(unsigned frame){
             std::istringstream in(script);
             unsigned start,length;std::string name;
             while(in>>start>>name>>length){
+                for(char &c:name)if(c=='_')c=' ';
                 auto key=SDL_GetScancodeFromName(name.c_str());
+                if(key==SDL_SCANCODE_UNKNOWN){
+                    fprintf(stderr,"[test] Unknown key: %s\n",name.c_str());
+                    continue;
+                }
                 events.push_back({start,{key,true}});
                 events.push_back({start+length,{key,false}});
             }
@@ -213,7 +266,9 @@ static void flip(unsigned frame){
     while(SDL_PollEvent(&e)){
         if(e.type==SDL_QUIT)input.quit=1;
         if(e.type==SDL_KEYDOWN||e.type==SDL_KEYUP)keyboard(e.key.keysym.scancode,e.type==SDL_KEYDOWN);
-        if(e.type==SDL_WINDOWEVENT&&e.window.event==SDL_WINDOWEVENT_FOCUS_LOST)input={};
+        if(e.type==SDL_WINDOWEVENT&&e.window.event==SDL_WINDOWEVENT_FOCUS_LOST){
+            auto quit=input.quit;input={};input.quit=quit;
+        }
     }
     static const unsigned stopCapture=getenv("DSF_CAPTURE_UNTIL")
         ?strtoul(getenv("DSF_CAPTURE_UNTIL"),nullptr,10):~0u;
@@ -262,6 +317,7 @@ int main(){
                 glClear(GL_COLOR_BUFFER_BIT);glDisable(GL_SCISSOR_TEST);
                 set_target(old,{});
             }break;
+            case UPLOAD_DDS:upload_dds(hd,payload.data());break;
             case UPLOAD:upload(hd,payload.data());break;
             case DRAW:draw(hd,payload.data());break;
             case FLIP:flip(hd.id);break;
@@ -275,8 +331,10 @@ int main(){
                 Stretch op;memcpy(&op,payload.data(),sizeof(op));
                 blit(hd.id,op);
             }break;
-            case CLEAR:if(hd.bytes==4){
-                unsigned c=hd.id,flags=payload[0];
+            case CLEAR:if(hd.bytes==sizeof(ClearState)){
+                ClearState msg;memcpy(&msg,payload.data(),sizeof(msg));
+                unsigned c=hd.id,flags=msg.flags;
+                glClearDepth(msg.depth);glClearStencil(msg.stencil);
                 glColorMask(1,1,1,1);glStencilMask(~0u);glDepthMask(GL_TRUE);
                 glClearColor(((c>>16)&255)/255.f,((c>>8)&255)/255.f,(c&255)/255.f,(c>>24)/255.f);
                 glClear((flags&1?GL_COLOR_BUFFER_BIT:0)|(flags&4?GL_STENCIL_BUFFER_BIT:0)|
@@ -285,6 +343,7 @@ int main(){
             case RELEASE:if(surfaces.count(hd.id)){
                 auto s=surfaces[hd.id];glDeleteFramebuffers(1,&s.fbo);glDeleteRenderbuffers(1,&s.depth);surfaces.erase(hd.id);
             }
+            specialTextures.erase(hd.id);
             if(textures.count(hd.id)){glDeleteTextures(1,&textures[hd.id]);textures.erase(hd.id);}break;
         }
     }

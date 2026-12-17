@@ -28,10 +28,39 @@ void _start(void){
     CHECK(!res_Release(b));
     /* A cached CTAB register must still observe later effect writes. */
     u32 param=27,words[4]={0},*slots[]={0,&param,0,0};
-    ConstantMap map={slots,1};
+    ConstantMap map={slots,1,0};
     CHECK(fill_constants(&map,words)==1&&words[1]==27);
     param=58;
     CHECK(fill_constants(&map,words)==1&&words[1]==58&&words[0]==0);
+    /* Synthetic FXLC: multiply xyz by a scalar, then dot against xyz. */
+    u32 data[]={0x40000000,0x3f800000,0x40000000,0x40400000};
+    u32 *src[]={data,data+1,data+2,data+3};
+    u32 program[]={0xa0500003,2, 0,2,0, 0,2,1, 0,7,0,
+                   0x50000003,2, 0,7,0, 0,2,1, 0,4,0};
+    PreShader pre={.inputs={src,1,0},.program=program,.instructions=2};
+    map.pre=&pre;
+    CHECK(fill_constants(&map,words)==1&&words[0]==0x41e00000); /* 28 */
+    data[0]=0x3f800000;
+    CHECK(fill_constants(&map,words)==1&&words[0]==0x41600000); /* 14 */
+    CHECK(pre_exp2(-2)==0.25 && pre_floor(-0.25)==-1);
+    u32 bad[]={0,0xfffefffe,0x53455250},size;
+    CHECK(!comment(bad,3,0x53455250,&size));
+    set_sampler(0,2,1,3);set_sampler(0,2,6,2);set_sampler(0,2,1,1);
+    CHECK(sampler[2]==(1|(2<<15)));
+    /* A DirectSound lock crossing the end of the stereo ring. */
+    u8 ring[16];u32 first,second;void *tail,*head;
+    DSBUF_OBJ ds={.buf=ring,.buf_sz=sizeof(ring)};
+    CHECK(!dsb_Lock(&ds,12,8,&tail,&first,&head,&second,0));
+    CHECK(tail==ring+12&&head==ring&&first==4&&second==4);
+    CHECK(dsb_Lock(&ds,12,20,&tail,&first,&head,&second,0)!=0);
+    /* Bink's registered frame buffers use rounded-up chroma dimensions. */
+    Movie movie={.w=321,.h=181,.frames=3,.frame=1};
+    u32 fb[30]={0};
+    CHECK((u8*)&movie.read_error-(u8*)&movie==0x1c);
+    BinkGetFrameBuffersInfo(&movie,fb);
+    CHECK(fb[0]==2&&fb[3]==161&&fb[4]==91&&fb[6]&&fb[18]);
+    BinkNextFrame(&movie);CHECK(movie.frame==2);
+    BinkGoto(&movie,1,0);CHECK(movie.frame==1);
     /* Up arrow, including DirectInput peek vs. consume. */
     u8 state[256];
     keys.vk[38]=200;keys.scan[200]=128;
@@ -42,6 +71,6 @@ void _start(void){
     CHECK(!did_GetDeviceData(keyboard_object,20,events,&n,1)&&n==1&&key_head==0);
     CHECK(!did_GetDeviceData(keyboard_object,20,events,&n,0)&&n==1&&key_head==1);
     CHECK(events[0]==200&&events[1]==128);
-    putstr("Resource, constant and input tests passed\n");
+    putstr("Resource, shader, sound, movie and input tests passed\n");
     sys_exit(0);
 }

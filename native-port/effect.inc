@@ -4,7 +4,7 @@ typedef struct {
     u32 cls,type,rows,columns,elements,annotations,members,flags,bytes;
 } ParamDesc;
 typedef struct {ParamDesc desc; u8 *value;} Parameter;
-typedef struct {u32 **words; u32 count;} ConstantMap;
+typedef struct {u32 **words; u32 count; struct PreShader *pre;} ConstantMap;
 typedef struct {D3DOBJ obj; ConstantMap vertex,pixel; u32 count; Parameter *params; u32 length;u32 *vs,*ps;u32 vsBytes,psBytes,sent;} Effect;
 static Effect *active_effect;
 static Parameter * STDCALL fx_get(Effect *fx,void *parent,u32 i){

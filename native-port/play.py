@@ -1,45 +1,211 @@
 #!/usr/bin/env python3
-"""Launch the native game and SDL renderer, optionally playing Bink movies."""
-from pathlib import Path
+"""Run the native bridge and serve the game's Bink and PCM streams."""
+import array
 import os
+from pathlib import Path
+import shutil
 import socket
+import struct
 import subprocess
+import sys
 import tempfile
+import threading
 
-root = Path(__file__).resolve().parent.parent
-parent, child = socket.socketpair()
-if os.getenv("DSF_MOVIES") == "1" and not os.getenv("DSF_SKIP_MOVIES"):
-    parent.sendall(b"BIK1")
-host, client = socket.socketpair()
-host.sendall(b"DGL1")
-renderer = subprocess.Popen(["native-port/renderer"], cwd=root, stdin=host)
-host.close()
-game = subprocess.Popen(['native-port/peloader'], cwd=root, stdin=child, stdout=client)
-client.close()
-child.close()
-try:
-    with parent, parent.makefile('rb') as stream:
-        while header := stream.read(4):
-            size = int.from_bytes(header, 'little')
-            if len(header) != 4 or not 44 <= size <= 256 << 20:
-                raise ValueError('Invalid movie size')
-            with tempfile.TemporaryFile() as movie:
-                while size:
-                    data = stream.read(min(size, 1024*1024))
-                    if not data:
-                        raise EOFError('Incomplete movie')
-                    movie.write(data)
-                    size -= len(data)
-                movie.seek(0)
-                fd = movie.fileno()
-                subprocess.run(['ffplay', '-loglevel', 'error', '-autoexit',
-                                '-window_title', 'Driver San Francisco — Bink',
-                                f'/proc/self/fd/{fd}'], pass_fds=(fd,), check=True)
-            parent.sendall(b'1')
-    result = game.wait()
-finally:
-    if game.poll() is None:
-        game.terminate()
-        game.wait()
-    renderer.wait(timeout=5)
-raise SystemExit(result)
+ROOT = Path(__file__).resolve().parent.parent
+PACKET = struct.Struct('<4I')
+
+
+class Output:
+    """Separate streams keep a cutscene from blocking Wwise's mixer thread."""
+    def __init__(self, name):
+        self.name = name
+        self.process = None
+        self.disabled = bool(os.getenv("DSF_MUTE"))
+        self.reported = False
+
+    def write(self, data):
+        if not data or self.disabled:
+            return
+        if not self.reported and any(data):
+            peak = max(map(abs, array.array('h', data)))
+            print(f'[sound] {self.name} 48 kHz stereo, first signal peak {peak}', file=sys.stderr)
+            self.reported = True
+        if not self.process:
+            if shutil.which('paplay'):
+                cmd = ['paplay', '--raw', '--rate=48000', '--channels=2', '--format=s16le',
+                       '--latency-msec=65', '--stream-name=Driver SF ' + self.name]
+            elif shutil.which('aplay'):
+                cmd = ['aplay', '-q', '-t', 'raw', '-f', 'S16_LE', '-c', '2', '-r', '48000']
+            else:
+                print('[sound] No paplay or aplay available', file=sys.stderr)
+                self.disabled = True
+                return
+            self.process = subprocess.Popen(cmd, stdin=subprocess.PIPE)
+        try:
+            self.process.stdin.write(data)
+            self.process.stdin.flush()
+        except BrokenPipeError:
+            self.disabled = True
+            print('[sound] Playback device closed', file=sys.stderr)
+
+    def close(self):
+        if self.process:
+            stop(self.process)
+            self.process = None
+
+
+def stop(proc):
+    if proc is None:
+        return
+    if proc.poll() is None:
+        proc.terminate()
+        try:
+            proc.wait(1)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+    if proc.stdout:
+        proc.stdout.close()
+    if proc.stdin:
+        try:
+            proc.stdin.close()
+        except BrokenPipeError:
+            pass
+
+
+def mixer(reader):
+    sink = Output('Wwise')
+    try:
+        with reader:
+            while data := reader.read(4096):
+                sink.write(data)
+    finally:
+        sink.close()
+
+
+class Movie:
+    def __init__(self, stream, size):
+        self.source = tempfile.TemporaryFile()
+        while size:
+            part = stream.read(min(size, 1 << 20))
+            if not part:
+                raise EOFError("Incomplete Bink stream")
+            self.source.write(part)
+            size -= len(part)
+        self.source.seek(0)
+        header = struct.unpack('<11I', self.source.read(44))
+        self.w, self.h, self.rate, self.div, _, tracks = header[5:]
+        self.source.seek(44 + 8 * tracks)
+        ids = struct.unpack(f'<{tracks}I', self.source.read(4 * tracks))
+        # English dialogue is track 0. Effects/music are shared. Track 9 is Russian.
+        self.audio = [i for i, track in enumerate(ids) if track in (0, 1, 2, 3, 4)]
+        self.video = self.sound = None
+        self.output = Output('Bink')
+        self.next = 0
+
+    def decoder(self, options):
+        fd = self.source.fileno()
+        cmd = ['ffmpeg', '-nostdin', '-loglevel', 'error', '-threads', '2',
+               '-i', f'/proc/self/fd/{fd}', *options, '-']
+        return subprocess.Popen(cmd, pass_fds=(fd,), stdout=subprocess.PIPE)
+
+    def begin(self):
+        stop(self.video)
+        stop(self.sound)
+        self.video = self.decoder(['-an', '-pix_fmt', 'yuv420p', '-f', 'rawvideo'])
+        if self.audio and not self.output.disabled:
+            # The first track can be mono dialogue. Preserve stereo effects
+            # by negotiating stereo for each input before mixing.
+            inputs = ''.join(f'[0:a:{i}]aformat=channel_layouts=stereo[a{i}];'
+                             for i in self.audio)
+            sources = ''.join(f'[a{i}]' for i in self.audio)
+            mix = (f'{inputs}{sources}amix=inputs={len(self.audio)}:normalize=0,'
+                   'alimiter=limit=0.95')
+            self.sound = self.decoder(['-vn', '-filter_complex', mix,
+                                       '-ac', '2', '-ar', '48000', '-f', 's16le'])
+        self.next = 1
+
+    def frame(self, number, muted):
+        if not self.next or number < self.next:
+            self.begin()
+        y = self.w * self.h
+        c = ((self.w + 1)//2) * ((self.h + 1)//2)
+        while self.next <= number:
+            pixels = self.video.stdout.read(y + 2*c)
+            if len(pixels) != y + 2*c:
+                return None
+            if self.sound:
+                end = self.next * 48000 * self.div // self.rate
+                start = (self.next - 1) * 48000 * self.div // self.rate
+                audio = self.sound.stdout.read((end-start)*4)
+                if self.next == number and not muted:
+                    self.output.write(audio)
+            self.next += 1
+        view = memoryview(pixels)
+        return view[:y], view[y+c:], view[y:y+c]
+
+    def close(self):
+        stop(self.video)
+        stop(self.sound)
+        self.output.close()
+        self.source.close()
+
+
+def serve(sock):
+    movies = {}
+    try:
+        with sock.makefile('rb') as stream:
+            while data := stream.read(PACKET.size):
+                op, ident, arg, muted = PACKET.unpack(data)
+                if op == 1 and 44 <= arg <= 256 << 20:
+                    movies[ident] = Movie(stream, arg)
+                elif op == 2:
+                    planes = movies[ident].frame(arg, muted)
+                    sock.sendall(struct.pack('<I', int(bool(planes))))
+                    for plane in planes or ():
+                        sock.sendall(plane)
+                elif op == 3:
+                    movies.pop(ident).close()
+                else:
+                    raise ValueError('Invalid movie request')
+    finally:
+        for movie in movies.values():
+            movie.close()
+
+
+def main():
+    mode = 0 if os.getenv('DSF_SKIP_MOVIES') else 2 if os.getenv('DSF_SKIP_LOGOS') else 1
+    if mode and not shutil.which('ffmpeg'):
+        print('[bink] FFmpeg unavailable, skipping movies', file=sys.stderr)
+        mode = 0
+    r, w = os.pipe()
+    os.set_blocking(w, False)
+    worker = threading.Thread(target=mixer, args=(os.fdopen(r, 'rb'),), daemon=True)
+    worker.start()
+    renderer = game = None
+    try:
+        parent, child = socket.socketpair()
+        host, client = socket.socketpair()
+        with parent, child, host, client:
+            parent.sendall(struct.pack('<4sII', b'BIK2', w, mode))
+            host.sendall(b'DGL1')
+            renderer = subprocess.Popen(['native-port/renderer'], cwd=ROOT, stdin=host)
+            host.close()
+            game = subprocess.Popen(['native-port/peloader'], cwd=ROOT, stdin=child,
+                                    stdout=client, pass_fds=(w,))
+            child.close()
+            client.close()
+            os.close(w)
+            w = None
+            serve(parent)
+            return game.wait()
+    finally:
+        if w is not None:
+            os.close(w)
+        stop(game)
+        stop(renderer)
+        worker.join(2)
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

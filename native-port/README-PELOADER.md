@@ -49,16 +49,18 @@ renderer. Running `peloader` directly is a headless debugging mode.
 Use the arrow keys and Enter in the menus. Choose Story to play. The default
 driving controls in `media/InputControlSet1.txt` use Up for the accelerator,
 Left and Right to steer, Down to brake or reverse, and Space for the handbrake.
-Escape opens the pause menu. Close the SDL window to exit.
+Left Shift switches between driving and the aerial view when the mission
+allows it. Use WASD in the aerial view. Left Ctrl activates boost when
+available. Escape opens the pause menu. Close the SDL window to exit.
 
 The launcher uses the installation's local Ubisoft profile. The game may
 write configuration, replays and autosaves. The loader adapts the mapped
-image and the chapter script in memory. The installed PE and resource
-archives are left unchanged.
+image in memory. The optional movie skip mode also changes the chapter
+script in memory. The installed PE and resource archives are left unchanged.
 
 ## Build
 
-Use an x86-64 Linux system with i386 execution enabled, Python 3, binutils,
+Use an x86-64 Linux system with i386 execution enabled, Python 3.8+, binutils,
 GCC with i386 code generation, G++ with C++17 support, SDL2 development files
 and a desktop OpenGL 3.3 driver with S3TC texture support.
 
@@ -66,15 +68,37 @@ and a desktop OpenGL 3.3 driver with S3TC texture support.
 ./native-port/build_peloader.sh
 ```
 
+## Sound and movies
+
+Install the `ffmpeg` executable with Bink video and audio support. The
+launcher decodes the local movie data and sends Y, Cr and Cb planes back
+to the game's own texture locks. The game controls the frame rate, pause,
+transitions and overlays. The current audio mix selects English dialogue
+and shared music and effects.
+
+For sound use `paplay` with PulseAudio or PipeWire's PulseAudio server.
+The launcher uses ALSA's `aplay` when `paplay` is absent. Wwise stereo
+PCM comes from DirectSound buffer updates on a separate pipe. Movies
+have a separate stream. Both use 48 kHz, 16-bit stereo samples.
+
+* `DSF_MUTE=1` turns off both audio streams.
+* `DSF_SKIP_LOGOS=1` skips embedded movies, including startup logos and
+  the menu background. File-based story movies still play.
+* `DSF_SKIP_MOVIES=1` disables movie playback for diagnostics. The launcher
+  also uses this mode if FFmpeg is missing. Some sequences depend on movies.
+
 ## How frames reach the screen
 
 * `draw.inc` records D3D9 state and indexed or immediate geometry, resolves
   constant table entries against the current effect, and sends batches over
   a local socket. `bridge.h` defines the fixed-width wire format.
 * `effect.inc` handles D3DX effect parameters and finds the first SM3 pass.
+  `preshader.inc` evaluates FXLC expressions on each draw to supply derived
+  constants for lighting, shadows, foliage and other effects.
   `sm3.hpp` translates its instructions to GLSL. `pipeline.hpp` binds vertex
-  declarations, textures, constants and render targets. `renderer.cpp` handles
-  SDL events, sprites, HUD drawing and presentation.
+  declarations, sampler state, constants and render targets. `renderer.cpp`
+  uploads textures including DDS cube maps and half-float volumes, and
+  handles SDL events, sprites, HUD drawing and presentation.
 * `package_tag` supplies the missing MDXN reader for the global city package
   using the game's own resource constructor. Without this reader the global
   submodels never register and the regional model queue overflows.
@@ -87,19 +111,23 @@ The bridge targets the installed Driver.exe build and offline play. It
 uses a 1280×720 window, a simplified HDR resolve and a subset of D3D9.
 Shadows, sky, reflections, some HUD elements and post-processing can
 differ from the original. Some Win32 APIs and online services are stubbed.
-Game audio is incomplete. Movies are skipped by default, including the
-first story intro. Experimental external playback via `DSF_MOVIES=1` needs
-FFplay and can stall story transitions. Later missions are unverified.
+Per-track movie volume controls and some DirectSound operations are stubbed.
+The mixer can drop samples if the sound server falls behind. Tests with
+isolated local profiles have reached gameplay in Chapters 1, 4 and 8
+by selecting chapter starts in a private test copy. This does not verify
+all objectives, save reloads or uninterrupted campaign progression.
 
 ## Testing
 
 `DSF_CAPTURE=/tmp/dsf` writes a PPM every 300 presentations. For regression
 testing only, `DSF_TEST` accepts space-separated triples of start frame,
-SDL key name and hold length in frames. It disables VSync through the last scheduled event. Set `DSF_CAPTURE_UNTIL`
+SDL key name and hold length in frames. Use underscores for spaces in
+names like `Left_Shift`. It disables VSync through the last scheduled event. Set `DSF_CAPTURE_UNTIL`
 to the last frame to capture. Replays operate
 on the active profile, so use a separate test profile for menu automation.
 
-To exercise resource locks, view lifetimes, block compression and bounds
+To exercise resource locks, shader expressions, keyboard input, audio ring
+buffer wrapping and movie frame layout
 from the game directory, run
 
 ```sh

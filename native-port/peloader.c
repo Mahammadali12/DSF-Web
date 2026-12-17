@@ -355,6 +355,7 @@ static long STDCALL d3d9_CreateDevice(void *s,u32 adapter,u32 devtype,u32 hwnd,u
         g_dev9_vtbl[40]=(void*)dev_GetDepthStencilSurface;
         g_dev9_vtbl[47]=set_viewport;
         g_dev9_vtbl[57]=set_state;
+        g_dev9_vtbl[69]=set_sampler;
         g_dev9_vtbl[65]=bind_texture; g_dev9_vtbl[100]=bind_stream; g_dev9_vtbl[104]=bind_indices;
         g_dev9_vtbl[81]=draw_arrays; g_dev9_vtbl[82]=draw_indexed;
         g_dev9_vtbl[83]=draw_up; g_dev9_vtbl[84]=draw_indexed_up;
@@ -684,7 +685,7 @@ static long STDCALL dev_Present(void*s,void*a,void*b,u32 c,void*d){ (void)s;(voi
 }
 static long STDCALL dev_BeginScene(void*s){ (void)s; return 0; }
 static long STDCALL dev_EndScene(void*s){ (void)s; return 0; }
-static long STDCALL dev_Clear(void*s,u32 a,void*b,u32 c,u32 d,float e,u32 f){ (void)s;(void)a;(void)b;(void)c;(void)d;(void)e;(void)f; if(graphics){send_header(CLEAR,d,4);send_bytes(&c,4);} return 0; }
+static long STDCALL dev_Clear(void*s,u32 a,void*b,u32 c,u32 d,float e,u32 f){ (void)s;(void)a;(void)b;if(graphics){ClearState msg={c,e,f};send_header(CLEAR,d,sizeof(msg));send_bytes(&msg,sizeof(msg));} return 0; }
 static long STDCALL dev_Reset(void*s,void*p){ (void)s;(void)p; return 0; }
 
 EXPORT(Direct3DCreate9,void*)(u32 sdk){
@@ -713,8 +714,27 @@ EXPORT(Direct3DCreate9,void*)(u32 sdk){
 EXPORT(D3DPERF_BeginEvent,int)(u32 c,const char*n){ (void)c;(void)n; return 0; }
 EXPORT(D3DPERF_EndEvent,int)(void){ return 0; }
 EXPORT(D3DXCreateTexture,long)(void*d,u32 w,u32 h,u32 m,u32 u,u32 f,u32 p,void**o){ (void)d;(void)u;(void)f;(void)p; D3DOBJ*t=d3d9_make_texture(0x30); if(t){t->pad[0]=w;t->pad[1]=h;t->pad[2]=m;t->pad[3]=f;t->pad[4]=u;t->pool=p;} if(o)*o=t; return t?0:-1; }
-EXPORT(D3DXCreateCubeTextureFromFileInMemoryEx,long)(void*a,void*b,u32 c,u32 sz,u32 m,u32 u,u32 f,u32 p,u32 fl,u32 mf,u32 ck,void*i,void*pal,void**o){ (void)a;(void)b;(void)c;(void)sz;(void)m;(void)u;(void)f;(void)p;(void)fl;(void)mf;(void)ck;(void)i;(void)pal; D3DOBJ*t=d3d9_make_texture(0x31); if(t){t->pad[0]=c;} if(o)*o=t; return t?0:-1; }
-EXPORT(D3DXCreateVolumeTextureFromFileInMemoryEx,long)(void*a,void*b,u32 c,u32 sz,u32 m,u32 u,u32 f,u32 p,u32 fl,u32 mf,u32 ck,void*i,void*pal,void**o){ (void)a;(void)b;(void)c;(void)sz;(void)m;(void)u;(void)f;(void)p;(void)fl;(void)mf;(void)ck;(void)i;(void)pal; D3DOBJ*t=d3d9_make_texture(0x32); if(t){t->pad[0]=c;} if(o)*o=t; return t?0:-1; }
+/* Preserve DDS face/mip order. The source buffer belongs to the streaming
+ * system and can be reused before the first draw. */
+static long dds_texture(u32 kind,const u32 *data,u32 bytes,void **out){
+    if(!out)return 0x8876086c;
+    *out=0;
+    if(!data||bytes<128||bytes>(128u<<20)||data[0]!=0x20534444||
+       data[1]!=124||data[19]!=32||!data[3]||!data[4])return 0x8876086c;
+    D3DOBJ *t=d3d9_make_texture(kind);
+    if(!t)return 0x8007000e;
+    if(!resource_map(t->levels,bytes)){res_Release(t);return 0x8007000e;}
+    memcpy_(t->levels->data,data,bytes);
+    t->pad[0]=data[4];t->pad[1]=data[3];t->pad[2]=data[7]?data[7]:1;t->pad[3]=data[21];
+    *out=t;
+    return 0;
+}
+EXPORT(D3DXCreateCubeTextureFromFileInMemoryEx,long)(void*a,void*b,u32 c,u32 sz,u32 m,u32 u,u32 f,u32 p,u32 fl,u32 mf,u32 ck,void*i,void*pal,void**o){
+    return dds_texture(0x31,b,c,o);
+}
+EXPORT(D3DXCreateVolumeTextureFromFileInMemoryEx,long)(void*a,void*b,u32 c,u32 w,u32 h,u32 d,u32 m,u32 u,u32 f,u32 p,u32 fl,u32 mf,u32 ck,void*i,void*pal,void**o){
+    return dds_texture(0x32,b,c,o);
+}
 EXPORT(D3DXSaveSurfaceToFileA,long)(const char*fn,u32 ty,void*s,void*pal,void*r){ (void)fn;(void)ty;(void)s;(void)pal;(void)r; return 0; }
 
 /* USER32 publishes a virtual HWND for the renderer’s SDL window. */
@@ -859,83 +879,10 @@ EXPORT(SavegameInfo_GetProductId,u32)(void*s){ (void)s; return 0; }
 EXPORT(SavegameInfo_GetName,const void*)(void*s){ (void)s; static const u16 z=0; return &z; }
 
 /* ---- Replace Bink Video ---- */
-/* Only use stdin for movies when play.py supplied a socket and handshake. */
-static int movie_player;
-static int movie_handshake(void){
-    u32 magic=0;
-    u32 args[]={0,(u32)&magic,4,0x40}; /* recv(MSG_DONTWAIT) */
-    long r;
-    __asm__ volatile("int $0x80":"=a"(r):"a"(102),"b"(10),"c"(args):"memory");
-    return r==4 && magic==0x314b4942;
-}
-typedef struct { u32 w,h,frames,frame,last,rate,div,flags; u32 reserved[128]; } Movie;
-static void resolve_win_path(const char*,char*,u32,int);
-static volatile u32 movie_lock;
-static void play_bik(const u8 *src,u32 bytes){
-    if(sys_write(0,&bytes,4)!=4)return;
-    while(bytes){
-        long sent=sys_write(0,src,bytes);
-        if(sent<=0)return;
-        src+=sent;bytes-=sent;
-    }
-    char ack;sys_read(0,&ack,1);
-}
-EXPORT(BinkOpen,void*)(const char*n,u32 f){
-    if(!n)return 0;
-    u32 header[11],limit=256*1024*1024;
-    const u32 *hdr=(const u32*)n;
-    long fd=-1;
-    if((hdr[0]&0xffffff)!=0x4b4942){
-        char path[512];
-        resolve_win_path(n,path,sizeof(path),0);
-        putstr("[bink file] ");putstr(path);putstr("\n");
-        fd=sys_open(path,0,0);
-        if(fd<0)return 0;
-        if(sys_read(fd,header,44)!=44){sys_close(fd);return 0;}
-        hdr=header;
-        limit=sys_lseek(fd,0,2);
-    }
-    u32 bytes=hdr[1]+8;
-    if((hdr[0]&0xffffff)!=0x4b4942||bytes<44||bytes>limit||!hdr[2]||!hdr[5]||!hdr[6]||!hdr[7]||!hdr[8]){
-        if(fd>=0)sys_close(fd);
-        return 0;
-    }
-    Movie*m=xalloc(sizeof(Movie));
-    if(!m){if(fd>=0)sys_close(fd);return 0;}
-    *m=(Movie){hdr[5],hdr[6],hdr[2],1,0,hdr[7],hdr[8],f};
-    putstr("[bink] ");putdec(m->w);putstr("x");putdec(m->h);putstr(" frames=");putdec(m->frames);putstr("\n");
-    if(movie_player&&bytes<=256*1024*1024){
-        spin_lock(&movie_lock);
-        if(fd<0)play_bik((const u8*)n,bytes);
-        else{
-            Mapping movie={sys_mmap(0,bytes,PROT_R,MAP_PRIV,fd,0),bytes};
-            if((u32)movie.data<0xfffff001u){
-                play_bik(movie.data,bytes);
-                resource_free(&movie);
-            }
-        }
-        spin_unlock(&movie_lock);
-    }
-    if(fd>=0)sys_close(fd);
-    if(movie_player&&fd<0)m->frame=m->frames;
-    if(fd>=0)m->reserved[126]=1;
-    m->reserved[6]=hdr[10];
-    return m;
-}
-EXPORT(BinkClose,void)(void*h){ putstr("[bink] close ");putdec(((Movie*)h)->frame);putstr("\n"); }
-EXPORT(BinkDoFrame,int)(Movie*h){ h->last=h->frame;return 0; }
-EXPORT(BinkNextFrame,void)(Movie*h){
-    if(h->frame>=h->frames){h->frame=1;return;}
-    h->frame+=h->reserved[126]?8:1;
-    if(h->frame>h->frames)h->frame=h->frames;
-}
-EXPORT(BinkWait,s32)(void*h){ (void)h; return 0; }
-EXPORT(BinkShouldSkip,s32)(void*h){ (void)h; return 0; }
-EXPORT(BinkGoto,void)(Movie*h,u32 fr,s32 fl){ if(h&&fr&&fr<=h->frames)h->frame=fr; }
-EXPORT(BinkPause,void)(void*h,s32 p){ (void)h;(void)p; }
+#include "movies.inc"
 EXPORT(BinkCopyToBuffer,void)(void*h,void*d,s32 dp,u32 dh,u32 x,u32 y,u32 fl){ (void)h;(void)x;(void)y;(void)fl; if(d&&dp>0)for(u32 i=0;i<dh;i++)memset_((u8*)d+i*dp,0,dp); }
 EXPORT(BinkSetVolume,void)(void*h,u32 t,s32 v){ (void)h;(void)t;(void)v; }
-EXPORT(BinkSetSoundOnOff,int)(void*h,s32 o){ (void)h;return o; }
+EXPORT(BinkSetSoundOnOff,int)(void*h,s32 o){ ((Movie*)h)->muted=!o;return o; }
 EXPORT(BinkSetVideoOnOff,int)(void*h,s32 o){ (void)h;return o; }
 EXPORT(BinkSetSoundSystem,void)(void*f,void*p){ (void)f;(void)p; }
 EXPORT(BinkSetSoundTrack,void)(u32 a,u32 b){ (void)a;(void)b; }
@@ -949,12 +896,12 @@ EXPORT(BinkGetRealtime,s32)(Movie*h,void*o,u32 a){ (void)a;
     }
     return 1;
 }
-EXPORT(BinkGetTrackID,u32)(void*h,u32 t){ (void)h;return t; }
+EXPORT(BinkGetTrackID,u32)(void*h,u32 t){ return t<32?((Movie*)h)->tracks[t]:0; }
 EXPORT(BinkGetPlatformInfo,u32)(void*h,void*o){ (void)h;(void)o; return 0; }
 EXPORT(BinkGetFrameBuffersInfo,void)(Movie*h,void*o){ u32*q=o;
-    q[0]=2;q[1]=h->w;q[2]=h->h;q[3]=(h->w+1)/2;q[4]=(h->h+1)/2;q[5]=0;
+    q[0]=2;q[1]=h->w;q[2]=h->h;q[3]=(h->w+1)/2;q[4]=(h->h+1)/2;q[5]=0;for(int i=0;i<2;i++){q[6+i*12]=q[9+i*12]=q[12+i*12]=1;}
 }
-EXPORT(BinkRegisterFrameBuffers,void)(void*h,void*fb){ (void)h;(void)fb; }
+EXPORT(BinkRegisterFrameBuffers,void)(void*h,void*fb){ ((Movie*)h)->buffers=fb; }
 EXPORT(BinkStartAsyncThread,void)(void*h,void*a){ (void)h;(void)a; }
 EXPORT(BinkRequestStopAsyncThread,void)(void*h){ (void)h; }
 EXPORT(BinkWaitStopAsyncThread,void)(void*h){ (void)h; }
@@ -2057,7 +2004,7 @@ typedef struct {
     u8 *buf;
     u32 buf_sz;
     u32 start_ms;
-    u32 playing;
+    u32 playing,pcm;
 } DSBUF_OBJ;
 
 static u32 STDCALL dsb_QI(void*self,const void*riid,void**out){ (void)riid; if(out)*out=self; return 0; }
@@ -2069,7 +2016,7 @@ static u32 STDCALL dsb_GetCurrentPosition(void*self,u32*play,u32*write){
     u32 pos=0;
     if(o->playing && o->buf_sz){
         u32 ms=GetTickCount()-o->start_ms;
-        pos=((ms*176u)%o->buf_sz)&~3u; /* ~44.1kHz stereo 16-bit */
+        pos=((ms*192u)%o->buf_sz)&~3u; /* 48 kHz stereo PCM */
     }
     if(play)*play=pos;
     if(write)*write=(pos+4096)%o->buf_sz;
@@ -2084,7 +2031,7 @@ static u32 STDCALL dsb_Initialize(void*self,void*ds,void*desc){ (void)self;(void
 static u32 STDCALL dsb_Lock(void*self,u32 off,u32 bytes,void**p1,u32*b1,void**p2,u32*b2,u32 flags){
     DSBUF_OBJ*o=self;
     if(flags&2u) bytes=o->buf_sz; /* DSBLOCK_ENTIREBUFFER */
-    if(!o->buf || !o->buf_sz) return 0x80004005u;
+    if(!o->buf || !o->buf_sz || bytes>o->buf_sz) return 0x80004005u;
     off %= o->buf_sz;
     u32 first=o->buf_sz-off;
     if(first>=bytes){
@@ -2106,7 +2053,13 @@ static u32 STDCALL dsb_SetVolume(void*self,s32 v){ (void)self;(void)v; return 0;
 static u32 STDCALL dsb_SetPan(void*self,s32 p){ (void)self;(void)p; return 0; }
 static u32 STDCALL dsb_SetFrequency(void*self,u32 f){ (void)self;(void)f; return 0; }
 static u32 STDCALL dsb_Stop(void*self){ DSBUF_OBJ*o=self; o->playing=0; return 0; }
-static u32 STDCALL dsb_Unlock(void*self,void*p1,u32 b1,void*p2,u32 b2){ (void)self;(void)p1;(void)b1;(void)p2;(void)b2; return 0; }
+static u32 STDCALL dsb_Unlock(void*self,void*p1,u32 b1,void*p2,u32 b2){
+    DSBUF_OBJ *b=self;
+    if(audio_fd>=0&&b->pcm&&b->playing){
+        if(p1&&b1)sys_write(audio_fd,p1,b1);
+        if(p2&&b2)sys_write(audio_fd,p2,b2);
+    }
+    return 0; }
 static u32 STDCALL dsb_Restore(void*self){ (void)self; return 0; }
 static u32 STDCALL dsb_SetFX(void*self,u32 cnt,void*fx,u32*res){ (void)self;(void)cnt;(void)fx;(void)res; return 0; }
 static u32 STDCALL dsb_AcquireResources(void*self,u32 fl,u32 cnt,u32*res){ (void)self;(void)fl;(void)cnt;(void)res; return 0; }
@@ -2134,6 +2087,10 @@ static u32 STDCALL ds8_CreateSoundBuffer(void*self,const u32*desc,void**out,void
     DSBUF_OBJ *b=(DSBUF_OBJ*)xalloc(sizeof(DSBUF_OBJ));
     if(!b) return 0x8007000Eu;
     memset_(b,0,sizeof(*b));
+    if(desc&&desc[4]){
+        const u16 *fmt=(const u16*)desc[4];
+        b->pcm=fmt[0]==1&&fmt[1]==2&&fmt[2]==48000&&fmt[7]==16;
+    }
     b->vt=g_dsbuf_vtbl; b->ref=1; b->buf_sz=sz;
     b->buf=(u8*)xalloc(sz);
     if(b->buf) memset_(b->buf,0,sz);

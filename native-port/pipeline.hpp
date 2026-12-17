@@ -2,7 +2,7 @@
 struct NativeProgram {
     GLuint id=0;
     std::map<unsigned,unsigned> attributes;
-    std::set<unsigned> samplers;
+    std::map<unsigned,unsigned> samplers;
 };
 static std::unordered_map<unsigned,NativeProgram> programs;
 static std::unordered_map<std::string,NativeProgram> compiled;
@@ -64,6 +64,7 @@ static void set_target(unsigned id,ImageInfo info){
         glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
         glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAX_LEVEL,0);
         glGenFramebuffers(1,&s.fbo);glBindFramebuffer(GL_FRAMEBUFFER,s.fbo);
         glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,t,0);
         glGenRenderbuffers(1,&s.depth);
@@ -103,21 +104,46 @@ static void attr(const Attribute &d,unsigned location,unsigned stride){
     static const int sizes[]={1,2,3,4,4,4,2,4,4,2,4,2,4,4,4,2,4};
     if(d.stream||d.offset>=stride||d.type>=17||location>=16)return;
     glEnableVertexAttribArray(location);
-    glVertexAttribPointer(location,sizes[d.type],types[d.type],d.type==4||(d.type>=8&&d.type<=12)||d.type==14,stride,(void*)(uintptr_t)d.offset);
+    glVertexAttribPointer(location,d.type==4?GL_BGRA:sizes[d.type],types[d.type],d.type==4||(d.type>=8&&d.type<=12)||d.type==14,stride,(void*)(uintptr_t)d.offset);
+}
+static GLuint sampler_object(unsigned bits){
+    if(!bits)return 0;
+    static std::unordered_map<unsigned,GLuint> samplers;
+    GLuint &obj=samplers[bits];
+    if(obj)return obj;
+    glGenSamplers(1,&obj);
+    static const GLenum mode[]={GL_REPEAT,GL_REPEAT,GL_MIRRORED_REPEAT,GL_CLAMP_TO_EDGE,
+                                GL_CLAMP_TO_BORDER,GL_CLAMP_TO_EDGE,GL_REPEAT,GL_REPEAT};
+    glSamplerParameteri(obj,GL_TEXTURE_WRAP_S,mode[bits&7]);
+    glSamplerParameteri(obj,GL_TEXTURE_WRAP_T,mode[(bits>>3)&7]);
+    glSamplerParameteri(obj,GL_TEXTURE_WRAP_R,mode[(bits>>6)&7]);
+    const bool point=((bits>>15)&7)==1;
+    unsigned mip=(bits>>18)&7;
+    GLenum filter=point?GL_NEAREST:GL_LINEAR;
+    if(mip==1)filter=point?GL_NEAREST_MIPMAP_NEAREST:GL_LINEAR_MIPMAP_NEAREST;
+    if(mip>=2)filter=point?GL_NEAREST_MIPMAP_LINEAR:GL_LINEAR_MIPMAP_LINEAR;
+    glSamplerParameteri(obj,GL_TEXTURE_MIN_FILTER,filter);
+    glSamplerParameteri(obj,GL_TEXTURE_MAG_FILTER,((bits>>12)&7)==1?GL_NEAREST:GL_LINEAR);
+    return obj;
 }
 static void use_pipeline(NativeProgram &pr,Pipeline&s,Batch&b,float*constants){
     glUseProgram(pr.id);
     auto uniform=[&](const char*name){return glGetUniformLocation(pr.id,name);};
     glUniform4fv(uniform("vc"),s.vc,constants);
     glUniform4fv(uniform("pc"),s.pc,constants+s.vc*4);
-    glUniform1f(uniform("threshold"),b.alphaTest?b.alphaRef/255.f:0.f);
+    glUniform1f(uniform("threshold"),b.alphaRef/255.f);
+    glUniform1i(uniform("alphaFunc"),b.alphaTest?s.alphaFunc:8);
     glUniform1f(uniform("flipY"),current?-1.f:1.f);
-    for(unsigned slot:pr.samplers)if(slot<16){
+    for(auto [slot,dim]:pr.samplers)if(slot<16){
         auto name="s"+std::to_string(slot);
         glUniform1i(uniform(name.c_str()),slot);
         glActiveTexture(GL_TEXTURE0+slot);
         unsigned id=s.textures[slot];
-        glBindTexture(GL_TEXTURE_2D,id!=current&&textures.count(id)?textures[id]:white);
+        glBindSampler(slot,sampler_object(s.sampler[slot]));
+        GLenum target=dim==3?GL_TEXTURE_CUBE_MAP:dim==4?GL_TEXTURE_3D:GL_TEXTURE_2D;
+        GLenum actual=specialTextures.count(id)?specialTextures[id]:GL_TEXTURE_2D;
+        GLuint fallback=target==GL_TEXTURE_2D?white:0;
+        glBindTexture(target,id!=current&&actual==target&&textures.count(id)?textures[id]:fallback);
     }
     glActiveTexture(GL_TEXTURE0);
     for(unsigned i=0;i<s.declCount&&i<16;i++){
@@ -126,7 +152,12 @@ static void use_pipeline(NativeProgram &pr,Pipeline&s,Batch&b,float*constants){
         if(it!=pr.attributes.end())attr(d,it->second,b.stride);
     }
     glDepthMask(s.zwrite);
-    if(s.ztest){glEnable(GL_DEPTH_TEST);glDepthFunc(GL_LEQUAL);}else glDisable(GL_DEPTH_TEST);
+    if(s.ztest){glEnable(GL_DEPTH_TEST);glDepthFunc(s.zfunc>=1&&s.zfunc<=8?GL_NEVER+s.zfunc-1:GL_LEQUAL);}else glDisable(GL_DEPTH_TEST);
+    if(s.cull==2||s.cull==3){
+        glEnable(GL_CULL_FACE);
+        glFrontFace(current?GL_CCW:GL_CW);
+        glCullFace(s.cull==3?GL_BACK:GL_FRONT);
+    }else glDisable(GL_CULL_FACE);
 }
 
 static void set_masks(const Pipeline &p){

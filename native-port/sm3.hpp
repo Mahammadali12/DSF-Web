@@ -28,7 +28,7 @@ struct Stage {
     std::ostringstream decl,body;
     std::map<U,string> defs;
     std::map<U,U> inputs;
-    std::set<U> samplers;
+    std::map<U,U> samplers;
     string reg(U t,string index=""){
         U i=num(t);
         string n=to_string(i);
@@ -74,7 +74,7 @@ struct Stage {
         vertex=vs;prefix=vs?"v":"p";
         decl<<"#version 330 core\nuniform vec4 "<<prefix<<"c[256];\n";
         if(vs)decl<<"uniform float flipY;\n";
-        if(!vs)decl<<"out vec4 frag;uniform float threshold;\n";
+        if(!vs)decl<<"out vec4 frag;uniform float threshold;uniform int alphaFunc;\n";
         body<<"void main(){vec4 r[32],v[16],o[16],result[4],iv[16],address,depth,loopreg;\n";
         string finish;
         U loop=0;
@@ -90,7 +90,9 @@ struct Stage {
                 U semantic=(p[0]&15)|((p[0]>>12)&0xf0),k=kind(p[1]),j=num(p[1]);
                 string name="link"+to_string(semantic);
                 if(k==10){
-                    samplers.insert(j);decl<<"uniform sampler2D s"<<j<<";\n";
+                    U dim=(p[0]>>27)&15;
+                    samplers[j]=dim;
+                    decl<<"uniform sampler"<<(dim==3?"Cube":dim==4?"3D":"2D")<<" s"<<j<<";\n";
                 }else if(k==1){
                     if(vs){
                         inputs[semantic]=j;name="att"+to_string(j);
@@ -158,19 +160,35 @@ struct Stage {
                 case 36:x="vec4(normalize("+a+".xyz),1)";break;
                 case 37:x="vec4(cos("+a+".x),sin("+a+".x),0,0)";break;
                 case 46:x="round("+a+")";break;
-                case 66:x="texture("+b+","+a+".xy)";break;
+                case 66:case 95:{
+                    const U dim=samplers.at(num(end[-1]));
+                    string uv=a+(dim==3||dim==4?".xyz":".xy");
+                    if(op==95)x="textureLod("+b+","+uv+","+a+".w)";
+                    else if(t&0x10000)x="texture("+b+","+uv+"/"+a+".w)";
+                    else if(t&0x20000)x="texture("+b+","+uv+","+a+".w)";
+                    else x="texture("+b+","+uv+")";
+                    break;
+                }
                 case 88:x="mix("+c+","+b+",greaterThanEqual("+a+",vec4(0)))";break;
                 case 90:x="vec4(dot("+a+".xy,"+b+".xy)+"+c+".x)";break;
                 case 91:x="dFdx("+a+")";break;
                 case 92:x="dFdy("+a+")";break;
-                case 95:x="textureLod("+b+","+a+".xy,"+a+".w)";break;
                 default:throw std::runtime_error("opcode "+to_string(op));
             }
             if(dest&0x100000)x="clamp("+x+",0.,1.)";
             string mask=components(dest,true);
             body<<reg(dest)<<mask<<"=("<<x<<")"<<mask<<";\n";
         }
-        if(!vs)finish="frag=result[0];if(frag.a<threshold)discard;\n";
+        if(!vs)finish=R"(
+            frag=result[0];
+            if(alphaFunc!=8){
+                float a=round(clamp(frag.a,0.,1.)*255.);
+                float ref=round(threshold*255.);
+                if(alphaFunc==1 || (alphaFunc==2 && a>=ref) || (alphaFunc==3 && a!=ref)
+                  || (alphaFunc==4 && a>ref) || (alphaFunc==5 && a<=ref)
+                  || (alphaFunc==6 && a==ref) || (alphaFunc==7 && a<ref))discard;
+            }
+        )";
         return decl.str()+body.str()+finish+"}\n";
     }
 };
