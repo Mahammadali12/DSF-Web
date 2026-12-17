@@ -15,7 +15,8 @@ static D3DOBJ *stream0,*indices,*texture0;
 static u32 stream_offset,stream_stride;
 static u32 rs[256]={[7]=1,[14]=1,[19]=2,[20]=1,[22]=3,[23]=4,[25]=8,[168]=15,[171]=1,[53]=1,[54]=1,[55]=1,[56]=8,[58]=~0u,[59]=~0u};
 static Input keys;
-static u32 key_events[256][5],key_head,key_tail;
+typedef struct {u32 events[256][5],head,tail;} InputQueue;
+static InputQueue keyboard_queue,mouse_queue;
 static u32 now_ms(void);
 static u32 wndproc;
 static u32 msg_queue[256][7],msg_head,msg_tail;
@@ -51,6 +52,11 @@ static void push_msg(u32 msg,u32 vk,u32 lp){
     u32 *m=msg_queue[msg_tail++&255];
     m[0]=g_hwnd;m[1]=msg;m[2]=vk;m[3]=lp;
 }
+static void queue_input(InputQueue *q,u32 offset,u32 data){
+    if(q->tail-q->head>=256)q->head++;
+    u32 *ev=q->events[q->tail&255];
+    ev[0]=offset;ev[1]=data;ev[2]=now_ms();ev[3]=++q->tail;ev[4]=~0u;
+}
 static void flip(void){
     if(!graphics)return;
     send_header(FLIP,frame_number,0);flush_commands();
@@ -66,11 +72,12 @@ static void flip(void){
         u32 scan=next.vk[i]?next.vk[i]:keys.vk[i];
         push_msg(next.vk[i]?0x100:0x101,i,1|((scan&127)<<16)|((scan&128)<<17)|(next.vk[i]?0:0xc0000000));
     }
-    for(u32 i=1;i<256;i++)if(next.scan[i]!=keys.scan[i]){
-        if(key_tail-key_head>=256)key_head++;
-        u32 *ev=key_events[key_tail&255];
-        ev[0]=i;ev[1]=next.scan[i];ev[2]=now_ms();ev[3]=++key_tail;ev[4]=~0u;
-    }
+    for(u32 i=1;i<256;i++)if(next.scan[i]!=keys.scan[i])
+        queue_input(&keyboard_queue,i,next.scan[i]);
+    for(u32 i=0;i<3;i++)if(next.motion[i])
+        queue_input(&mouse_queue,4*i,next.motion[i]);
+    for(u32 i=0;i<8;i++)if(next.buttons[i]!=keys.buttons[i])
+        queue_input(&mouse_queue,12+i,next.buttons[i]);
     keys=next;
 }
 /* Three bits per state, with zero reserved for the host's default. */

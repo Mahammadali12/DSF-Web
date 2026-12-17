@@ -675,8 +675,38 @@ static long STDCALL dev_GetCreationParameters(void*s,void*p){
 static long STDCALL dev_GetDirect3D(void*s,void**out){ (void)s; if(out)*out=&g_d3d9_obj; return 0; }
 static u32  STDCALL dev_GetAvailableTextureMem(void*s){ (void)s; return 0x0f000000; }
 static long STDCALL dev_TestCooperativeLevel(void*s){ (void)s; return 0; }
+/* Driver 1.04 can enter Shift directly during a level load. The camera
+ * constructor (0x7baa20) uses 7 for its uninitialized levels. In this
+ * path the engine records low altitude (2) but settles at 7 instead,
+ * leaving only the distant terrain visible and no selectable vehicles.
+ * Leave the initial load, normal zoom transitions and driving untouched. */
+typedef struct {
+    u32 vtable,owner;
+    u8 active,pad[3];
+    u32 flags[2],current,target,previous;
+    float level;
+    u32 last;
+    float progress;
+} ShiftCamera;
+static int recover_shift(ShiftCamera *cam){
+    if(!cam || cam->vtable!=0xe2e038 || !cam->owner || cam->active!=1 ||
+       cam->current!=7 || cam->target!=7 || cam->previous!=2 ||
+       cam->level!=7.0f || cam->last!=7 || cam->progress!=1.0f)return 0;
+    cam->current=cam->target=cam->previous;
+    cam->level=(float)cam->previous;
+    return 1;
+}
+static void check_shift_camera(void){
+    /* Same player-zero lookup as getTargetZapLevel (0x65f0a0). */
+    u8 *world=*(u8**)0xfe7228;
+    if(!world)return;
+    u8 *controller=*(u8**)(world+0x678);
+    if(controller && recover_shift((ShiftCamera*)(controller+0x39c)))
+        putstr("[world] restored low Shift camera after aerial load\n");
+}
 static long STDCALL dev_Present(void*s,void*a,void*b,u32 c,void*d){ (void)s;(void)a;(void)b;(void)c;(void)d; 
     frame_number++;flip();
+    check_shift_camera();
     if(frame_number%300==1){
         putstr("[d3d9] Present count=");putdec(frame_number);
         putstr(" cumulative draws=");putdec(draw_calls);putstr("\n");
@@ -805,7 +835,7 @@ EXPORT(GetMonitorInfoA,int)(u32 mon,void*mi){
 EXPORT(LoadIconA,u32)(u32 inst,const char*n){ (void)inst;(void)n; return 0x00010002; }
 EXPORT(SetCursor,u32)(u32 c){ (void)c; return 0; }
 EXPORT(ClipCursor,int)(const void*r){ (void)r; return 1; }
-EXPORT(GetCursorPos,int)(void*p){ if(p){ int*q=p; q[0]=0; q[1]=0; } return 1; }
+EXPORT(GetCursorPos,int)(void*p){ if(!p)return 0;memcpy_(p,keys.cursor,8);return 1; }
 EXPORT(GetAsyncKeyState,int)(int vk){return (u32)vk<256&&keys.vk[vk]?-32768:0;}
 EXPORT(GetKeyboardState,int)(u8*p){
     if(!p)return 0;
@@ -2403,8 +2433,9 @@ static int load_and_run(void){
 
     /* Driver.exe 1.04, verify call target and constructor before binding. */
     if(*(u8*)0x8579a3!=0xe8 || *(u32*)0x8579a4!=0x8fb340-0x8579a8 ||
-       *(u32*)0xbb9700!=0xf18b5653 || *(u32*)0xbb970b!=0xe98440){
-        putstr("[loader] unsupported city streamer build\n");
+       *(u32*)0xbb9700!=0xf18b5653 || *(u32*)0xbb970b!=0xe98440 ||
+       *(u32*)0x7baa2c!=0xe2e038 || *(u32*)0x7baa4e!=0xf2dd88){
+        putstr("[loader] unsupported city streamer or Shift camera build\n");
         return 1;
     }
     *(u32*)0x8579a4=(u32)package_tag-0x8579a8;

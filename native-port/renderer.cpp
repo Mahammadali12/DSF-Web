@@ -62,7 +62,9 @@ static void init(){
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION,3);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION,3);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK,SDL_GL_CONTEXT_PROFILE_CORE);
-    window=SDL_CreateWindow("Driver: San Francisco",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,1280,720,SDL_WINDOW_OPENGL|SDL_WINDOW_RESIZABLE);
+    unsigned flags=SDL_WINDOW_OPENGL|SDL_WINDOW_RESIZABLE;
+    if(getenv("DSF_TEST")&&getenv("DSF_HIDDEN"))flags|=SDL_WINDOW_HIDDEN;
+    window=SDL_CreateWindow("Driver: San Francisco",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,1280,720,flags);
     if(!window||!SDL_GL_CreateContext(window)){fprintf(stderr,"%s\n",SDL_GetError());exit(2);}
     SDL_GL_GetDrawableSize(window,&w,&h);
     SDL_GL_SetSwapInterval(getenv("DSF_TEST")?0:1);
@@ -266,6 +268,24 @@ static void flip(unsigned frame){
     while(SDL_PollEvent(&e)){
         if(e.type==SDL_QUIT)input.quit=1;
         if(e.type==SDL_KEYDOWN||e.type==SDL_KEYUP)keyboard(e.key.keysym.scancode,e.type==SDL_KEYDOWN);
+        if(e.type==SDL_MOUSEMOTION){
+            int ww,wh;SDL_GetWindowSize(window,&ww,&wh);
+            if(ww>0&&wh>0){
+                input.cursor[0]=e.motion.x*1280/ww;
+                input.cursor[1]=e.motion.y*720/wh;
+            }
+            input.motion[0]+=e.motion.xrel;
+            input.motion[1]+=e.motion.yrel;
+        }
+        if(e.type==SDL_MOUSEBUTTONDOWN||e.type==SDL_MOUSEBUTTONUP){
+            // SDL orders left, middle, right. DirectInput uses left, right, middle.
+            int button=e.button.button;
+            if(button==SDL_BUTTON_MIDDLE)button=3;
+            else if(button==SDL_BUTTON_RIGHT)button=2;
+            if(button>=1&&button<=8)input.buttons[button-1]=e.type==SDL_MOUSEBUTTONDOWN?128:0;
+        }
+        if(e.type==SDL_MOUSEWHEEL)
+            input.motion[2]+=e.wheel.y*(e.wheel.direction==SDL_MOUSEWHEEL_FLIPPED?-120:120);
         if(e.type==SDL_WINDOWEVENT&&e.window.event==SDL_WINDOWEVENT_FOCUS_LOST){
             auto quit=input.quit;input={};input.quit=quit;
         }
@@ -289,6 +309,7 @@ static void flip(unsigned frame){
     glViewport(0,0,w,h);glColorMask(1,1,1,1);
     glClearColor(0,0,0,1);glClear(GL_COLOR_BUFFER_BIT);
     if(write(0,&input,sizeof(input))!=sizeof(input))exit(1);
+    memset(input.motion,0,sizeof(input.motion));
 }
 static bool receive(void *data,size_t size){
     while(size){

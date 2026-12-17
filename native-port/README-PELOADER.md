@@ -102,8 +102,14 @@ have a separate stream. Both use 48 kHz, 16-bit stereo samples.
 * `package_tag` supplies the missing MDXN reader for the global city package
   using the game's own resource constructor. Without this reader the global
   submodels never register and the regional model queue overflows.
-* Each presentation returns keyboard state to the i386 process. The bridge
-  exposes it through both Windows messages and DirectInput.
+* Each presentation returns keyboard and mouse state to the i386 process.
+  DirectInput provides separate buffered keyboard and mouse events, including
+  relative motion, buttons and wheel ticks. The bridge also provides keyboard
+  messages and maps the SDL cursor to the game's 1280×720 coordinates.
+* On a direct start in Shift, the 1.04 camera can stay at its initial level 7
+  even after the game records level 2. The bridge restores that recorded
+  level when the transition has settled. This brings back the city and
+  selectable traffic. The outer Shift effect can still be overexposed.
 
 ## Limitations
 
@@ -114,7 +120,9 @@ differ from the original. Some Win32 APIs and online services are stubbed.
 Per-track movie volume controls and some DirectSound operations are stubbed.
 The mixer can drop samples if the sound server falls behind. Tests with
 isolated local profiles have reached gameplay in Chapters 1, 4, 8 and 9
-by selecting chapter starts in a private test copy. This does not verify
+by selecting chapter starts in a private test copy. The Shift tutorial
+also reached vehicle selection, driving and the City Missions prompt.
+This does not verify
 all objectives, save reloads or uninterrupted campaign progression.
 
 ## Testing
@@ -123,12 +131,14 @@ all objectives, save reloads or uninterrupted campaign progression.
 interval with `DSF_CAPTURE_EVERY`. For regression
 testing only, `DSF_TEST` accepts space-separated triples of start frame,
 SDL key name and hold length in frames. Use underscores for spaces in
-names like `Left_Shift`. It disables VSync through the last scheduled event. Set `DSF_CAPTURE_UNTIL`
+names like `Left_Shift`. It disables VSync through the last scheduled event.
+With `DSF_TEST`, set `DSF_HIDDEN=1` to hide the window and `DSF_MUTE=1`
+to silence the test. A working OpenGL display is still required. Set `DSF_CAPTURE_UNTIL`
 to the last frame to capture. Replays operate
 on the active profile, so use a separate test profile for menu automation.
 
 Run the following commands in the game directory to exercise resource locks,
-shader expressions, keyboard input, audio ring buffer wrapping and movie
+shader expressions, keyboard and mouse input, Shift camera recovery, audio ring buffer wrapping and movie
 frame layout. The Python test decodes short samples from the installed
 Chapter 9 movie and a dialogue clip. It checks stereo separation, timing,
 seeking and transparency without opening an audio device.

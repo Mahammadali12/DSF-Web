@@ -69,21 +69,27 @@ static u32 __attribute__((stdcall)) did_GetProperty(void*self,const void*guid,vo
 static u32 __attribute__((stdcall)) did_SetProperty(void*self,const void*guid,const void*prop){ (void)self;(void)guid;(void)prop; return 0; }
 static u32 __attribute__((stdcall)) did_Acquire(void*self){ (void)self; return 0; }
 static u32 __attribute__((stdcall)) did_Unacquire(void*self){ (void)self; return 0; }
-static u32 keyboard_object[2];
+static u32 keyboard_object[2],mouse_object[2];
 static u32 STDCALL did_GetDeviceState(void*self,u32 cb,void*data){
     if(self==keyboard_object&&cb==256&&data)memcpy_(data,keys.scan,256);
+    else if(self==mouse_object&&data&&(cb==16||cb==20)){
+        memcpy_(data,keys.motion,12);
+        memcpy_((u8*)data+12,keys.buttons,cb-12);
+        memset_(keys.motion,0,12);
+    }
     else if(data)memset_(data,0,cb);
     return 0;
 }
 static u32 STDCALL did_GetDeviceData(void*self,u32 cb,void*data,u32*inout,u32 flags){
     if(!inout||(cb!=16&&cb!=20))return 0x80070057;
     u32 n=0;
-    if(self==keyboard_object){
-        n=key_tail-key_head;
+    InputQueue *q=self==keyboard_object?&keyboard_queue:self==mouse_object?&mouse_queue:0;
+    if(q){
+        n=q->tail-q->head;
         if(*inout<n)n=*inout;
         if(data)for(u32 i=0;i<n;i++)
-            memcpy_((u8*)data+i*cb,key_events[(key_head+i)&255],cb);
-        if(!(flags&1))key_head+=n;
+            memcpy_((u8*)data+i*cb,q->events[(q->head+i)&255],cb);
+        if(!(flags&1))q->head+=n;
     }
     *inout=n;
     return 0;
@@ -116,6 +122,9 @@ static u32 __attribute__((stdcall)) di_CreateDevice(void*self,const void*guid,vo
         if(guid&&*(const u32*)guid==0x6f1d2b61){
             keyboard_object[0]=(u32)g_did_vtbl;
             *dev=keyboard_object;
+        }else if(guid&&*(const u32*)guid==0x6f1d2b60){
+            mouse_object[0]=(u32)g_did_vtbl;
+            *dev=mouse_object;
         }
     } return 0; }
 static u32 __attribute__((stdcall)) di_EnumDevices(void*self,u32 type,void*cb,void*ctx,u32 flags){ (void)self;(void)type;(void)cb;(void)ctx;(void)flags; return 0; }

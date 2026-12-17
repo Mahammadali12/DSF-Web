@@ -8,7 +8,12 @@ typedef struct {
     unsigned effect,mesh;
     float transform[16],tint[4],mode[4];
 } Batch;
-typedef struct { unsigned quit; unsigned char vk[256],scan[256]; } Input;
+typedef struct {
+    unsigned quit;
+    unsigned char vk[256],scan[256];
+    int cursor[2],motion[3];
+    unsigned char buttons[8];
+} Input;
 typedef struct { unsigned vs,ps; } ProgramSize;
 typedef struct { unsigned short stream,offset;unsigned char type,method,usage,index; } Attribute;
 typedef struct {

@@ -70,11 +70,33 @@ void _start(void){
     keys.vk[38]=200;keys.scan[200]=128;
     CHECK(GetAsyncKeyState(38)==-32768);
     CHECK(!did_GetDeviceState(keyboard_object,256,state)&&state[200]==128);
-    key_events[0][0]=200;key_events[0][1]=128;key_tail=1;
+    queue_input(&keyboard_queue,200,128);
     u32 events[5],n=1;
-    CHECK(!did_GetDeviceData(keyboard_object,20,events,&n,1)&&n==1&&key_head==0);
-    CHECK(!did_GetDeviceData(keyboard_object,20,events,&n,0)&&n==1&&key_head==1);
+    CHECK(!did_GetDeviceData(keyboard_object,20,events,&n,1)&&n==1&&keyboard_queue.head==0);
+    CHECK(!did_GetDeviceData(keyboard_object,20,events,&n,0)&&n==1&&keyboard_queue.head==1);
     CHECK(events[0]==200&&events[1]==128);
-    putstr("Resource, shader, sound, movie and input tests passed\n");
+    keys.motion[0]=-11;keys.motion[2]=120;keys.buttons[0]=128;
+    CHECK(!did_GetDeviceState(mouse_object,20,events));
+    CHECK((s32)events[0]==-11&&events[2]==120&&events[3]==128);
+    CHECK(!did_GetDeviceState(mouse_object,16,events)&&!events[0]&&events[3]==128);
+    queue_input(&mouse_queue,12,128);
+    CHECK(!did_GetDeviceData(mouse_object,20,events,&n,0)&&n==1&&events[0]==12&&events[1]==128);
+    /* The temporary level during loading must not trigger the repair. */
+    ShiftCamera camera={.vtable=0xe2e038,.owner=1,.active=1,.current=7,
+                        .target=7,.last=7,.progress=1.0f};
+    CHECK((u8*)&camera.target-(u8*)&camera==0x18);
+    CHECK((u8*)&camera.progress-(u8*)&camera==0x28);
+    CHECK(!recover_shift(&camera));
+    camera.previous=2;
+    camera.level=7.0f;
+    camera.target=3;
+    CHECK(!recover_shift(&camera)&&camera.current==7&&camera.target==3);
+    camera.target=7;
+    camera.progress=0.5f;
+    CHECK(!recover_shift(&camera));
+    camera.progress=1.0f;
+    CHECK(recover_shift(&camera)&&camera.current==2&&camera.target==2&&camera.level==2.0f);
+    CHECK(!recover_shift(&camera));
+    putstr("Resource, shader, sound, movie, input and Shift camera tests passed\n");
     sys_exit(0);
 }
