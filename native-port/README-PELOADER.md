@@ -60,6 +60,12 @@ write configuration, replays and autosaves. Before starting the game,
 local and are ignored by Git. To restore one, close the game and copy
 it to `Ubisoft/Driver San Francisco/<player>/savegames/autosave.dat`.
 
+The launcher locks the offline profile directory before making backups.
+Close the current session before starting another one with the same saves.
+The loader inherits the lock so it can finish a write if the launcher exits.
+Separate installations with independent profile directories can run together.
+Launching the loader directly bypasses this protection.
+
 For the supported 1.04 build, `checkpoints.inc` stages a replacement of
 `savegames/autosave.dat` beside the previous file. On close it checks for
 write failures and the expected 19,704-byte size, flushes the file and
@@ -157,10 +163,15 @@ With the original scripts restored, Story → Continue loaded Chapter 1,
 Chapter 5, the second epilogue and Free Drive. A second Chapter 5 save
 also resumed after a restart.
 
-Starting from a copy of a normal save, the game reached Go for a Spin.
-Reloading during its overtaking objective returned to the Shift tutorial.
-Mission failures also occurred in scripted driving runs. These checks do
-not establish uninterrupted campaign progression or mission completion.
+Starting from a copy of a normal save with the original scripts, a keyboard
+run of Go for a Spin cleared all ten overtakes and the 10 m jump and reached
+the showroom objective on Lombard Street. The profile remained byte-for-byte
+identical from mission entry through the jump and the showroom drive.
+After exiting there, Story → Continue returned to the Shift tutorial.
+The mission script keeps its mid-mission retry data in memory. Keep the
+session open to retain it. A separate Chapter 8 test reached the far end of
+the first bridge and lost Jericho. These checks do not establish completion
+of either mission or uninterrupted campaign progression.
 
 ## Testing
 

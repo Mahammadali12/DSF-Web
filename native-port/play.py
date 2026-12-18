@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Run the native bridge and serve the game's Bink and PCM streams."""
 import array
+import fcntl
 import hashlib
 import os
 from pathlib import Path
@@ -194,7 +195,33 @@ def backup_autosaves(root):
         print(f'[profile] Saved a copy of {save} in {dest}', file=sys.stderr)
 
 
+def lock_profiles(root):
+    """Hold an advisory lock on this installation's offline profile directory."""
+    path = root / 'Ubisoft' / 'Driver San Francisco'
+    path.mkdir(parents=True, exist_ok=True)
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd
+
+
 def main():
+    try:
+        profile_fd = lock_profiles(ROOT)
+    except BlockingIOError:
+        print('[profile] Another session is using these saves. Close it before launching again.',
+              file=sys.stderr)
+        return 1
+    try:
+        return play(profile_fd)
+    finally:
+        os.close(profile_fd)
+
+
+def play(profile_fd):
     backup_autosaves(ROOT)
     mode = 0 if os.getenv('DSF_SKIP_MOVIES') else 2 if os.getenv('DSF_SKIP_LOGOS') else 1
     if mode and not shutil.which('ffmpeg'):
@@ -213,8 +240,9 @@ def main():
             host.sendall(b'DGL1')
             renderer = subprocess.Popen(['native-port/renderer'], cwd=ROOT, stdin=host)
             host.close()
+            # Keep the lock through the loader's final save even if the parent exits.
             game = subprocess.Popen(['native-port/peloader'], cwd=ROOT, stdin=child,
-                                    stdout=client, pass_fds=(w,))
+                                    stdout=client, pass_fds=(w, profile_fd))
             child.close()
             client.close()
             os.close(w)

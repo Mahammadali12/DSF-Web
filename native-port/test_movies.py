@@ -8,10 +8,30 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from play import Movie, ROOT, backup_autosaves
+from play import Movie, ROOT, backup_autosaves, lock_profiles, main
 
 
 class ProfileTest(unittest.TestCase):
+    def test_exclusive_session(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fd = lock_profiles(root)
+            try:
+                with patch('play.ROOT', root), patch('play.play') as run:
+                    self.assertEqual(main(), 1)
+                    run.assert_not_called()
+                os.close(lock_profiles(root / 'independent'))
+                with subprocess.Popen(['cat'], stdin=subprocess.PIPE, pass_fds=(fd,)) as child:
+                    os.close(fd)
+                    fd = None
+                    with self.assertRaises(BlockingIOError):
+                        lock_profiles(root)
+                    child.communicate(timeout=5)
+                os.close(lock_profiles(root))
+            finally:
+                if fd is not None:
+                    os.close(fd)
+
     def test_preserve_distinct_saves(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
