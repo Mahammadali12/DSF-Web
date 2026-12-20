@@ -16,3 +16,7 @@
 /native-port/components/*
 !/native-port/components/*.c
 !/native-port/imports_full.txt
+
+!/driver-sf-web/
+/driver-sf-web/*
+!/driver-sf-web/build-driver.py
