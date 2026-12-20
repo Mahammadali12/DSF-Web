@@ -1,104 +1,95 @@
-# Driver: San Francisco — Browser Port
+# Driver San Francisco browser handoff
 
-**Status: WORKING** — Driver: San Francisco boots and runs in a browser tab via BottleShip. Cold-start ~4s. Audio and video initialize. No crashes from stubs.
+Updated 2026-12-21. Keep this file current after each verified change. The goal is playable offline Story missions, entirely client-side. Leave the separate native-port bridge alone.
 
-Goal: open a URL and play Driver: San Francisco in a browser tab (no server-side streaming, no cloud).
+## Current state
 
-## Framework: BottleShip
+The browser boots into Story and accepts acceleration, steering, braking, reversing, pause/resume and camera changes. In the Dec 20 run the car crossed the bridge, cleared the first yellow route marker and drove up the freeway ramp. The ramp marker disappeared. No mission-complete screen or next objective was verified. The Dec 21 speed build retested city driving and pause/resume in a fresh test profile. It remains too slow for comfortable driving. Do not count this as a completed mission.
 
-**BottleShip** (github.com/jenissimo/bottleship) — v86 x86 CPU emulator + Win32/DirectX HLE in TypeScript/WASM, WebGPU graphics.
-- Loads real x86 Windows PE executables directly (no OS image, no plugins)
-- Graphics: D3D 3–9 render state → WebGPU/WGSL pipelines (handles Driver SF's SM3 shaders)
-- Has HLE modules for: kernel32, user32, d3d9, d3dx9, dsound, dinput, ddraw, winmm, binkw32, shell32, shlwapi, wininet, iphlpapi, ws2_32, xinput1_3, dbghelp, ole32, oleaut32, advapi32, gdi32, and more
-- Supports importing your own game via `.wgb` bundle or `?game=dev&load=<url>`
-- Runs entirely client-side — no server-side streaming
+## Latest performance result
 
-Why BottleShip over BoxedWine-d3d9web: BoxedWine is fixed-function-pipeline only and rejects non-null shaders (`D3DERR_INVALIDCALL`). Driver SF uses Shader Model 3 shaders (`native-port/sm3.hpp`). BottleShip translates D3D9 render state to WebGPU pipelines.
+BottleShip main commit `79ed92f` enables faster display and lower model detail for the Driver URL. Append `&driverPerf=0` to use the original compositor and model thresholds. The previous audio optimization is independent. Append `&driverPerf=0&driverAudio=full` to disable both optimizations.
 
-## What's been built in `driver-sf-web/`
+Chromium on Intel Vulkan, 1280×720, first city objective. Alternated old and new graphics settings in one boot with reduced mixing throughout. Each sample lasted 4.5 s. The car was coasting and traffic varied. This is a small comparison, not a sustained guarantee.
 
-| Component | Path | Status |
-|---|---|---|
-| BottleShip source (modified) | `driver-sf-web/bottleship/` | Checked out, `bun install` done, dev server runs on :5174 |
-| WGB bundle `driver-sf.wgb` | `driver-sf-web/driver-sf.wgb` | 3.9 GB, 496 files, entry `Driver.exe`, 1280×720×32, WinXP, RAM 512 MB |
-| Stubs for 3 missing DLLs | `bottleship/src/worker/modules/dengine.ts` | DfEngine.dll — `GetDFEngine()` returns zero-filled stub interface pointer |
-| | `bottleship/src/worker/modules/ubiorbitapi_r2_loader.ts` | Uplay OrbitClient — all methods return failure codes (offline mode) |
-| | `bottleship/src/worker/modules/winhttp.ts` | WinHTTP — all functions return NULL/FALSE (offline branch) |
-| API descriptors | `bottleship/src/worker/api/dengine.api.ts` | Auto-discovered via glob import |
-| | `bottleship/src/worker/api/ubiorbitapi_r2_loader.api.ts` | |
-| | `bottleship/src/worker/api/winhttp.api.ts` | Includes `WinHttpGetIEProxyConfigForCurrentUser` |
-| Module registration | `bottleship/src/worker/emulator.worker.ts` | Imported, instantiated, initialized, registeredModule for all 3 |
-| `v86` WASM | `public/v86.wasm` | Built from submodule |
-| Test URL | `http://localhost:5174/?game=dev&load=/apps/external-wgb/driver-sf.wgb` | Verified working |
+| Graphics | FPS samples | Mean FPS |
+| --- | --- | ---: |
+| Previous | 4.66, 5.55, 5.32 | 5.18 |
+| New | 6.88, 6.21, 6.88 | 6.66 |
 
-### Verification results
-- `bun run typecheck` — PASS
-- `validate-stub-tables` — PASS (80 stub entries, 5519 implementations)
-- `validate-api-export-uniqueness` — PASS (5972 export declarations, every name once)
-- Browser cold-start — **~4 seconds**, game boots to main menu
-- AudioContext resumes (game running audio)
-- No PE load failures or stub crashes
+Mean gain was 28.5%. Separate acceleration samples were 5.55 and 6.00 FPS. Verified 31 image transfers in 4.5 seconds on the page, 6.87 FPS versus 6.88 from guest presents. The direct page output also returned correctly after Escape → pause → Escape. The ignored local screenshot is `driver-sf-web/driver-city.png`.
 
-## Directory layout
+- The split render worker already produces an opaque ImageBitmap. On frames with at least 500 draws and no active video or GDI overlay, pass that bitmap to a page bitmaprenderer. The main canvas keeps input and layout. The previous worker import and composite took ~21 ms/frame, the transfer ~0.16 ms in the prototype. This is a worker-side timing only. The fast path skips BottleShip post-processing and the usual canvas mirror. Use `driverPerf=0` when diagnosing effects, captures or overlays. The normal compositor still handles video, menus with low draw counts, overlays and unsupported browsers.
+- Driver's SetLODThreshold at VA 0x645530 and the selection code at 0x6a5010 led to the moving model table. The helper in `src/worker/core/hooks/driver-sf.ts` checks original code, bounds and the entire affected threshold profile, then multiplies projected-size cutoffs by 8 once. Moving models switch to less detailed versions sooner. Static detail and large changes to the first two tables gave no reliable gain. No executable on disk was changed.
+- Rejected v86 block chaining after a live test fell to ~2.9 FPS following the cache clear. The earlier `SetDrawDistance` lead controls icons. Keeping that knob unchanged.
 
-```
-driver-sf-web/
-  PLAN.md              # this file
-  README.md            # build/run instructions
-  driver-sf.wgb        # Driver SF bundle (3.9 GB, gitignored)
-  staging/             # game file staging area used to build WGB (gitignored)
-  bottleship/          # BottleShip source (modified)
-    src/worker/modules/dengine.ts                   # NEW: DfEngine stub
-    src/worker/modules/ubiorbitapi_r2_loader.ts     # NEW: Uplay stub
-    src/worker/modules/winhttp.ts                   # NEW: WinHTTP stub
-    src/worker/api/dengine.api.ts                   # NEW: DfEngine API descriptor
-    src/worker/api/ubiorbitapi_r2_loader.api.ts     # NEW: Uplay API descriptor
-    src/worker/api/winhttp.api.ts                   # NEW: WinHTTP API descriptor
-    src/worker/emulator.worker.ts                   # MODIFIED: registered 3 new modules
-  public/apps/external-wgb/driver-sf.wgb            # symlink to the bundle
-```
+## Alternative browser engines
 
-## How to test in browser
+The most relevant independent comparison is [Boxedwine 26R2](https://github.com/danoon2/Boxedwine/blob/77217e4cbc1bc463a770fe2ab8cb96dc84e5d1bc/README.md). It has a multithreaded Wasm JIT and Wine Direct3D through 9.0c in browser builds. The older notes about a fixed-function-only bridge do not establish a limit for this release. There is no measured Driver FPS for it here. It still emulates x86.
 
-### Prerequisites
-- Chrome/Edge with WebGPU (Chrome 113+)
-- A GPU, or software Vulkan (Lavapipe/SwiftShader)
+Inspected release/26R2 at 77217e4. Its [browser shell](https://github.com/danoon2/Boxedwine/blob/77217e4cbc1bc463a770fe2ab8cb96dc84e5d1bc/project/emscripten/boxedwine-shell.js#L3168-L3229) fetches an app ZIP as an ArrayBuffer and reads the directory offset as a 32-bit number. Checked this WGB. The 32-bit field is 4294967295, which has no directory signature. ZIP64 locates the actual directory at 6400321725. Of 593 entries, 194 start above the 32-bit limit. The [browser build](https://github.com/danoon2/Boxedwine/blob/77217e4cbc1bc463a770fe2ab8cb96dc84e5d1bc/project/emscripten/buildInstructions.md) also caps the Wasm heap at 3 GiB. The archive size and guest heap are separate constraints.
 
-### Start the dev server
-```bash
-cd "/home/maqa/Driver - San Francisco/driver-sf-web/bottleship"
-bun run dev
-# Server: http://localhost:5174/
-```
+For an isolated trial use multiThreadedJit with matching Wine 11, a small app ZIP and a read-only, range-backed mount for the large assets. Keep writes in a separate test overlay. Verify Shader Model 3, D3DX effects and the first objective before comparing the same route. No Boxedwine build, Wine files or alternate port were installed in either repo. Emscripten was absent here. Avoid switching until a trial beats the measured baseline.
 
-### Load Driver SF
-Open Chrome with GPU/WebGPU support:
-```bash
-google-chrome --enable-gpu --enable-features=Vulkan,WebGPU --ignore-gpu-blocklist --no-sandbox \
-  "http://localhost:5174/?game=dev&load=/apps/external-wgb/driver-sf.wgb"
+The native Linux bridge runs the original i386 code directly. A browser-only approach still needs translation of those instructions. A longer-term option is to retain the working Win32/WebGPU paths and recompile the hottest game routines into WebAssembly in batches. Validate guest outputs and full-frame timings. T1 and T4 still share a CPU, so saving a few milliseconds on individual uploads cannot deliver 30 FPS on its own.
+
+## Run and rebuild
+
+The installation root is the parent repository (master, remote origin). The nested BottleShip checkout is a separate repository (main, remote fork). Baseline commits before this session were dc9644a and e84a540 respectively. Check both working trees. The full ZIP64 archive is 6,400,378,247 bytes. The older 3.9 GB input lacks Install and Locale. Keep the original for the manifest and registry used by build-driver.py. Never commit either bundle, saves or game binaries.
+
+From driver-sf-web/bottleship run `bun run dev` and open [Driver](http://localhost:5174/?game=dev&load=/apps/external-wgb/driver-sf.wgb). The dev client translates this path to Vite's Range endpoint. The public symlink resolves to driver-sf-full.wgb. The build uses -offline, the supplied INIs in My Documents, skipVideo, and separate browser storage for saves. See README.md for rebuilding. The game reports two logical CPUs but guest threads share a single v86 CPU.
+
+The boot fixes include D3DXCreateTexture, walking past long DBUG shader comments to CTAB, and DirectSound8 COM activation. Story → New Game takes two Enter presses from a fresh profile. Use a WebGPU browser. The Intel Vulkan ICD worked in headless Google Chrome here. Test a new profile to avoid overwriting progress.
+
+## Audio and performance
+
+The default URL enables reduced mixing. Append `&driverAudio=full` and reload for the original audio settings. Reduced mixing can silence dialogue, engine sounds and music. It is a performance tradeoff. No change to the installed executable, packaged content or saved settings is required.
+
+In BottleShip, `src/worker/core/hooks/driver-sf.ts` installs only for `app:driver-san-francisco`. On the first matching wait in the Wwise mixer it verifies two code signatures and the three original data values, then updates those values once. At VA 0xc7a0bc the mixer reads its fallback timeout from 0xfdd56c (10 → 500 ms). It still wakes on its event. The volume threshold pair at 0xfdd418 and 0xfdd41c goes from 0.001 and −60 dB to 1 and 0 dB. The existing wait finishes normally. No thread suspension or instruction replacement. Tests live in `tools/tests/driver-sf-audio.test.ts`.
+
+Measurements on the Intel GPU at 1280×720. Short city samples vary with traffic, shader compilation and camera. The first two rows were measured by changing live settings in the same stationary scene.
+
+| Run | FPS | Guest instructions/frame | Mixer ms/frame |
+| --- | ---: | ---: | ---: |
+| Original values | 3.14 | 88.4 M | 137.6 |
+| Reduced mixing | 4.55 | 43.9 M | 13.9 |
+| Reload with code change, city | 4.56 | 37.9 M | 6.7 |
+| Accelerating, two samples | 4.28–4.57 | 41.9–42.9 M | 5.7–6.5 |
+
+Dec 20 build at 1280×720 reached the city again (4.57 FPS as traffic entered). With Up held for 118 seconds and short steering inputs, the first five 3.5 s samples were 4.28, 4.28, 4.85, 5.12 and 4.27 FPS. A sixth sample near the bridge dropped to 2.26 FPS. T3 spiked to 14.3 M instructions and 158 ms/frame in that sample. Investigate T3 during streaming or collisions before attributing those drops to the mixer. Short samples give no clear evidence of a separate city FPS gain from the D3D9 change.
+
+## Reproduce the measurements
+
+From the dev player console in the city, wait until the objective is visible. Measure each configuration several times while stationary. Loading, menus and cinematics have different workloads. The heartbeat can show 0 despite real presents. The following reads the emulator's actual frame count.
+
+```js
+const h = window.__BS__.harness
+async function measure() {
+  const r = await h.rpc("threadWork", [{ms: 5000}])
+  console.log({fps: 1000 * r.frames / r.elapsedMs, instructionsPerFrame: r.totalInsnsPerFrame})
+  console.table(r.threads.map(({id, insnsPerFrame, cpuMsPerFrame}) =>
+    ({id, insnsPerFrame, cpuMsPerFrame})))
+}
+await measure()
 ```
 
-The `?game=dev&load=...` URL tells BottleShip to run the bare emulator and load the Driver SF WGB bundle.
+To test input, run `await h.rpc("keyHold", [38, 6000])` and observe the distance and scenery. This holds Up asynchronously. Do not overlap holds on the same key. The first timer releases the key even when the second hold has time left. Use 37 for Left, 39 for Right, 40 for brake and 13 for Enter. Keep the test profile separate from real saves.
 
-### Alternative: "Load File…" in the UI
-Open `http://localhost:5174/`, click "Load File…", select `driver-sf.wgb`.
+## Experiments and next steps
 
-## Known limitations / next steps
+- Thread numbers are session-specific. In this run T9 mixed audio. T4 submits D3D9 frames and suspending it stalls the game. T1 handled game work. Profiling by the closest exported symbol wrongly attributed much of T1 and T4 to Wwise. Add 0x400000 to Driver.exe RVAs for this build.
+- Returning failure from Wwise Init at 0xc54c70 crashed before the menu. Keep initialization, callbacks and the event loop intact. The earlier OpenCode experiments with JIT tier 2 and fastmemWrites also regressed.
+- Live JS versions of the guest shader register upload and dirty check at 0xbc6fa0 and 0xbc72d0 reduced T4 guest instructions from ~15 M to ~5 M. The JS overhead largely offset that saving. A separate trial dispatching D3DX effect BeginPass, CommitChanges, EndPass and End through JS fast paths slowed the scene from 4.6–4.8 to 3.1–3.4 FPS. Neither experiment is installed.
+- While driving, T1 alone took 106–112 ms/frame and T4 took 93–98 ms/frame on the same CPU. Further audio work has limited upside. Profile guest math, draw submission and effect parameter packing separately. Use the worker CPU profiler and per-thread counters together. Validate changes with traffic and steering visible.
+- Tried an 800×450, low-quality test overlay. Driver selected 800×600. A dev server restart interrupted the trial and a subsequent attempt remained on Loading. No valid low-resolution city comparison. Restored the isolated profile to 1280×720, quality 2, AA 1, VSync 1. The packaged INIs were never changed.
 
-1. **3.9 GB bundle** — Large for browser OPFS storage. May hit storage quotas. Consider `wgb-compress` or removing unneeded assets.
+## Changes and checks
 
-2. **`--skip-video`** — Bink cutscenes are skipped for faster bring-up. To enable: rebuild WGB without `--skip-video`; BottleShip's `binkw32` module handles .BIK via FFmpeg WASM.
+BottleShip main includes `023d966` for reduced mixing and `34a5b54` for D3D9 constant uploads. The second change uses the persistent hardware, software vertex processing and pixel register views. A browser microbenchmark of 100,000 alternating four-float vertex and pixel updates used 21.9–23.0 ms before and 12.9–15.0 ms after, following warm-up. This only measures the upload methods. The isolated device fixture uses the same register bank sizes as the game.
 
-3. **DfEngine stub is minimal** — `GetDFEngine()` returns a zero-filled stub interface pointer. If the game calls methods on the interface expecting real behavior, add stub implementations in `dengine.ts`.
+From `driver-sf-web/bottleship` these passed locally (1,538 passed, 26 skipped, 0 failed in 168 files).
 
-4. **SM3 shaders** — BottleShip translates D3D9 render state to WebGPU pipelines, but Driver SF's FXLC/SM3 shader expressions (in `native-port/sm3.hpp`) may not map 1:1. Test each mission and add shader translation if rendering breaks.
-
-5. **End-to-end mission testing** — Play through each mission. If a crash occurs, the browser console shows the unimplemented thunk name; add a stub in `src/worker/modules/` and an API descriptor in `src/worker/api/`, then re-run validation and typecheck.
-
-## What still needs a Windows machine (not available here)
-
-None — BottleShip is pure TypeScript/WASM. No Windows/Visual Studio build needed. The guest `d3d9.dll` approach (BoxedWine) was abandoned in favor of BottleShip's HLE which needs no guest DLL build.
-
-## The existing `native-port/` Linux bridge
-
-Untouched and remains available for native play (`python3 native-port/play.py`). The browser port is entirely separate in `driver-sf-web/`.
+```sh
+GOMAXPROCS=2 GOMEMLIMIT=1200MiB bun run typecheck
+bun test tools/tests/driver-sf-*.test.ts tools/tests/child-session.test.ts tools/tests/ctab-parser.test.ts tools/tests/d3d9-*.test.ts tools/tests/d3dx9-*.test.ts tools/tests/dsound-*.test.ts tools/tests/kernel32-vista-threading.test.ts tools/tests/wgb-cache-policy.test.ts
+```
