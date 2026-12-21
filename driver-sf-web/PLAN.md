@@ -6,6 +6,47 @@ Updated 2026-12-21. Keep this file current after each verified change. The goal 
 
 The browser boots into Story and accepts acceleration, steering, braking, reversing, pause/resume and camera changes. In the Dec 20 run the car crossed the bridge, cleared the first yellow route marker and drove up the freeway ramp. The ramp marker disappeared. No mission-complete screen or next objective was verified. The Dec 21 speed build retested city driving and pause/resume in a fresh test profile. It remains too slow for comfortable driving: the final 180 s uninstrumented run averaged 5.98 FPS. Do not count this as a completed mission.
 
+## Dec 21 evening follow-up
+
+Resumed at BottleShip `3966064` and v86 `b50ef26c`. OpenCode’s later 10 s trace is in `logs/driver/trace-city1.json.gz`. In its emulator worker, cycle_internal accounted for 6.0% of self-time and g00bc7002 for 4.2%. The earlier 29.7% instruction share on two pages does not amount to 29.7% of wall time. The trace's eight hottest units covered 26.8% of guest execution time excluding engine overhead. Even removing all of that 26.8% would only yield a 1.37× speedup in guest execution. Reaching 30 FPS from 5 FPS requires saving 83% of the whole frame.
+
+### Reproduction
+
+BottleShip `b8f6235` adds the isolated launch runner. Both harness files passed a standalone strict TypeScript check with Bun types. Use the existing development server on localhost:5174. From `driver-sf-web/bottleship`, run this on the test laptop. Chrome starts with its own temporary profile and debugging port. The runner opens Story, sends the same Enter and mouse inputs, waits for the city, verifies direct bitmap presentation, then invokes the existing driving benchmark. Keep the server and browser foreground workload consistent. Do not run tests, builds or other guests during the timing window.
+
+```sh
+VK_DRIVER_FILES=/usr/share/vulkan/icd.d/intel_icd.x86_64.json \
+VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/intel_icd.x86_64.json \
+bun tools/harness/perf/driver-sf-cold.ts
+```
+
+Append `--profile` for a separate instrumented launch. The normal run uses 30 s warm-up and 18 ten-second windows of throttle input. Check the first and last screenshots, actual power source, hash and `complete` before comparing. Logs, startup timing, power readings, screenshots and interval data are under ignored `logs/driver/cold-*/`. Startup time is the scheduled check for a rendered city, an upper bound on first playable time. Initial experiments used separate run directories.
+
+The first Story objective is available in a fresh profile. Free Drive was not unlocked. The same camera, car and initial marker are visible, but traffic and impacts produce different end positions. The throttle stays held even after a collision. Treat these as route-dependent gameplay samples. They do not establish a matched Free Drive test, a full mission or a clean drive at speed.
+
+Append `--low-quality` to change only `RenderQuality` from 2 to 0 in that profile's overlay. The runner flushes the file, reloads, checks the value and records the guest-visible graphics.ini. The extra boot adds 36 s. This confirms the file contents, without assuming the engine honours every setting.
+
+### Measurements on Intel Iris Xe, 1280×720
+
+Each row contains 180 s of uninstrumented driving after warm-up. Frame times in ms, window range in FPS across 18 ten-second samples. Power was observed at launch, before warm-up and after driving for the last two runs. The candidate switched from battery to AC around the start of measurement.
+
+| Build and power | City check (s) | Frames | Mean FPS | Window range | p50 | p95 | p99 | Max | Over 100 ms |
+| --- | ---: | ---: | ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| Stock, battery | 183.9 | 792 | 4.39 | 3.79–4.79 | 215.0 | 377.5 | 477.9 | 1256.8 | 756 |
+| JIT candidate, mixed | 183.4 | 900 | 4.99 | 4.48–5.69 | 192.0 | 330.2 | 387.9 | 438.5 | 821 |
+| Stock, AC | 183.4 | 927 | 5.14 | 4.49–6.39 | 182.6 | 334.9 | 389.9 | 456.5 | 806 |
+| Stock, AC, quality 0 | 219.5 | 964 | 5.35 | 4.59–5.79 | 176.8 | 308.4 | 356.1 | 423.8 | 869 |
+
+All four runs reported complete D3D9 intervals. The low-quality run finished 0.21 FPS above stock on AC, with 869 of 963 intervals above 100 ms. The car ended against a different wall in each AC test. This does not justify a permanent settings change. None came close to the requested 30 FPS average or 33.3 ms p95. The CPU build, graphics, audio, saves and game files remain unchanged.
+
+Logs in table order are `run-1797867663909`, `run-1797868078791` (startup log `cold-1797867895311`), `cold-1797868301158/run` and `cold-1797868695679/run`. The AC stock run counted 927 canvas presents vs 926 guest submits. The split renderer may complete a queued frame after the start mark. The benchmark uses the canvas serial and verifies the interval count. The previous OpenCode 5.98 FPS result below remains useful for showing run-to-run variability.
+
+### JIT and ahead-of-time compilation
+
+Tried one branch for already validated grouped reads/writes, removed redundant frame masks on those members, avoided initializing translation locals written by every path, and used a single unaligned v128 load/store for checked 16-byte reads. Candidate SHA256 `5330117a837be4082916374cf50def8ad8be5c9d9851cc8f2bfd86a1ab649f5b`. The source experiment is temporary in `/tmp/dsf-lab/vendor/v86/src/rust/codegen.rs`. It passed sse3-absolute, 66 SSE/flags cases, 32 page-fault/restart cases, jit-smc-bail-diff and three seeds each of jit-guard-group-diff and jit-guard-group-transparent-diff. Six samples per arm of the local guestbench fixtures, 600,000 iterations, guard groups enabled, returned identical checksums. Median ns/iteration fell from 23.16 to 19.77 for 80% stack operands, 19.33 to 18.65 for 20%, and 9.22 to 9.18 for a 48-node heap walk. Those microbenchmarks showed no clear transferable gameplay gain. Reverted to the original `b50ef26c` Wasm before testing quality.
+
+The live AOT cache in `src/worker/core/cpu/aot-cache.ts` captures existing JIT output. Checked the separate `tools/aot/lib/decode.mjs` on the executable using the 30 counted block starts and instruction lengths from the earlier two-page guestBlocks report. For this PE, .text starts at VA 0x401000 and file offset 0x400. Subtract 0x400c00 when indexing the file. Only 240,096,618 of 413,992,795 weighted instructions (58.0%) were in blocks decodable from start to finish. The 139-instruction block at 0xbc7002 decoded. The dirty check at 0xbc7314 stopped at 0xbc7348, and 0xbc737b stopped on its first instruction. This checks feasibility on a small subset. It cannot predict the speed of a full AOT port. A future compiler experiment needs to handle SIMD and measure dispatcher returns as well as the register-copy loop.
+
 ## Dec 21 CPU profile and repairs
 
 Start in `driver-sf-web/bottleship`. The baseline for this pass was `49ddb16`. It already had the aligned effect setter reads, Linux NVIDIA adapter fallback, direct city bitmap output, moving model LOD adjustment and reduced mixer load. See the historical experiments below. No changes were made to Driver.exe, its assets or native-port.
@@ -35,7 +76,7 @@ The 14.006 s run started at the freeway objective after the Bink repair, on batt
 
 CPU emulation dominates. Even eliminating all API cost leaves considerably more than 33.3 ms of CPU work per frame. The shader comparison loop is only one part of that work. A 3 M iteration isolated mask and comparison loop took 449–582 ms warm with the old build and 153–206 ms with the new build, with identical masks. The browser benchmark below is the gameplay test.
 
-### Final uninstrumented 180-second run
+### Earlier OpenCode uninstrumented 180-second run
 
 BottleShip `19786fa` keeps full audio and adds the reproducible benchmark `tools/harness/perf/driver-sf.ts`. It ran from a fresh Chrome profile at the first city objective with one guest open. After a 30 s warmup the script held Up for 180 s in 18 ten-second windows, without profilers, traces, captures or GPU census, and read the renderer's cadence ring every 10 s. Raw files are under ignored `logs/driver/run-1797850368370/`.
 
