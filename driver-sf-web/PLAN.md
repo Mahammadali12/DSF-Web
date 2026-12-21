@@ -4,7 +4,64 @@ Updated 2026-12-21. Keep this file current after each verified change. The goal 
 
 ## Current state
 
-The browser boots into Story and accepts acceleration, steering, braking, reversing, pause/resume and camera changes. In the Dec 20 run the car crossed the bridge, cleared the first yellow route marker and drove up the freeway ramp. The ramp marker disappeared. No mission-complete screen or next objective was verified. The Dec 21 speed build retested city driving and pause/resume in a fresh test profile. It remains too slow for comfortable driving. Do not count this as a completed mission.
+The browser boots into Story and accepts acceleration, steering, braking, reversing, pause/resume and camera changes. In the Dec 20 run the car crossed the bridge, cleared the first yellow route marker and drove up the freeway ramp. The ramp marker disappeared. No mission-complete screen or next objective was verified. The Dec 21 speed build retested city driving and pause/resume in a fresh test profile. It remains too slow for comfortable driving: the final 180 s uninstrumented run averaged 5.98 FPS. Do not count this as a completed mission.
+
+## Dec 21 CPU profile and repairs
+
+Start in `driver-sf-web/bottleship`. The baseline for this pass was `49ddb16`. It already had the aligned effect setter reads, Linux NVIDIA adapter fallback, direct city bitmap output, moving model LOD adjustment and reduced mixer load. See the historical experiments below. No changes were made to Driver.exe, its assets or native-port.
+
+- `83dd799` handles BinkDoFrameAsync and BinkDoFrameAsyncWait through the synchronous decoder, including already-completed skipVideo sessions. The game's call at 0x84f987 compares EAX against 1. Its poll at 0x84fbd6 tests for nonzero completion. The stalled run had a live 5167/5167 stream and both imports went to fallback stubs. Three launches stalled before this change on this pass, including two fresh profiles. It does not prove an existing saved profile is repaired.
+- Reviewed the [WinHTTP exports](https://raw.githubusercontent.com/wine-mirror/wine/master/dlls/winhttp/winhttp.spec) and the demangled Orbit imports using the [x86 thiscall convention](https://learn.microsoft.com/en-us/cpp/cpp/thiscall?view=msvc-170). Corrected the stack argument counts and RET sizes. The Orbit descriptors alone do not establish which DLL the game loads. The CTAB reader now rejects a truncated read even if the memory accessor returns a short view. Tested 0x7fff DWORD comments, bogus CTAB inside debug payloads, truncated and empty comments.
+- `7e6d7a3` and `9d27466` use v86 `b50ef26c` on local branch `codex/driver-simd`. The register forms of MOVMSKPS and MOVMSKPD previously ended the JIT block and spilled the registers. Now the JIT emits Wasm i32x4.bitmask / i64x2.bitmask. PCMPEQD uses i32x4.eq for XMM source or memory. Invalid memory forms of MOVMSK still raise #UD. Rust 1.90.0 with wasm32-unknown-unknown built the tracked Wasm from source. The installed 1.80 toolchain is too old. Builds in public/ and vendor/v86/build/ have the same SHA256 `40908c8dede930609452d288e584206ff06941eb8c211e1ea0f1e893f7bb61ad`. No scheduler, clock, resolution or draw filtering changes.
+
+### Environment
+
+Fedora 43, kernel 7.3.6-100.fc43.x86_64, i5-1135G7, Chrome 159.0.8154.112 headless with Intel Vulkan ICD, Mesa 25.3.6-3. Active device reported WebGPU intel gen-12lp, isFallbackAdapter false. Guest has 1536 MiB RAM in 1614.2 MiB linear memory, 2 reported logical processors and one emulation worker. D3D9 replays on a separate worker. 1280×720, quality 2, AA 1, VSync 1. Original URL uses the symlink to driver-sf-full.wgb, ZIP64, 593 entries, 6,400,378,247 bytes, SHA256 `2ee0324c9db6410c51786e9bbbc6cc42f1ee8cb45bdeda2a6721d9fe08f29575`.
+
+### Instrumented Story driving before SIMD
+
+The 14.006 s run started at the freeway objective after the Bink repair, on battery. Separate instrumented windows overlap, so do not add these figures. Raw harness reports are under ignored `logs/driver/`. The game reported 75 frames, 5.35 FPS, mean 186.75 ms. The 75 present intervals in frameReport had p50 178 ms, p95 304 ms, max 409 ms and too few samples for a p99.
+
+| Measurement | Result |
+| --- | --- |
+| Guest | 38.36 M instructions/frame at 205.4 M/s. perfStats last 60 frames averaged 162.9 ms v86, 21.13 ms thunks and 0.33 ms present. At this workload 30 FPS would require 1.15 billion instructions/s including API time. |
+| Threads | T1 20.15 M, 96.59 ms/frame. T4 13.61 M, 70.74 ms. T3 2.78 M, 11.87 ms. T9 1.38 M, 5.69 ms. Thread slices include API work. |
+| Scheduler and JIT | 7,796 scheduler ticks, 7,129 real switches over 76 presents. No separate switch duration measured. JIT enabled, no code invalidation ranges, tier 2 disabled. Worker CPU profile found 554/5,974 samples in cycle_internal and 414 in compiled g00bc7002. No evidence to justify changing scheduler quantum or memory safety checks. |
+| Guest blocks | 7.04 s, 38 presents. Requested 0xbc6000 and 0xbc7000 in guestBlocks. These two pages account for 29.7% of guest instructions. Register upload 0xbc7002 ran 697,781 times, dirty check 0xbc7314 ran 2,855,222 times and exited at MOVMSKPS. Sampling at scheduler boundaries overweights calls and returns. |
+| HLE | slowPathThunks and profilerStats found 92,208 CommitChanges (1,025 ms) and 12,154 BeginPass (600 ms). Separate perfThunks({top:25}) sample, 35 frames and 1,078 ms total, measured 12.79 and 8.38 ms/frame respectively. SetVector 2.73 and SetMatrix 2.14 ms/frame. |
+| Renderer | renderBoundary counted 91,085 API draws in 76 presents, 1,198/frame. Its producer-side encoded field reads zero with split rendering. Render worker lifetime counters show 434,880 indexed draws submitted and encoded, 434,419 programmable pipeline hits vs 461 misses, 338,985 bind group hits vs 44,765 builds. Separate D3D9 capture has 1,254 draws. |
+| Transfers | 742,775 commands, 78,963,759 bytes recorded, all replayed. 287,723 vertex and 260,151 pixel constant uploads, 2,011 index and 2,024 vertex unlocks. 165 textureReadbackForLock commands. One present fence per frame and no measured synchronous GPU round trips. No direct GPU timer or isolated shader compile durations. |
+| Memory and I/O | 530.4 MiB dirty guest RAM, 466.8 MiB live guest allocations, peak 471.7 MiB. footprint saw 96.6 MiB buffers and 4.9 MiB textures on the emulator side. Render-worker GPU census was disarmed, so total VRAM and JS allocation rate are unknown. ioReport measured zero blocking guest reads in this window. This does not cover every streaming event. |
+
+CPU emulation dominates. Even eliminating all API cost leaves considerably more than 33.3 ms of CPU work per frame. The shader comparison loop is only one part of that work. A 3 M iteration isolated mask and comparison loop took 449–582 ms warm with the old build and 153–206 ms with the new build, with identical masks. The browser benchmark below is the gameplay test.
+
+### Final uninstrumented 180-second run
+
+BottleShip `19786fa` keeps full audio and adds the reproducible benchmark `tools/harness/perf/driver-sf.ts`. It ran from a fresh Chrome profile at the first city objective with one guest open. After a 30 s warmup the script held Up for 180 s in 18 ten-second windows, without profilers, traces, captures or GPU census, and read the renderer's cadence ring every 10 s. Raw files are under ignored `logs/driver/run-1797850368370/`.
+
+| Run | Result |
+| --- | --- |
+| Frames | 1079 presents in 180.301 s; 4.89–6.89 FPS per 10 s window |
+| Average | 5.98 FPS (complete ring; all presents direct `d3d9`) |
+| Frame intervals | p50 158.4 ms; p95 291.9 ms; p99 350.5 ms; max 404.6 ms |
+| Stalls | 827 of 1078 intervals >100 ms |
+| End state | Car stopped at the wall near the 269 m remaining arrow; no crash or GPU device loss |
+
+The post-run 4 s `threadWork` check (instrumented, not part of the timed 180 s) read 6.24 FPS and 48.52 M guest instructions/frame: T1 25.01 M / 87.6 ms, T4 13.04 M / 47.1 ms, T9 8.32 M / 17.4 ms, T3 8.9 k / 2.4 ms, T12 2.15 M / 5.6 ms, T2 0.7 k / 0.2 ms. Audio was active in the same window (`ring`/`master` peak 393/1000, `starvedBlocks` 0, no clip or limiter, DirectSound buffer playing).
+
+**Bottleneck and missing 30 FPS targets.** Each city frame executes roughly 38–49 M guest instructions. At the measured v86 throughput of ~205–300 M instructions/s, 30 FPS would need ~1.15–1.45 billion guest instructions/s plus API time — about 4–5× the observed rate. Even if all API/thunk/renderer work vanished, guest CPU execution alone is several times the 33.3 ms budget. The limit is architectural: v86 runs the x86 game and its D3D9 submission code on one emulated CPU worker; the remaining costs and the fixes below do not change the order of magnitude. The required 30 FPS average, p95 <=33.3 ms, p99 <=50 ms and no recurring >100 ms stalls were all missed. Reaching them needs a different translation/execution architecture or direct recompilation of hot guest routines, not another safe configuration preset.
+
+### Retained optimizations and measured effect
+
+| Change | Measured effect |
+| --- | --- |
+| Direct city bitmap presentation + moving-model LOD (`79ed92f`) | 5.18 → 6.66 mean FPS in alternating 4.5 s samples (+28.5%; earlier reduced-mixing default) |
+| D3D9 register-bank view reuse (`34a5b54`) | 100k alternating upload microbench 21.9–23.0 → 12.9–15.0 ms |
+| D3DX aligned setter borrow (`49ddb16`) | 100k SetVector calls 104–160 → 37–60 ms |
+| v86 SIMD MOVMSKPS/MOVMSKPD/PCMPEQD (`7e6d7a3`, `9d27466`) | Isolated 3 M mask/comparison loop 449–582 → 153–206 ms; full-frame gain not isolated |
+| Mixer fallback poll 10→500 ms with original audio thresholds (`19786fa`) | Live A/B 4.74 → 6.24 FPS; T9 78.7 → 21.5 ms/frame; audible signal preserved |
+| Linux NVIDIA→Intel adapter fallback (`e0bf5a0`) | Prevented the reported clean-boot device loss/crash; no FPS claim |
+| Bink async frames, Orbit/WinHTTP ABI and CTAB bounds (`83dd799`) | Boot and intro-skip correctness; no FPS claim |
 
 ## Linux Chrome boot crash
 
@@ -30,9 +87,9 @@ BottleShip `49ddb16` lets D3DX effect setters borrow aligned input until the syn
 
 ## Earlier performance comparison
 
-BottleShip main commit `79ed92f` enables faster display and lower model detail for the Driver URL. Append `&driverPerf=0` to use the original compositor and model thresholds. The previous audio optimization is independent. Append `&driverPerf=0&driverAudio=full` to disable both optimizations.
+BottleShip main commit `79ed92f` enables faster display and lower model detail for the Driver URL. Append `&driverPerf=0` to use the original compositor and model thresholds. The mixer-poll change is independent. Append `&driverPerf=0&driverAudio=full` to disable all three for comparison.
 
-Chromium on Intel Vulkan, 1280×720, first city objective. Alternated old and new graphics settings in one boot with reduced mixing throughout. Each sample lasted 4.5 s. The car was coasting and traffic varied. This is a small comparison, not a sustained guarantee.
+Chromium on Intel Vulkan, 1280×720, first city objective. Alternated old and new graphics settings in one boot with the earlier reduced-mixing default throughout. Each sample lasted 4.5 s. The car was coasting and traffic varied. This is a small comparison, not a sustained guarantee.
 
 | Graphics | FPS samples | Mean FPS |
 | --- | --- | ---: |
@@ -65,20 +122,20 @@ The boot fixes include D3DXCreateTexture, walking past long DBUG shader comments
 
 ## Audio and performance
 
-The default URL enables reduced mixing. Append `&driverAudio=full` and reload for the original audio settings. Reduced mixing can silence dialogue, engine sounds and music. It is a performance tradeoff. No change to the installed executable, packaged content or saved settings is required.
+The default URL preserves Driver's original audio levels. BottleShip `19786fa` keeps the original volume thresholds at 0xfdd418 and 0xfdd41c (0.001 and −60 dB) and only extends the Wwise mixer's idle fallback poll at 0xfdd56c from 10 to 500 ms. Append `&driverAudio=full` to restore the original 10 ms fallback for comparison. No installed executable, packaged content or saved settings are changed.
 
-In BottleShip, `src/worker/core/hooks/driver-sf.ts` installs only for `app:driver-san-francisco`. On the first matching wait in the Wwise mixer it verifies two code signatures and the three original data values, then updates those values once. At VA 0xc7a0bc the mixer reads its fallback timeout from 0xfdd56c (10 → 500 ms). It still wakes on its event. The volume threshold pair at 0xfdd418 and 0xfdd41c goes from 0.001 and −60 dB to 1 and 0 dB. The existing wait finishes normally. No thread suspension or instruction replacement. Tests live in `tools/tests/driver-sf-audio.test.ts`.
+In BottleShip, `src/worker/core/hooks/driver-sf.ts` installs only for `app:driver-san-francisco`. On the first matching wait in the Wwise mixer it verifies the wait-loop instructions and the 10 ms timeout, then writes the timeout once. The existing wait still wakes on its event and finishes normally; executable bytes, stack state and audio thresholds are untouched. No thread suspension or instruction replacement. Tests live in `tools/tests/driver-sf-audio.test.ts`.
 
-Measurements on the Intel GPU at 1280×720. Short city samples vary with traffic, shader compilation and camera. The first two rows were measured by changing live settings in the same stationary scene.
+Live same-scene A/B on the Intel GPU at 1280×720 (Up held, `audioSignal` reset, single 4 s samples; traffic varies). `poll` is the fallback wait timeout; `thresholds` are the original volume floor pair.
 
-| Run | FPS | Guest instructions/frame | Mixer ms/frame |
-| --- | ---: | ---: | ---: |
-| Original values | 3.14 | 88.4 M | 137.6 |
-| Reduced mixing | 4.55 | 43.9 M | 13.9 |
-| Reload with code change, city | 4.56 | 37.9 M | 6.7 |
-| Accelerating, two samples | 4.28–4.57 | 41.9–42.9 M | 5.7–6.5 |
+| Configuration | FPS | Guest insns/frame | T9 ms/frame | Ring peak /1000 |
+| --- | ---: | ---: | ---: | ---: |
+| Original: poll 10 ms, 0.001 / −60 dB | 4.74 | 74.6 M | 78.7 | 434 |
+| poll 100 ms, original thresholds | 6.24 | 52.5 M | 28.5 | 471 |
+| Default: poll 500 ms, original thresholds | 6.24 | 49.2 M | 21.5 | 512 |
+| Earlier default: poll 500 ms, 1 / 0 dB | 6.74 | 44.4 M | 10.1 | 3 (silenced) |
 
-Dec 20 build at 1280×720 reached the city again (4.57 FPS as traffic entered). With Up held for 118 seconds and short steering inputs, the first five 3.5 s samples were 4.28, 4.28, 4.85, 5.12 and 4.27 FPS. A sixth sample near the bridge dropped to 2.26 FPS. T3 spiked to 14.3 M instructions and 158 ms/frame in that sample. Investigate T3 during streaming or collisions before attributing those drops to the mixer. Short samples give no clear evidence of a separate city FPS gain from the D3D9 change.
+The earlier reduced-mixing default changed both thresholds and silenced the game (ring/master peak 3/1000, DirectSound buffer peak 0.001 instead of 0.25–0.51). `19786fa` removes both threshold writes. Poll-only preserves audible output (ring/master peak ~0.39–0.51, `starvedBlocks` 0) and cuts T9 mixer CPU about 3.7× versus the original 10 ms poll. Earlier Dec 20 threshold-changing samples from `023d966` are historical: original 3.14 FPS / 88.4 M instructions / 137.6 ms mixer; reduced 4.55 FPS / 43.9 M / 13.9 ms; reloaded city 4.56 FPS / 37.9 M / 6.7 ms; accelerating samples 4.28–4.57 FPS. A Dec 20 drive that held Up for 118 s with steering inputs sampled 4.28, 4.28, 4.85, 5.12 and 4.27 FPS, with a bridge drop to 2.26 FPS as T3 reached 14.3 M instructions / 158 ms per frame. Those earlier samples used the silenced thresholds and are not current-default measurements.
 
 ## Reproduce the measurements
 
@@ -95,6 +152,14 @@ async function measure() {
 await measure()
 ```
 
+For the reproducible final benchmark, use a fresh profile at the first city objective with only that tab open. From `driver-sf-web/bottleship`:
+
+```sh
+BS_CDP_PORT=<Chrome debug port> bun tools/harness/perf/driver-sf.ts
+```
+
+It waits 30 s, holds Up across 18 ten-second windows (180 s), writes the cadence summary to `logs/driver/run-<timestamp>/result.json`, and exits non-zero if the cadence ring is incomplete. Use `--profile` only in a separate instrumented session.
+
 To test input, run `await h.rpc("keyHold", [38, 6000])` and observe the distance and scenery. This holds Up asynchronously. Do not overlap holds on the same key. The first timer releases the key even when the second hold has time left. Use 37 for Left, 39 for Right, 40 for brake and 13 for Enter. Keep the test profile separate from real saves.
 
 ## Experiments and next steps
@@ -107,9 +172,9 @@ To test input, run `await h.rpc("keyHold", [38, 6000])` and observe the distance
 
 ## Changes and checks
 
-BottleShip main includes `023d966` for reduced mixing and `34a5b54` for D3D9 constant uploads. The second change uses the persistent hardware, software vertex processing and pixel register views. A browser microbenchmark of 100,000 alternating four-float vertex and pixel updates used 21.9–23.0 ms before and 12.9–15.0 ms after, following warm-up. This only measures the upload methods. The isolated device fixture uses the same register bank sizes as the game.
+BottleShip main includes `023d966` for the original reduced-mixing experiment (its threshold writes are superseded by `19786fa`, which preserves full audio and keeps only the 500 ms mixer poll), `34a5b54` for D3D9 constant uploads and `19786fa` for the audio fix plus `tools/harness/perf/driver-sf.ts`. The D3D9 upload change uses the persistent hardware, software vertex processing and pixel register views. A browser microbenchmark of 100,000 alternating four-float vertex and pixel updates used 21.9–23.0 ms before and 12.9–15.0 ms after, following warm-up. This only measures the upload methods. The isolated device fixture uses the same register bank sizes as the game.
 
-From `driver-sf-web/bottleship` these passed locally (1,543 passed, 26 skipped, 0 failed in 169 files).
+From `driver-sf-web/bottleship` these passed locally (1,547 passed, 26 skipped, 0 failed in 170 files; typecheck exited 0).
 
 ```sh
 GOMAXPROCS=2 GOMEMLIMIT=1200MiB bun run typecheck
