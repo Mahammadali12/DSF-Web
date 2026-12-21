@@ -6,7 +6,29 @@ Updated 2026-12-21. Keep this file current after each verified change. The goal 
 
 The browser boots into Story and accepts acceleration, steering, braking, reversing, pause/resume and camera changes. In the Dec 20 run the car crossed the bridge, cleared the first yellow route marker and drove up the freeway ramp. The ramp marker disappeared. No mission-complete screen or next objective was verified. The Dec 21 speed build retested city driving and pause/resume in a fresh test profile. It remains too slow for comfortable driving. Do not count this as a completed mission.
 
-## Latest performance result
+## Linux Chrome boot crash
+
+BottleShip `e0bf5a0` fixes the reported crash on this Intel Gen12 / NVIDIA Turing laptop. Reproduced it in Google Chrome on Wayland using a temporary profile with default GPU selection. The initial NVIDIA device was lost importing a 720p image. Dawn reported an allocation of 3768320 bytes where 3932160 were required. The game saw CreateTexture return 0x8876086a during recovery and dereferenced a null texture at 0xbb0da7. The crash report ended at 0x8680.
+
+On the original Driver URL in Linux Chromium, both the emulation and D3D9 workers now request the low-power adapter when the default vendor is NVIDIA. They switch only if that request returns Intel. Firefox keeps its default. No browser flags, system GPU changes or edits to the WGB are needed. Append `&driverGpu=default` to reproduce with the browser's original selection. Check for two "[Driver] Using Intel WebGPU" messages and no device loss on boot.
+
+Click inside the game before entering Story to resume browser audio. In a clean Chrome profile on the original URL, select Story and New Game with Enter. Wait for the yellow loading icon to disappear and the dark intro image to appear. Two Enter presses a couple of seconds apart then reached the city after another loading screen. In the test, the menu appeared within ~35 s, the intro image within another 90 s and the first city objective ~35 s after skipping. Timing varies.
+
+The profile used to reproduce the GPU crash later reached the menu on three launches but stayed on the black Story loading screen. An early Enter press and a separate hands-off test both stalled. Bink reported frame 5167/5167 on ch0_introduction_01.bik yet the game kept that handle open. In the successful clean run it closed automatically. The two profiles had identical offline.ini and graphics.ini contents. The failed profile also had an overlay-shadow.json and persisted registry. No causal link to those files was established. Keep the user's existing save folder and settings intact.
+
+For a separate save on the same computer, run `bun run dev --host 127.0.0.1 --strictPort` from `driver-sf-web/bottleship` and use [Driver on 127.0.0.1](http://127.0.0.1:5174/?game=dev&load=/apps/external-wgb/driver-sf.wgb). Chrome keeps this origin's data separate from localhost. Keep using the same address to continue a save. The first attempt to retest the crashed profile on this origin was interrupted. A new isolated Chrome window on 127.0.0.1 reached the city with both workers on Intel and no device loss. This establishes a working fresh launch. It does not establish a repair of any stalled save.
+
+## Windowed Chrome measurements
+
+Latest retest on 127.0.0.1, Dec 21. Chrome reached the Story menu, closed the skipped intro handle, drove toward the first marker, braked and paused. Four 4.5 s samples during a 22 s Up hold were 5.33, 5.77, 5.33 and 3.10 FPS (mean 4.88). In the final sample T3 rose from ~3 to 95 ms/frame as its work increased to 11.76 M guest instructions. The laptop was on battery. See the local screenshot `driver-sf-web/driver-chrome-drive.png`. No WebGPU device loss occurred.
+
+Tried `dbg.x87Locals(true)` in the isolated worker and verified the compiler emitted cached reads. Three stationary samples averaged 4.59 FPS. After restoring the default with `dbg.x87Locals(false)` and warming for 48 s, the next three averaged 5.77 FPS. Traffic and host clock speeds varied. There was no convincing improvement, so leave this off. The next useful profile is a T3 spike while crossing the first intersection.
+
+In the clean profile, verified the objective to reach the freeway on-ramp, acceleration, braking and Escape to pause. See the ignored local screenshot `driver-sf-web/driver-chrome.png`. The first moving samples were 2.88, 3.11, 2.22 and 2.66 FPS, including substantial T2 and T3 work. Once the area settled and the test window had focus, four consecutive 4.5 s samples during a 24 s accelerator hold measured 5.98, 6.65, 6.00 and 6.21 FPS (mean 6.21). These are different parts of a drive, so the change cannot be attributed to focus alone. T1 and T4 still needed ~77–86 and ~61–67 ms per frame respectively. No sustained smooth frame rate. No full mission test. Interleaving retCacheHashMix on/off was inconclusive due to T2/T3 spikes. Left it at the default.
+
+BottleShip `49ddb16` lets D3DX effect setters borrow aligned input until the synchronous setter has copied it into the effect. Packed arguments still use a copy. Six runs of 100,000 SetVector calls in the test browser took 104–160 ms before and 37–60 ms after. This measures setter cost alone. The regression test overwrites guest memory after setting aligned and unaligned vectors and checks that effect values are intact.
+
+## Earlier performance comparison
 
 BottleShip main commit `79ed92f` enables faster display and lower model detail for the Driver URL. Append `&driverPerf=0` to use the original compositor and model thresholds. The previous audio optimization is independent. Append `&driverPerf=0&driverAudio=full` to disable both optimizations.
 
@@ -87,7 +109,7 @@ To test input, run `await h.rpc("keyHold", [38, 6000])` and observe the distance
 
 BottleShip main includes `023d966` for reduced mixing and `34a5b54` for D3D9 constant uploads. The second change uses the persistent hardware, software vertex processing and pixel register views. A browser microbenchmark of 100,000 alternating four-float vertex and pixel updates used 21.9–23.0 ms before and 12.9–15.0 ms after, following warm-up. This only measures the upload methods. The isolated device fixture uses the same register bank sizes as the game.
 
-From `driver-sf-web/bottleship` these passed locally (1,538 passed, 26 skipped, 0 failed in 168 files).
+From `driver-sf-web/bottleship` these passed locally (1,543 passed, 26 skipped, 0 failed in 169 files).
 
 ```sh
 GOMAXPROCS=2 GOMEMLIMIT=1200MiB bun run typecheck
