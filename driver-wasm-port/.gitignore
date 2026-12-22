@@ -1,0 +1,15 @@
+*
+!.gitignore
+!*.md
+!requirements.txt
+!Makefile
+!*.html
+!*.mjs
+!*.py
+!tools/
+!tests/
+!runtime/
+!*.wat
+/build/
+/.venv/
+__pycache__/

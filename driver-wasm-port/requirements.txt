@@ -1,0 +1,4 @@
+iced-x86==1.22.0
+pefile==2024.8.26
+unicorn==2.1.4
+wasmtime==51.0.0

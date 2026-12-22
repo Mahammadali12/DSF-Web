@@ -20,3 +20,6 @@
 !/driver-sf-web/
 /driver-sf-web/*
 !/driver-sf-web/build-driver.py
+
+# Source for the independent recompiler. Generated code and fixtures stay local.
+!/driver-wasm-port/
