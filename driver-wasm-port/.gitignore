@@ -3,6 +3,7 @@
 !*.md
 !requirements.txt
 !Makefile
+!roots.txt
 !*.html
 !*.mjs
 !*.py

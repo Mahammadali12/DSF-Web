@@ -1,0 +1,30 @@
+# Translating the local PE
+
+## Decision and evidence
+
+The initial path is offline AOT plus measured, guarded fast paths. The generic backend **lost** the first timing comparison with v86. Only the clean shader-register scan has shown a repeatable performance win. There is no evidence yet that this backend can sustain gameplay. See [timings](PERFORMANCE.md).
+
+| Tool | Role and limits |
+| --- | --- |
+| [pefile 2024.8.26](https://pypi.org/project/pefile/) | MIT. Host PE/COFF parser for actual section layout, directories and image. No instruction or Wasm backend. |
+| [iced-x86 1.22.0](https://github.com/icedland/iced) | MIT. Decodes x86 in 16, 32 and 64 bit modes. We select PE32 addresses ourselves. No binary loader or Wasm output. |
+| [Wasmtime 51.0.0 Python](https://github.com/bytecodealliance/wasmtime-py) | Apache 2.0 with LLVM exception. Host WAT assembler. Node and Chrome run the output directly. |
+| [Unicorn 2.1.4](https://www.unicorn-engine.org/) | GPLv2 engine in host tests only. Maps the original image into i386 memory as a CPU oracle. No automatic Windows services or Wasm generation. |
+| [Remill](https://github.com/lifting-bits/remill) | Apache 2.0. x86 semantics to LLVM bitcode. A PE loader, indirect control recovery, compatible LLVM backend, runtime and validation would still be necessary. Evaluated from project documentation only. |
+| [McSema](https://github.com/lifting-bits/mcsema) | AGPLv3. x86 program lifting to LLVM. Archived in 2022. The OS, target ABI and toolchain burden remain. Documentation review only. |
+
+The first four are pinned in requirements.txt and run against this executable. Full static disassembly cannot establish all branch destinations. Dynamic translation would reduce the offline frontier at the cost of browser compilation pauses and executable page invalidation. There is currently no observed need to translate writable memory dynamically. Revisit on the first observed generated-code call. Never continue into stale code.
+
+## Implementation
+
+tools/lift.py decodes from the real entry point, proven loop addresses, CRT pointer candidates (0xdc9664 to 0xdd6398 and 0xdd63a0 to 0xdd63bc, end exclusive), and tools/roots.txt. The original CRT controls ordering, conditions and null checks. The queue follows direct calls, branches and continuations until exhausted or the explicit block cap. No guessed return edges are needed. Calling instructions push the real return VA. ESP, ECX, EDX, stack cleanup and register saves remain guest instructions. Dispatch looks up a validated, original VA and uses a Wasm function table. The generated module contains no x86 decoder or interpreter.
+
+On an unresolved transfer the worker stops at the guest VA. Run the local tools/discover.py after a build to add observed text targets and nearby candidate switch entries, recompile and replay from entry. Review changes to roots.txt. This is an offline feedback loop. Unknown instructions are recorded in build/missing.json. A block executes only its known prefix. Page violations, divide faults, bad alignment and x87 stack errors stop explicitly. build/coverage.json counts translated instructions with overlap. It cannot measure fraction of game logic working.
+
+The generated functions use i32 register globals, width merges for subregisters, arithmetic flags and SIMD globals. Checked guest reads and writes share one virtual address space. The x87 implementation uses circular stack slots and f64, with selected operations rounded to f32 in single precision mode. Extended precision, status exceptions, denormals, directed rounding, 80-bit loads, all exceptional conversions, full MXCSR semantics and exact SEH transfers remain incomplete. CPU feature reporting is a fixed compatibility model. LOCK-prefixed operations stop. This is a subset translator.
+
+At 0xbc7314 a Wasm SIMD helper scans valid same-bank records, tests both masked vectors and exits before changes. It leaves a final iteration for ordinary code to reproduce transient stack and register values. Aliasing with the scratch stack and invalid ranges disable the optimization. Set GENERIC=1 at build time to disable it entirely.
+
+## Correctness gate
+
+tests/oracle.py and tests/diff.mjs compare guest VAs, ordered control transfers (allowing skipped clean subiterations), EFLAGS, GPRs, all eight XMMs, the entire 1 MiB writable fixture and an unmapped read. Cases include mid-run dirty and masked changes, upload tails, real dot products, and a seven-instruction x87 absolute-value comparison and branch at 0x5b7dbf. These tests do not establish the behavior of the rest of the binary. Neither compiler output nor successful initialization is a frame.

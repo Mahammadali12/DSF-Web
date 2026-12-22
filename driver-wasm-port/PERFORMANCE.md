@@ -1,0 +1,21 @@
+# Measurement log
+
+Local machine on 2026-12-22. Intel Core i5-1135G7, 4 cores / 8 logical CPUs, 15 GiB available RAM class, Iris Xe Gen12LP, Fedora 43, Mesa 25.3.6-3.fc43 Vulkan, Chrome 159.0.8154.112. Chrome reported WebGPU intel / gen-12lp. Browser runs used the Intel Vulkan ICD, Vulkan feature and ANGLE Vulkan.
+
+| Path | Result | Scope |
+| --- | --- | --- |
+| BottleShip | best previously recorded 5.98 FPS, later 5.14 and 5.35 | Earlier Story city runs. See ../driver-sf-web/PLAN.md. |
+| Boxedwine | 71 city frames in about 97 s before failure | Previous drive attempt, p95 1698.1 ms and max 2133.8 ms for completed intervals, 83.4 s stall. No successful benchmark. |
+| Independent Wasm | zero gameplay frames | Startup only. No FPS, p95 or p99 estimate. |
+
+No new native run was used as a performance baseline. Old experiments did not follow a shared five-minute protocol.
+
+## Isolated real code
+
+Run make compare with the local reference checkout available. tests/compare.mjs checks output memory in both engines and records the local v86 Wasm identity. Node 24.22.3, 2,000 invocations of 0xbc72d0 with 127 clean records per timed sample. Seven alternating warm samples. In an initial run generic translation took 36.14 ms versus 13.78 ms with the existing JIT. With the guarded SIMD loop the later median was 1.504 ms versus 15.238 ms, a 10.13× ratio on this one workload. This fixture favors the fast path. It excludes game scheduling, changing registers, draws and presentation. Do not extrapolate FPS.
+
+## Gameplay gate still open
+
+Keep a local save hash, fixed Free Drive spawn, camera, input trace and settings. Warm shaders and assets before starting 300 seconds of active driving at 960×540. Count distinct completed game presents only. Retain timestamps including gaps and compare successive minute windows, p95 ≤33.3 ms, p99 ≤50 ms, mean ≥30 FPS and no recurring >100 ms stalls. Repeat at 1280×720 only after passing. Check Story separately and compare visual and physics evidence.
+
+Existing counters measure inclusive Wasm slices, service body time and elapsed asset reads. No isolated memory, scheduler, command production, GPU execution, audio, or game present counters yet. GPU submission time alone cannot measure GPU execution.

@@ -1,0 +1,49 @@
+import {readFileSync as read} from 'node:fs';
+import {createHash} from 'node:crypto';
+import assert from 'node:assert/strict';
+import {bind,regs} from '../runtime/core.mjs';
+const sha = b=>createHash('sha256').update(b).digest('hex');
+const layout=JSON.parse(read('build/layout.json'));
+const file=read('../Driver.exe');
+assert.equal(sha(file),layout.hash);
+const {e,byte,protect,mapPE} = bind(new WebAssembly.Module(read('build/driver.wasm')),layout,
+    new Uint32Array(Uint8Array.from(read('build/dispatch.bin')).buffer));
+mapPE(file);
+protect(0x200000,0x100000,3);
+const cases=JSON.parse(read('build/cases.json'));
+let passed=0;
+for(const t of cases) {
+    const mem=byte.subarray(0x200000,0x300000);
+    mem.fill(0);
+    for(const [a,h] of t.init)mem.set(Buffer.from(h,'hex'),a);
+    regs.forEach((r,i)=>e[r].value=t.args[i]);
+    for(let i=0;i<8;i++)byte.fill(i+1,1024+16*i,1040+16*i);
+    e.loadXmm();
+    let ip=t.fn;
+    const trace=[];
+    try {
+        for(let i=0;i<100000 && (t.fault.length || ip!==t.stop);i++){
+            trace.push(ip);
+            ip=e.run(ip,1)>>>0;
+            if(e.fault.value||!e.steps.value)throw Error('No translation at '+ip.toString(16));
+        }
+    } catch(err) {
+        if(!t.fault.length || !(err instanceof WebAssembly.RuntimeError))throw err;
+        ip=e.ip.value>>>0;
+        assert.equal(e.bad.value>>>0,t.fault[0]);
+        assert.equal(e.fault.value,1);
+    }
+    assert.equal(ip,t.stop,t.key);
+    // Unicorn may split REP into individual iterations. Check all lifted
+    // block entries in order, allowing additional reference boundaries.
+    let j=0;
+    for(const a of t.trail)if(trace[j]===a)j++;
+    assert.equal(j,trace.length,t.key+' control flow');
+    e.saveXmm();
+    regs.forEach((r,i)=>assert.equal(e[r].value>>>0,t.registers[i],t.key+' '+r));
+    t.xmm.forEach((x,i)=>assert.equal(Buffer.from(byte.subarray(1024+i*16,1040+i*16)).toString('hex'),x,t.key+' xmm'+i));
+    assert.equal(sha(mem),t.hash,t.key+' memory');
+    assert.equal(e.depth.value,0,t.key+' x87 balance');
+    passed++;
+}
+console.log(passed,'cases matched registers, EFLAGS, SIMD, control flow, full writable memory and fault sites');
