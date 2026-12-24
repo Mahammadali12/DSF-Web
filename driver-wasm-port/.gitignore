@@ -14,3 +14,4 @@
 /build/
 /.venv/
 __pycache__/
+!observed.txt

@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Driver SF · WebAssembly diagnostics</title>
+<style>
+*{box-sizing:border-box}body{background:#11151a;color:#e5eaf0;font:15px/1.5 system-ui,sans-serif;margin:0}
+main{max-width:900px;margin:8vh auto;padding:24px}
+header,section,footer{border-bottom:1px solid #39414a;padding:20px 0}
+header,footer{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px}
+h1{font-size:clamp(26px,5vw,44px);letter-spacing:-.04em;margin:8px 0;font-weight:600}
+label,small,footer{color:#a3b0bf;font-size:13px}
+label{display:block;margin-bottom:8px}small,header b{letter-spacing:.12em;text-transform:uppercase;font-weight:600}
+#flag{color:#7ed8cf}#flag.stopped{color:#f2bc68}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:20px}
+strong,pre,#detail,#source{font-family:ui-monospace,monospace}strong{font-size:20px;font-weight:500}
+pre{font-size:14px;line-height:1.75;color:#bacada;margin:6px 0}
+#detail{font-size:16px;color:#ffcb80;overflow-wrap:anywhere}
+button{background:#262f39;color:white;border:1px solid #4b5968;border-radius:5px;padding:9px 16px;cursor:pointer}
+button:hover{background:#364555}
+canvas{display:block;width:100%;height:auto;background:#05070a;margin:10px 0}
+#movie{padding:0 0 12px}main{margin:1vh auto}h1{font-size:32px}
+</style>
+<main>
+<header><small>WebAssembly / Startup diagnostics</small><b id="flag">● <span id="state">Running</span></b></header>
+<section><h1>Driver: San Francisco</h1><p id="detail" role="status">Starting worker…</p></section>
+<section id="movie" hidden><canvas id="screen" width="960" height="540"></canvas><label>WebGPU movie output · 960 × 540</label></section>
+<section class="grid">
+<div><label>Guest threads</label><strong id="threads">—</strong></div>
+<div><label>Movie frames</label><strong id="decoded">—</strong></div>
+<div><label>D3D draw calls</label><strong id="draws">—</strong></div>
+<div><label>Sound buffer writes</label><strong id="unlocks">—</strong></div>
+</section>
+<section class="grid">
+<div><label>Guest address</label><strong id="address">—</strong></div>
+<div><label>Blocks executed</label><strong id="blocks">—</strong></div>
+<div><label>Windows calls</label><strong id="calls">—</strong></div>
+<div><label>Gameplay frames</label><strong>0</strong></div>
+</section>
+<section class="grid">
+<div><label>Wasm execution</label><strong id="wasm">—</strong></div>
+<div><label>API execution</label><strong id="api">—</strong></div>
+<div><label>Local file reads</label><strong id="network">—</strong></div>
+<div><label>OPFS cache hits</label><strong id="cache">—</strong></div>
+</section>
+<section><label>Recent calls and return addresses</label><pre id="trace">Waiting for entry point…</pre></section>
+<footer><span id="source"></span><button id="audio">Enable audio</button><form><button>Restart worker</button></form></footer>
+</main>
+<script type="module" src="/runtime/main.mjs"></script>
+</html>

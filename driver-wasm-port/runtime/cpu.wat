@@ -1,6 +1,6 @@
-;; Runtime support linked into each offline image. Regions above 64 MiB
+;; Runtime support linked into each offline image. Regions above 1 GiB
 ;; belong to the translator. Guest pages carry read/write/execute bits.
-(memory (export "memory") 2048 2048 shared)
+(memory (export "memory") 17156 17156 shared)
 (global $fs (export "fs") (mut i32) (i32.const 0))
 (global $flags (export "flags") (mut i32) (i32.const 514))
 (global $ip (export "ip") (mut i32) (i32.const 0))
@@ -10,12 +10,12 @@
 (func $check (param $p i32) (param $n i32) (param $mode i32) (param $pc i32) (result i32)
   (local $end i32)
   local.get $p local.get $n i32.add i32.const 1 i32.sub local.set $end
-  (if (i32.or (i32.ge_u (local.get $end) (i32.const 67108864)) (i32.lt_u (local.get $end) (local.get $p)))
+  (if (i32.or (i32.ge_u (local.get $end) (i32.const 1073741824)) (i32.lt_u (local.get $end) (local.get $p)))
     (then local.get $mode global.set $fault))
   (if (i32.eqz (global.get $fault)) (then
     (if (i32.eqz (i32.and (local.get $mode) (i32.and
-        (i32.load8_u offset=32768 (i32.shr_u (local.get $p) (i32.const 12)))
-        (i32.load8_u offset=32768 (i32.shr_u (local.get $end) (i32.const 12))))))
+        (i32.load8_u offset=1124073472 (i32.shr_u (local.get $p) (i32.const 12)))
+        (i32.load8_u offset=1124073472 (i32.shr_u (local.get $end) (i32.const 12))))))
       (then local.get $mode global.set $fault))))
   (if (global.get $fault) (then local.get $p global.set $bad local.get $pc global.set $ip unreachable))
   local.get $p)
@@ -54,3 +54,53 @@
 (global $cw (export "cw") (mut i32) (i32.const 895))
 (global $sw (export "sw") (mut i32) (i32.const 0))
 (global $mxcsr (export "mxcsr") (mut i32) (i32.const 8064))
+
+;; Variable per-lane packed shifts (count in the low 64 bits of xmm).
+(func $vshift (param $a v128)(param $c i64)(param $op i32)(result v128)
+  (if (i32.eq (local.get $op) (i32.const 0)) (then
+    (if (i64.ge_u (local.get $c) (i64.const 64)) (then (return (v128.const i32x4 0 0 0 0))))
+    (return (i64x2.replace_lane 1 (i64x2.replace_lane 0 (v128.const i32x4 0 0 0 0)
+      (i64.shr_u (i64x2.extract_lane 0 (local.get $a)) (local.get $c)))
+      (i64.shr_u (i64x2.extract_lane 1 (local.get $a)) (local.get $c))))))
+  (if (i32.eq (local.get $op) (i32.const 1)) (then
+    (if (i64.ge_u (local.get $c) (i64.const 64)) (then (return (v128.const i32x4 0 0 0 0))))
+    (return (i64x2.replace_lane 1 (i64x2.replace_lane 0 (v128.const i32x4 0 0 0 0)
+      (i64.shl (i64x2.extract_lane 0 (local.get $a)) (local.get $c)))
+      (i64.shl (i64x2.extract_lane 1 (local.get $a)) (local.get $c))))))
+  (local.set $c (i64.and (local.get $c) (i64.const 0xffffffff)))
+  (if (i32.eq (local.get $op) (i32.const 2)) (then
+    (if (i64.ge_u (local.get $c) (i64.const 32)) (then (return (v128.const i32x4 0 0 0 0))))
+    (local.set $a (i32x4.shr_u (local.get $a) (i32.wrap_i64 (local.get $c))))
+    (return (local.get $a))))
+  (if (i32.eq (local.get $op) (i32.const 3)) (then
+    (if (i64.ge_u (local.get $c) (i64.const 32)) (then (return (v128.const i32x4 0 0 0 0))))
+    (return (i32x4.shl (local.get $a) (i32.wrap_i64 (local.get $c))))))
+  (if (i64.ge_u (local.get $c) (i64.const 32)) (then
+    (return (i32x4.shr_s (local.get $a) (i32.const 31)))))
+  (i32x4.shr_s (local.get $a) (i32.wrap_i64 (local.get $c))))
+
+;; Packed/scalar compares matching SSE predicate immediates.
+(func $cmp (param $a v128)(param $b v128)(param $p i32)(param $d i32)(result v128)
+  (local $eq v128)(local $lt v128)(local $le v128)(local $gt v128)(local $ne v128)(local $un v128)
+  (if (local.get $d) (then
+    (local.set $eq (f64x2.eq (local.get $a) (local.get $b)))
+    (local.set $lt (f64x2.lt (local.get $a) (local.get $b)))
+    (local.set $le (f64x2.le (local.get $a) (local.get $b)))
+    (local.set $gt (f64x2.gt (local.get $a) (local.get $b)))
+    (local.set $ne (f64x2.ne (local.get $a) (local.get $b)))
+    (local.set $un (v128.or (f64x2.ne (local.get $a) (local.get $a)) (f64x2.ne (local.get $b) (local.get $b)))))
+   (else
+    (local.set $eq (f32x4.eq (local.get $a) (local.get $b)))
+    (local.set $lt (f32x4.lt (local.get $a) (local.get $b)))
+    (local.set $le (f32x4.le (local.get $a) (local.get $b)))
+    (local.set $gt (f32x4.gt (local.get $a) (local.get $b)))
+    (local.set $ne (f32x4.ne (local.get $a) (local.get $b)))
+    (local.set $un (v128.or (f32x4.ne (local.get $a) (local.get $a)) (f32x4.ne (local.get $b) (local.get $b))))))
+  (if (i32.eq (local.get $p) (i32.const 0)) (then (return (local.get $eq))))
+  (if (i32.eq (local.get $p) (i32.const 1)) (then (return (local.get $lt))))
+  (if (i32.eq (local.get $p) (i32.const 2)) (then (return (local.get $le))))
+  (if (i32.eq (local.get $p) (i32.const 3)) (then (return (local.get $un))))
+  (if (i32.eq (local.get $p) (i32.const 4)) (then (return (local.get $ne))))
+  (if (i32.eq (local.get $p) (i32.const 5)) (then (return (v128.not (local.get $lt)))))
+  (if (i32.eq (local.get $p) (i32.const 6)) (then (return (v128.not (local.get $le)))))
+  (v128.not (local.get $un)))

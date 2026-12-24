@@ -4,6 +4,7 @@ from iced_x86 import OpKind as K, Register as R, RegisterExt as Reg, MemorySizeE
 from collections import deque,Counter
 import wasmtime
 NAMES={v:k.lower() for k,v in vars(Mnemonic).items() if isinstance(v,int)}
+LIMIT=0x40000000
 GPR='eax ecx edx ebx esp ebp esi edi'.split()
 class Unsupported(Exception):pass
 
@@ -79,7 +80,78 @@ def pop(i,n=4):
     return local('d',load(i,get('esp')))+setg('esp',add(get('esp'),c(n)))
 def lower(i,flags=True):
     m=NAMES[i.mnemonic];sp=get('esp')
-    if i.has_lock_prefix or i.segment_prefix==R.GS:raise Unsupported('lock or GS')
+    if i.segment_prefix==R.GS:raise Unsupported('GS')
+    if m in ('scasb','scasw','scasd','cmpsb','cmpsw','cmpsd') and K.MEMORY_ESEDI in (i.op0_kind,i.op1_kind):
+        bits={'b':8,'w':16,'d':32}[m[-1]]
+        dual=m.startswith('cmps')
+        step=f'(select {c(-bits//8)} {c(bits//8)} {op("and",get("flags"),c(1024))})'
+        src=load(i,get('esi'),bits) if dual else mask(get('eax'),bits)
+        body=local('a',src)+local('b',load(i,get('edi'),bits))
+        body+=f'(call $alu {A} {B} {op("sub",A,B)} {c(bits)} {c(2)})'
+        body+=setg('edi',add(get('edi'),step))
+        if dual:body+=setg('esi',add(get('esi'),step))
+        if not (i.has_repne_prefix or i.has_rep_prefix):return body
+        again=condition('ne' if i.has_repne_prefix else 'e')
+        return f'(block (loop (br_if 1 (i32.eqz {get("ecx")})) {body} {setg("ecx",add(get("ecx"),c(-1)))} (br_if 0 {again})))'
+    if m in ('bsf','bsr'):
+        value=f'(i32.ctz {A})' if m=='bsf' else f'(i32.sub {c(31)} (i32.clz {A}))'
+        zero=op('shl',f'(i32.eqz {A})',c(6))
+        return local('a',val(i,1))+setg('flags',op('or',op('and',get('flags'),c(~64)),zero))+f'(if {A} (then {put(i,value)}))'
+    if m=='pextrw' and size(i,1)==128:
+        return put(i,f'(i16x8.extract_lane_u {i.immediate8&7} {val(i,1)})')
+    if m in ('rol','ror'):
+        bits=size(i,0)
+        if bits not in (8,16,32):raise Unsupported('rotate width')
+        k='rotl' if m=='rol' else 'rotr'
+        x=A if bits==32 else op('mul',A,c(0xffffffff//((1<<bits)-1)))
+        s=local('a',val(i,0))+local('b',mask(val(i,1),5))+local('v',mask(op(k,x,B),bits))
+        cf=op('and',V,c(1)) if m=='rol' else op('shr_u',V,c(bits-1))
+        of=op('and',op('shr_u',op('xor',A,V),c(bits-1)),c(1))
+        f=op('or',op('and',get('flags'),c(~2049)),op('or',cf,op('shl',of,c(11))))
+        return s+f'(if {B} (then {put(i,V)} {setg("flags",f)}))'
+    if m=='pmovmskb' and size(i,1)==128:return put(i,f'(i8x16.bitmask {val(i,1)})')
+    if m=='pinsrw' and size(i,0)==128:return put(i,f'(i16x8.replace_lane {i.immediate8&7} {val(i,0)} {val(i,1)})')
+    if m=='cvtdq2pd':
+        v=val(i,1) if size(i,1)==128 else f'(i64x2.splat {val(i,1)})'
+        return put(i,f'(f64x2.convert_low_i32x4_s {v})')
+    if m in ('pmaxsw','pminsw','pminub','pmaxub') and size(i,0)==128:
+        lane,sign=('i16x8','s') if m.endswith('w') else ('i8x16','u')
+        return put(i,f'({lane}.{m[1:4]}_{sign} {val(i,0)} {val(i,1)})')
+    if m=='bswap':return put(i,op('or',op('and',op('rotl',val(i,0),c(8)),c(0x00ff00ff)),op('and',op('rotr',val(i,0),c(8)),c(0xff00ff00))))
+    if m in ('shufps','shufpd','pshufd','unpcklps','unpckhps','unpcklpd','unpckhpd',
+             'movhlps','movlhps','punpcklbw','punpckhbw','punpcklwd','punpckhwd','punpckldq','punpckhdq','punpcklqdq','punpckhqdq') and size(i,0)==128:
+        x,y=val(i,0),val(i,1)
+        width=4
+        if m in ('shufps','pshufd'):
+            lanes=[(i.immediate8>>(j*2))&3 for j in range(4)]
+            if m=='pshufd':x=y
+            else:lanes[2:]=[v+4 for v in lanes[2:]]
+        elif m=='shufpd':
+            width=8;lanes=[i.immediate8&1,2+(i.immediate8>>1&1)]
+        elif m in ('movhlps','movlhps'):
+            width=8;lanes=[3,1] if m=='movhlps' else [0,2]
+        else:
+            width=8 if m.endswith(('pd','qdq')) else 2 if m.endswith('wd') else 1 if m.endswith('bw') else 4
+            half=8//width
+            start=half if 'pckh' in m else 0
+            lanes=[v for j in range(start,start+half) for v in (j,j+2*half)]
+        indices=' '.join(str(width*j+k) for j in lanes for k in range(width))
+        return put(i,f'(i8x16.shuffle {indices} {x} {y})')
+    if m in ('movlps','movhps'):
+        lane=int(m=='movhps')
+        if i.op0_kind==K.MEMORY:return put(i,f'(i64x2.extract_lane {lane} {val(i,1)})')
+        return put(i,f'(i64x2.replace_lane {lane} {val(i,0)} {val(i,1)})')
+    if m in ('minps','maxps','minss','maxss','minsd','maxsd','minpd','maxpd'):
+        bits=64 if m.endswith('d') else 32
+        k=f'f{bits}x{128//bits}'
+        a,b=val(i,0),val(i,1)
+        if size(i,1)<128:b=f'(i{bits}x{128//bits}.splat {b})'
+        test='lt' if m.startswith('min') else 'gt'
+        v=f'(v128.bitselect {a} {b} ({k}.{test} {a} {b}))'
+        if m[-2]=='s':v=f'({k}.replace_lane 0 {a} ({k}.extract_lane 0 {v}))'
+        return put(i,v)
+    if m=='cvtdq2ps':return put(i,f'(f32x4.convert_i32x4_s {val(i,1)})')
+    if m=='sqrtps':return put(i,f'(f32x4.sqrt {val(i,1)})')
     if m=='pushfd':return push(i,op('and',get('flags'),c(~0x30000)))
     if m=='popfd':
         return pop(i)+setg('flags',op('or',op('and',D,c(0x240dd5)),c(0x202)))
@@ -102,6 +174,10 @@ def lower(i,flags=True):
                 if not R.ST0<=i.op_register(j)<=R.ST7:raise Unsupported('x87 reg')
                 return st(i.op_register(j)-R.ST0)
             w=size(i,j)
+            if w==80:
+                a=addr(i)
+                p=check(i,a,64)
+                return f'(call $ld80 (i64.load {p}) (i32.load16_u {check(i,add(a,c(8)),16)}))'
             if w not in (16,32,64):raise Unsupported('fp width')
             v=val(i,j)
             if m.startswith('fi'):
@@ -112,6 +188,14 @@ def lower(i,flags=True):
             raise Unsupported('floating width')
         def write(n,v):return f'(call $fpSet {c(n)} {v} {at})'
         drop=f'(call $fpPop {at})'
+        if m in ('fptan','fsin','fcos'):
+            k='tan' if m=='fptan' else m[1:]
+            body=write(0,f'(call ${k} {st()})')
+            if m=='fptan':body+=f'(call $fpPush (f64.const 1) {at})'
+            clear=setg('sw',op('and',get('sw'),c(~1024)))
+            error=setg('sw',op('or',get('sw'),c(1024)))
+            return f'(if (f64.ge (f64.abs {st()}) (f64.const 0x1p63)) (then {error}) (else {clear} {body}))'
+        if m=='fpatan':return write(1,f'(call $atan2 {st(1)} {st()})')+drop
         if m in ('fld','fild','fld1','fldz','fldpi'):
             v={'fldz':'(f64.const 0)','fld1':'(f64.const 1)','fldpi':'(f64.const 3.141592653589793)'}.get(m) or fp(0)
             return f'(call $fpPush {v} {at})'
@@ -128,6 +212,11 @@ def lower(i,flags=True):
                 else:raise Unsupported('fp store width')
                 s=put(i,v)
             return s+(drop if m.endswith('p') else '')
+        if m=='f2xm1':return write(0,f'(call $f2xm1 {st()})')
+        if m=='fyl2x':
+            return write(1,f'(f64.mul {st(1)} (call $log2 {st()}))')+drop
+        if m=='fscale':
+            return write(0,f'(f64.mul {st()} (call $pow2 {st(1)}))')
         if m in ('fabs','fchs','fsqrt','frndint'):
             k={'fabs':'f64.abs','fchs':'f64.neg','fsqrt':'f64.sqrt','frndint':'call $fpRound'}[m]
             return write(0,f'({k} {st()})')
@@ -188,6 +277,9 @@ def lower(i,flags=True):
         bits=64 if m.endswith('q') else 32
         operation='shr_u' if m[2]=='r' else 'shl'
         return put(i,f'(i{bits}x{128//bits}.{operation} {val(i,0)} {val(i,1)})' if i.immediate8<bits else '(v128.const i32x4 0 0 0 0)')
+    if m in ('psrlq','psllq','psrld','pslld','psrad') and size(i,0)==128:
+        opcode={'psrlq':0,'psllq':1,'psrld':2,'pslld':3,'psrad':4}[m]
+        return put(i,f'(call $vshift {val(i,0)} (i64x2.extract_lane 0 {val(i,1)}) {c(opcode)})')
     if m in ('rcr','rcl') and size(i,0)==32 and i.op1_kind==K.IMMEDIATE8 and i.immediate8==1:
         s=local('a',val(i,0))+local('b',op('and',get('flags'),c(1)))
         if m=='rcr':
@@ -216,8 +308,34 @@ def lower(i,flags=True):
     if m.startswith('set'):return put(i,condition(m[3:]))
     if m.startswith('cmov'):return put(i,f'(select {val(i,1)} {val(i,0)} {condition(m[4:])})')
     if m=='not':return put(i,op('xor',val(i,0),c(-1)))
-    if m=='xchg' and i.op0_kind==K.REGISTER and i.op1_kind==K.REGISTER:
+    if m=='xchg':
         return local('d',val(i,0))+put(i,val(i,1))+put(i,D,1)
+    if m=='xadd':
+        return local('a',val(i,0))+local('b',val(i,1))+local('v',op('add',A,B))+put(i,V)+put(i,A,1)+f'(call $alu {A} {B} {V} {c(size(i,0))} {c(1)})'
+    if m=='cmpxchg':
+        bits=size(i,0)
+        if bits not in (8,16,32):raise Unsupported('cmpxchg width')
+        old=mask(get('eax'),bits)
+        status=f'(call $alu {A} {B} {mask(op("sub",A,B),bits)} {c(bits)} {c(2)})'
+        replace=B if bits==32 else op('or',op('and',get('eax'),c(-1<<bits)),B)
+        return local('a',old)+local('b',val(i,0))+status+f'(if {op("eq",A,B)} (then {put(i,val(i,1))}) (else {setg("eax",replace)}))'
+    if m=='cmpxchg8b':
+        return f'''(local.set $q (i64.load {check(i,addr(i),64,True)}))
+        (global.set $flags (i32.and (global.get $flags) {c(~64)}))
+        (if (i64.eq (local.get $q) (i64.or (i64.extend_i32_u (global.get $eax)) (i64.shl (i64.extend_i32_u (global.get $edx)) (i64.const 32))))
+          (then (i64.store {check(i,addr(i),64,True)} (i64.or (i64.extend_i32_u (global.get $ebx)) (i64.shl (i64.extend_i32_u (global.get $ecx)) (i64.const 32))))
+                (global.set $flags (i32.or (global.get $flags) (i32.const 0x40))))
+          (else (global.set $eax (i32.wrap_i64 (local.get $q)))
+                (global.set $edx (i32.wrap_i64 (i64.shr_u (local.get $q) (i64.const 32))))))'''
+    if m in ('shld','shrd') and size(i,0)==32:
+        right=1 if m=='shrd' else 0
+        opx='shr_u' if right else 'shl'
+        opy='shl' if right else 'shr_u'
+        return local('a',val(i,0))+local('b',val(i,1))+local('d',op('and',val(i,2),c(31)))+f'''(if (local.get $d) (then
+            (local.set $v (i32.or (i32.{opx} (local.get $a) (local.get $d))
+              (i32.{opy} (local.get $b) (i32.sub (i32.const 32) (local.get $d)))))
+            {put(i,V)}
+            (call $shiftFlags {A} {D} {V} {c(32)} {c(right)})))'''
     if m in ('inc','dec','add','sub','neg','cmp','xor','test','and','or','shl','shr','sar'):
         bits=size(i,0)
         if bits not in (8,16,32):raise Unsupported('ALU width')
@@ -240,6 +358,12 @@ def lower(i,flags=True):
     if m=='cdq':return setg('edx',op('shr_s',get('eax'),c(31)))
     if m=='wait':
         return f'(if (i32.and (global.get $sw) (i32.const 128)) (then {setg("ip",c(i.ip))} {setg("fault",c(64))} unreachable))'
+    if m in ('fnsave','fnstenv','frstor','fldenv'):
+        p=check(i,addr(i),864 if m in ('fnsave','frstor') else 224, m in ('fnsave','fnstenv'))
+        if m=='fnsave':return f'(call $fpSave {p} (i32.const 1))'
+        if m=='fnstenv':return f'(call $fpSave {p} (i32.const 0))'
+        if m=='frstor':return f'(call $fpRestore {p})'
+        return f'(call $fpEnvLoad {p})'
     if m=='fnclex':return setg('sw',op('and',get('sw'),c(0x7f00)))
     if m in ('fnstcw','fnstsw','stmxcsr'):return put(i,get({'fnstcw':'cw','fnstsw':'sw','stmxcsr':'mxcsr'}[m]))
     if m in ('fldcw','ldmxcsr'):return setg('cw' if m=='fldcw' else 'mxcsr',val(i,0))
@@ -267,12 +391,26 @@ def lower(i,flags=True):
         else:s+=put(i,V)
         overflow=f'(i64.ne (local.get $q) (i64.extend_i32_{sign} {V}))'
         return s+setg('flags',op('or',op('and',get('flags'),c(~2049)),op('mul',overflow,c(2049))))
-    if m in ('sbb','adc') and size(i,0)==32:
+    if m in ('sbb','adc'):
+        bits=size(i,0)
         k='sub' if m=='sbb' else 'add'
-        s=local('a',val(i,0))+local('b',val(i,1))+local('d',op('and',get('flags'),c(1)))
-        s+=local('v',op(k,op(k,A,B),D))+put(i,V)
-        s+=f'(call $alu {A} {B} {V} {c(32)} {c(2 if m=="sbb" else 1)})'
+        s=local('a',val(i,0))+local('b',mask(val(i,1),bits))+local('d',op('and',get('flags'),c(1)))
+        s+=local('v',mask(op(k,op(k,A,B),D),bits))+put(i,V)
+        s+=f'(call $alu {A} {B} {V} {c(bits)} {c(2 if m=="sbb" else 1)})'
         return s+setg('flags',op('or',get('flags'),op('and',D,op('eq',A,B if m=='sbb' else V))))
+    if m in ('imul','mul') and size(i,0) in (8,16):
+        bits=size(i,0)
+        def ext(v):return f'(i32.extend{bits}_s {v})' if m=='imul' else mask(v,bits)
+        def low(r,v):return setg(r,op('or',op('and',get(r),c(0xffff0000)),mask(v,16)))
+        a,b=(get('eax'),val(i,0)) if i.op_count==1 else (val(i,1),val(i,2))
+        s=local('v',op('mul',ext(a),ext(b)))
+        if i.op_count==1:
+            s+=low('eax',V)
+            if bits==16:s+=low('edx',op('shr_u',V,c(16)))
+        else:s+=put(i,V)
+        return s+setg('flags',op('or',op('and',get('flags'),c(~2049)),op('mul',op('ne',V,ext(V)),c(2049))))
+    if m in ('addpd','subpd','divpd','mulpd'):
+        return put(i,f'(f64x2.{m[:-2]} {val(i,0)} {val(i,1)})')
     if m in ('stosd','stosw','stosb','movsw','movsb','movsd') and i.op0_kind==K.MEMORY_ESEDI:
         bits={'b':8,'w':16,'d':32}[m[-1]]
         step=f'(select {c(-bits//8)} {c(bits//8)} {op("and",get("flags"),c(1024))})'
@@ -281,15 +419,34 @@ def lower(i,flags=True):
         if m.startswith('mov'):body+=setg('esi',add(get('esi'),step))
         if not i.has_rep_prefix:return body
         return f'(block (loop (br_if 1 (i32.eqz {get("ecx")})) {body} {setg("ecx",add(get("ecx"),c(-1)))} (br 0)))'
+    if m in ('movlpd','movhpd'):
+        lane64=64 if m=='movlpd' else 64
+        if i.op0_kind==K.MEMORY:
+            return store(i,addr(i),f'(i64x2.extract_lane {0 if m=="movlpd" else 1} {val(i,1)})',64)
+        old=val(i,0);src=val(i,1)
+        if i.op1_kind==K.MEMORY:src=f'(i64.load {check(i,addr(i),64)})'
+        else:src=f'(i64x2.extract_lane {0 if m=="movlpd" else 1} {src})'
+        return put(i,f'(i64x2.replace_lane {0 if m=="movlpd" else 1} {old} {src})')
     if m in ('movups','movdqu','movdqa','movaps','movapd','movupd') and size(i,0)==128:
         pre=''
         if m in ('movaps','movdqa','movapd') and K.MEMORY in (i.op0_kind,i.op1_kind):
             pre=f'(if {op("and",addr(i),c(15))} (then {setg("ip",c(i.ip))}{setg("fault",c(16))} unreachable))'
         return pre+put(i,val(i,1))
-    if m in ('pand','por','pxor','andpd','orpd','xorpd','andps','orps','xorps','pcmpeqd') and size(i,0)==128:
-        k={'pcmpeqd':'i32x4.eq','pand':'v128.and','por':'v128.or','pxor':'v128.xor'}.get(m,'v128.'+m[:-2])
+    if m in ('pand','por','pxor','andpd','orpd','xorpd','andps','orps','xorps','pcmpeqd','psubd','paddd','psubq','paddq') and size(i,0)==128:
+        k={'pcmpeqd':'i32x4.eq','pand':'v128.and','por':'v128.or','pxor':'v128.xor','psubd':'i32x4.sub',
+           'paddd':'i32x4.add','psubq':'i64x2.sub','paddq':'i64x2.add'}.get(m,'v128.'+m[:-2])
         return put(i,f'({k} {val(i,0)} {val(i,1)})')
     if m=='movmskps':return put(i,f'(i32x4.bitmask {val(i,1)})')
+    if m in ('movsd','mulsd','addsd','subsd','divsd','sqrtsd'):
+        def lane(j):
+            v=val(i,j)
+            return f'(f64.reinterpret_i64 {v})' if i.op_kind(j)==K.MEMORY else f'(f64x2.extract_lane 0 {v})'
+        if i.op0_kind==K.MEMORY:return put(i,f'(i64.reinterpret_f64 {lane(1)})')
+        v=lane(1)
+        if m=='sqrtsd':v=f'(f64.sqrt {v})'
+        elif m!='movsd':v=f'(f64.{m[:-2]} {lane(0)} {v})'
+        old='(v128.const i32x4 0 0 0 0)' if m=='movsd' and i.op1_kind==K.MEMORY else val(i,0)
+        return put(i,f'(i64x2.replace_lane 0 {old} (i64.reinterpret_f64 {v}))')
     if m in ('movss','mulss','addss','subss','divss','sqrtss'):
         def lane(j):
             v=val(i,j)
@@ -302,6 +459,15 @@ def lower(i,flags=True):
         return put(i,f'(f32x4.replace_lane 0 {old} {v})')
     if m in ('mulps','addps','subps','divps'):
         return put(i,f'(f32x4.{m[:-2]} {val(i,0)} {val(i,1)})')
+    if m in ('cmpps','cmppd','cmpss','cmpsd') and i.op_count==3:
+        a,b=val(i,0),val(i,1)
+        if m in ('cmpss','cmpsd'):
+            bits=64 if m=='cmpsd' else 32
+            k=f'i{bits}x{128//bits}'
+            if i.op1_kind==K.MEMORY:b=f'({k}.splat {b})'
+            result=f'(call $cmp {a} {b} {val(i,2)} {c(bits==64)})'
+            return put(i,f'({k}.replace_lane 0 {a} ({k}.extract_lane 0 {result}))')
+        return put(i,f'(call $cmp {a} {b} {val(i,2)} {c(m=="cmppd")})')
     raise Unsupported(m)
 
 import os
@@ -332,27 +498,59 @@ def block(start):
     else:lines.append(c(hi))
     return ''.join(lines),follow,n,None
 
-def compile_image(extra=(),limit=6000):
-    q=deque([*ROOTS,*extra])
-    compiled={}; failures={};counts=Counter()
-    while q and len(compiled)<limit:
+OBSERVED=Path(__file__).with_name('observed.txt')
+BATCH=384
+def expand(queue,known,cap,failures):
+    q=deque(queue)
+    compiled={}
+    while q and len(compiled)<cap:
         v=q.popleft()
-        if v in compiled or not lo<=v<hi:continue
+        if v in known or not lo<=v<hi:continue
         text,edges,n,error=block(v)
         if error:failures[error[0]]=error[1:]
+        known.add(v)
         compiled[v]=(text,n)
-        if edges:q.extend(edges)
+        q.extend(edges)
+    return compiled
+
+def compile_image(extra=(),limit=55000):
+    known=set()
+    failures={}
+    compiled=expand([*ROOTS,*extra],known,limit,failures)
+    # Grow monotonically. Each newly observed target has a separate frontier.
+    for token in OBSERVED.read_text().split():
+        compiled.update(expand([int(token,16)],known,BATCH,failures))
+    emit(compiled,failures)
+
+def emit(compiled,failures,offset=None):
     code=['(module', (ROOT/'driver-wasm-port/runtime/cpu.wat').read_text()]
     code.append((ROOT/'driver-wasm-port/runtime/registers.wat').read_text())
     code.append((ROOT/"driver-wasm-port/runtime/x87.wat").read_text())
     for g in GPR:code.append(f'(global ${g} (export "{g}") (mut i32) {c(0)})')
-    for j in range(8):code.append(f'(global $x{j} (mut v128) (v128.const i32x4 0 0 0 0))')
+    for j in range(8):code.append(f'(global $x{j} (export "x{j}") (mut v128) (v128.const i32x4 0 0 0 0))')
     code.append('(func (export "loadXmm") '+''.join(setg(f'x{j}',f'(v128.load {c(1024+16*j)})') for j in range(8))+')')
     code.append('(func (export "saveXmm") '+''.join(f'(v128.store {c(1024+16*j)} {get(f"x{j}")})' for j in range(8))+')')
-    code.append(f'(type $block (func (result i32))) (table {len(compiled)+1} funcref)')
+    code.append('(type $block (func (result i32)))')
+    if offset is None:
+        code.append(f'(table (export "blocks") {len(compiled)+1} funcref)')
+    else:
+        # Developer discovery only. Link new functions into a paused instance.
+        # The browser gets a self-contained, offline-built image.
+        body='\n'.join(code[1:])
+        imports=['(import "cpu" "blocks" (table 1 funcref))']
+        def replace(m):
+            imports.append(f'(import "cpu" "{m[1]}" (global ${m[1]} (mut {m[2]})))')
+            return ''
+        body=re.sub(r'^\(global \$(\w+) .*?\(mut (i32|v128)\) .*$',replace,body,flags=re.M)
+        body=re.sub(r'^\(memory \(export "memory"\) (.+)\)$',lambda m:imports.append(f'(import "cpu" "memory" (memory {m[1]}))') or '',body,flags=re.M)
+        code=['(module',*imports,body]
+    for fn in ('sin','cos','tan','atan2'):
+        params='f64 f64' if fn=='atan2' else 'f64'
+        code.insert(1,f'(import "math" "{fn}" (func ${fn} (param {params}) (result f64)))')
     for va,(text,n) in compiled.items():
         code.append(f'(func $b{va:x} (type $block) (local $a i32)(local $b i32)(local $d i32)(local $v i32)(local $q i64)(local $wide i64) {text})')
-    code.append('(elem (i32.const 1) '+ ' '.join(f'$b{va:x}' for va in compiled)+')')
+    code.append(f'(elem (i32.const {offset or 1}) '+ ' '.join(f'$b{va:x}' for va in compiled)+')')
+    if offset is not None:return wasmtime.wat2wasm('\n'.join(code)+')')
     code.append(f'''(func (export "run") (param $start i32)(param $fuel i32)(result i32)
         (local $slot i32)
         local.get $start global.set $ip
@@ -361,7 +559,7 @@ def compile_image(extra=(),limit=6000):
         (block $end (loop $dispatch
           (br_if $end (i32.ge_u (global.get $steps) (local.get $fuel)))
           (br_if $end (i32.ge_u (i32.sub (global.get $ip) {c(lo)}) {c(hi-lo)}))
-          global.get $ip i32.const 2 i32.shl i32.load offset={67108864-lo*4} local.tee $slot
+          global.get $ip i32.const 2 i32.shl i32.load offset={LIMIT-lo*4} local.tee $slot
           i32.eqz br_if $end
           local.get $slot call_indirect (type $block) global.set $ip
           global.get $steps i32.const 1 i32.add global.set $steps
@@ -371,7 +569,7 @@ def compile_image(extra=(),limit=6000):
     (OUT/'driver.wasm').write_bytes(blob)
     (OUT/'dispatch.bin').write_bytes(struct.pack(f'<{len(compiled)}I',*compiled))
     (OUT/'missing.json').write_text(json.dumps({hex(k):v for k,v in failures.items()},indent=1))
-    (OUT/'layout.json').write_text(json.dumps(dict(metadata(),lo=lo,hi=hi,roots=ROOTS)))
+    (OUT/'layout.json').write_text(json.dumps(dict(metadata(),lo=lo,hi=hi,limit=LIMIT,pageMap=LIMIT+0x3000000,roots=ROOTS)))
     stats=dict(blocks=len(compiled),instructionsWithOverlap=sum(t[1] for t in compiled.values()),
         bytes=len(blob),stops=len(failures),reasons=dict(Counter(k for _,k in failures.values()).most_common()))
     (OUT/'coverage.json').write_text(json.dumps(stats,indent=2))
@@ -379,4 +577,4 @@ def compile_image(extra=(),limit=6000):
 if __name__=='__main__':
     import sys
     extra=Path(__file__).with_name('roots.txt')
-    compile_image([int(a,16) for a in extra.read_text().split()] if extra.exists() else [],int(sys.argv[1]) if len(sys.argv)>1 else 50000)
+    compile_image([int(a,16) for a in extra.read_text().split()] if extra.exists() else [],int(sys.argv[1]) if len(sys.argv)>1 else 55000)

@@ -5,14 +5,14 @@
 (func $readable (param $p i32) (param $n i32) (result i32)
   (local $last i32)
   ;; A conservative alias guard excludes the active stack scratch range.
-  (if (i32.gt_u (local.get $p) (i32.sub (i32.const 67108864) (local.get $n)))
+  (if (i32.gt_u (local.get $p) (i32.sub (i32.const 1073741824) (local.get $n)))
     (then (return (i32.const 0))))
   local.get $p local.get $n i32.add local.set $last
   (if (i32.and (i32.lt_u (local.get $p) (i32.add (global.get $esp) (i32.const 48)))
                (i32.gt_u (local.get $last) (global.get $esp))) (then (return (i32.const 0))))
   local.get $p i32.const 12 i32.shr_u local.set $p
   (loop $page
-    (if (i32.eqz (i32.and (i32.load8_u offset=32768 (local.get $p)) (i32.const 1)))
+    (if (i32.eqz (i32.and (i32.load8_u offset=1124073472 (local.get $p)) (i32.const 1)))
       (then (return (i32.const 0))))
     local.get $p i32.const 1 i32.add local.tee $p i32.const 12 i32.shl local.get $last i32.lt_u br_if $page)
   i32.const 1)
@@ -21,9 +21,9 @@
  (local $list i32)(local $item i32)(local $a i32)(local $b i32)(local $v i32)(local $m i32)
  (local $dirty v128)
  ;; Only enable for the loop state established by the original prologue.
- (if (i32.ge_u (global.get $esp) (i32.const 67108816)) (then return))
+ (if (i32.ge_u (global.get $esp) (i32.const 1073741776)) (then return))
  (if (i32.gt_u (i32.and (global.get $esp) (i32.const 4095)) (i32.const 4048)) (then return))
- (if (i32.ne (i32.load8_u offset=32768 (i32.shr_u (global.get $esp) (i32.const 12))) (i32.const 3)) (then return))
+ (if (i32.ne (i32.load8_u offset=1124073472 (i32.shr_u (global.get $esp) (i32.const 12))) (i32.const 3)) (then return))
  (if (i32.ne (global.get $eax) (i32.load offset=28 (global.get $esp))) (then return))
  (if (i32.ne (global.get $ecx) (i32.load offset=20 (global.get $esp))) (then return))
  i32.const 44 global.get $esp i32.add i32.load local.set $n
@@ -36,7 +36,7 @@
  global.get $ecx local.set $i
  local.get $list local.get $i i32.const 3 i32.shl i32.add local.set $item
  local.get $item i32.load8_u offset=4 local.set $bank
- (if (i32.gt_u (global.get $esi) (i32.const 66977792)) (then return))
+ (if (i32.gt_u (global.get $esi) (i32.const 1073610752)) (then return))
  (if (i32.eqz (call $readable (i32.add (global.get $esi) (i32.const 0x18240)) (i32.const 0x1060))) (then return))
  global.get $esi local.get $bank i32.const 2 i32.shl i32.add local.tee $a i32.load offset=0x18240 local.set $dst
  local.get $a i32.load offset=0x1824c local.set $src

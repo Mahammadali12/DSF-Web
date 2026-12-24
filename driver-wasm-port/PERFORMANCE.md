@@ -19,3 +19,9 @@ Run make compare with the local reference checkout available. tests/compare.mjs 
 Keep a local save hash, fixed Free Drive spawn, camera, input trace and settings. Warm shaders and assets before starting 300 seconds of active driving at 960×540. Count distinct completed game presents only. Retain timestamps including gaps and compare successive minute windows, p95 ≤33.3 ms, p99 ≤50 ms, mean ≥30 FPS and no recurring >100 ms stalls. Repeat at 1280×720 only after passing. Check Story separately and compare visual and physics evidence.
 
 Existing counters measure inclusive Wasm slices, service body time and elapsed asset reads. No isolated memory, scheduler, command production, GPU execution, audio, or game present counters yet. GPU submission time alone cannot measure GPU execution.
+
+## December 24 startup checkpoints
+
+Two isolated Chrome runs on Intel Vulkan completed 12 WebGPU video submissions each. The warm run had 106 OPFS hits and fetched zero game asset bytes over HTTP. That excludes Wasm, metadata and scripts. At this stop the guest had executed about 30 million blocks and switched among nine guest threads. DirectSound buffer writes and WebGPU queue completions are diagnostic counters.
+
+An idle discovery run in Node stopped at its budget with 1,792,457,015 guest blocks, 7,542,985 API calls, 163,293 switches, 3,243 movie decodes and two movie opens. Inclusive slices measured about 65.9 s in Wasm and 49.5 s in services, including 39.1 s decoding. This excludes build and incremental linking. This is startup and looping video only. No gameplay samples exist.
