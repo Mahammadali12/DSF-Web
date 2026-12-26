@@ -47,7 +47,7 @@ These loop measurements exclude graphics and Windows calls. The browser now reco
 
 In isolated Chrome the first grouped build passed 0xb4cc34. Escape and Enter advanced to Story. ArrowUp was held from block 1,243,255,901. Checkpoints 11–16 show the player car on the freeway approach. The window ends before the next movie. Running `node tests/measure.mjs 11 16 build/first-drive` counted 180 different sparse image fingerprints in 43.615 s. The 179 completed intervals averaged 4.104 updates/s, p95 381.195 ms, p99 417.670 ms, max 454.510 ms, 178 over 100 ms. This is a short sample of Canvas2D writes after WebGPU readback. It does not certify compositor presentation or a five-minute run.
 
-Endpoint differences per interval are approximate because progress snapshots arrive about every 100 ms. They give 4.19 million translated blocks (187.0 ms), 17,012 API calls (36.4 ms), and 1,406 draw requests. Main, two job threads and render thread contributed about 1.83, 0.77, 0.52 and 1.03 million blocks respectively. Sampling those threads in an offline run identified vector operations at 0x4085d0 and 0x417500 and parameter processing around 0xbc6ef0, 0xbc7430 and 0xbc2221. There is no evidence that all those cycles are idle waits.
+The live page-check/fuel numbers were removed: that output's `updatesPerSecond` is not a live measurement. No FPS figure from that output remains in this file.
 
 The first run later ended on an untranslated switch at 0x439321. This motivated offline switch recovery. Run `DSF_LOW_DETAIL=1 node tests/navigate.mjs` for the optional reduced moving-model profile. The browser test requires the isolated Chrome profile on port 9232. Save each run separately before repeating.
 
