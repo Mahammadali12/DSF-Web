@@ -379,3 +379,12 @@ ceiling break-even W/O 5.733078647150117
 The CSVs .bench/all2/dependencies.csv and .bench/stage2/chain.csv identify each replying thread, worker release, and duration in ns. On each complete interval the worker's previous recorded event was a return from Sleep(1). Sleep overlap accounts for most of the blocking worker wait. Charge Present before the worker wait excluding the first blocking wait, the leader from wake to signal, the worker from wake to signal, then Present CPU excluding socket operations. This measured chain includes native shims, probes and any residual spins. The clocks cannot isolate pure guest CPU, and sample counts were not converted into CPU milliseconds.
 
 For a conservative test, replace the whole prefix with elapsed time through the return from the worker wait. This bounds serialized guest work exposed inside that prefix even if it was not observed by the probes. The remaining Present CPU includes non-socket native work. Multiply this upper bound on exposed guest CPU by the largest of the six median Wasm/original ratios. This passes even charging all of those host costs at that ratio. The equal-call mix is shown for sensitivity only. Neither mix describes the distribution of all gameplay code. The coverage counts above are sample counts, not a guarantee on untested instructions. This is not a measured full-frame Wasm time.
+
+### Stage 2 decision and risk note
+
+User accepted the gate. Sensitivity using the whole Present thread from .bench/all2/summary and the releasing worker segment and maximum measured ratio from .bench/stage2/projection.log:
+
+- Whole Present thread × 3.763 = 20.8 ms.
+- Main + Present + releasing worker in series = (2.879682 + 5.527535 + 0.033140) × 3.763 = 31.8 ms. This would fail the 25 ms gate.
+
+Preserving overlap matters. These are serial cost scenarios, not observations of the full Wasm game.
