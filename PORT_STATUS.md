@@ -28,3 +28,69 @@ drive2 (2650,2800] frames=150 fps=57.997 ms/frame=17.242 p95=22.051 draws/frame=
 drive3 (2650,2800] frames=150 fps=54.118 ms/frame=18.478 p95=24.223 draws/frame=1412.37
 FPS spread (max/min - 1) = 16.984%
 ```
+
+## 0b.2 | CPU per thread
+
+The initial [cpu run](.bench/cpu/run.log) uses the normal loader. The [waits run](.bench/waits/run.log) adds leader-only thread CPU clocks around Sleep, SwitchToThread, single/multiple object waits and contended critical sections. The renderer synchronizes the parent at each boundary. Use these runs for CPU only. The setup pause affects wall FPS. Each row below is a task's Linux schedstat runtime delta over the same frame IDs as above. Thread clocks include instrumentation. Present runs on a different game thread from the process leader.
+
+```sh
+dnf --repo=fedora --repo=updates download --destdir=.bench perf
+(cd .bench && rpm -K perf*.rpm && rpm2cpio perf*.rpm | cpio -id ./usr/bin/perf)
+PROFILE=1 python3 measure/run.py cpu
+WAITS=1 setsid --fork --wait prlimit --as=3221225472 bash measure/build.sh
+PROFILE=1 python3 measure/run.py waits
+python3 measure/split.py waits
+head .bench/waits/addresses
+pc=$(awk '/^\[wait\] Sleep/{print $3}' .bench/waits/run.log)
+objdump -d -Mintel --start-address=$((pc-48)) --stop-address=$((pc+64)) Driver.exe
+```
+
+Perf recorded user CPU on the leader and finalized on SIGINT. No Driver.exe symbols were available. See [IP counts](.bench/waits/addresses), [samples](.bench/waits/samples), [maps](.bench/waits/maps), [raw scheduler readings](.bench/waits/schedstat.json). Disassembly around the measured Sleep return shows a retry loop comparing atomic counters. Sleep time here is CPU inside the shim, excluding descheduled wall time. Pure guest spins and limiter work outside the measured calls cannot be reliably separated from useful work by these samples. Do not use the remainder for the Stage 2 projection.
+
+```text
+['/home/maqa/Driver - San Francisco/.bench/usr/bin/perf', 'record', '-t', '19334', '-e', 'cpu-clock:u', '-F', '997', '-o', 'perf.data']
+[wait] Present tid=19342 leader=19334
+[ perf record: Captured and wrote 0.063 MB perf.data (440 samples) ]
+game 19334 peloader 445186184 ns 2.967908 ms/frame
+game 19336 peloader 411154057 ns 2.741027 ms/frame
+game 19337 peloader 311412616 ns 2.076084 ms/frame
+game 19338 peloader 317012632 ns 2.113418 ms/frame
+game 19339 peloader 47943429 ns 0.319623 ms/frame
+game 19340 peloader 39951911 ns 0.266346 ms/frame
+game 19341 peloader 40555919 ns 0.270373 ms/frame
+game 19342 peloader 811088174 ns 5.407254 ms/frame
+game 19343 peloader 0 ns 0.000000 ms/frame
+game 19344 peloader 0 ns 0.000000 ms/frame
+game 19345 peloader 10509076 ns 0.070061 ms/frame
+game 19358 peloader 0 ns 0.000000 ms/frame
+game 19359 peloader 90333533 ns 0.602224 ms/frame
+game 19365 peloader 0 ns 0.000000 ms/frame
+game 19502 peloader 17881128 ns 0.119208 ms/frame
+renderer 19333 renderer 1964882510 ns 13.099217 ms/frame
+renderer 19347 pool-spawner 0 ns 0.000000 ms/frame
+renderer 19348 gmain 0 ns 0.000000 ms/frame
+renderer 19350 gdbus 0 ns 0.000000 ms/frame
+renderer 19351 dconf worker 0 ns 0.000000 ms/frame
+renderer 19352 wl_cursor_surfa 0 ns 0.000000 ms/frame
+renderer 19353 rendere:disk$0 0 ns 0.000000 ms/frame
+renderer 19354 renderer:sh0 0 ns 0.000000 ms/frame
+renderer 19355 render:traceq0 0 ns 0.000000 ms/frame
+renderer 19356 renderer:gdrv0 621381387 ns 4.142543 ms/frame
+renderer 19357 [pango] fontcon 0 ns 0.000000 ms/frame
+single 0x00c5f231 13 calls 19606 ns 0.000131 ms/frame
+single 0x008f110f 21 calls 37488 ns 0.000250 ms/frame
+Sleep 0x00bc8bb9 272 calls 3381460 ns 0.022543 ms/frame
+single 0x00baae40 150 calls 180948 ns 0.001206 ms/frame
+single 0x00bad7f6 150 calls 2810127 ns 0.018734 ms/frame
+leader 19334 total 2.967908 measured wait APIs 0.042864 unclassified 2.925044 ms/frame
+6            bdd0d4 [unknown] (/tmp/perf-19334.map)
+5            bb5c0e [unknown] (/tmp/perf-19334.map)
+4            bb60c7 [unknown] (/tmp/perf-19334.map)
+4            baee24 [unknown] (/tmp/perf-19334.map)
+4            ab6079 [unknown] (/tmp/perf-19334.map)
+4            5f03e3 [unknown] (/tmp/perf-19334.map)
+4            5a0d0a [unknown] (/tmp/perf-19334.map)
+3            408611 [unknown] (/tmp/perf-19334.map)
+3            6bb5be [unknown] (/tmp/perf-19334.map)
+3            5ecc29 [unknown] (/tmp/perf-19334.map)
+```

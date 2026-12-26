@@ -17,6 +17,15 @@ shutil.copytree('Ubisoft',dest/'Ubisoft')
 env = dict(DSF_TEST='1050 Return 8 1250 Return 8 1550 Return 8 2540 Left_Shift 12 2670 Up 500',
            DSF_SKIP_MOVIES='1', DSF_HIDDEN='1', DSF_MUTE='1', DSF_CAPTURE='shot',
            DSF_CAPTURE_EVERY='50', FIRST_SHOT='2400', STOP_FRAME='2910')
+if 'PROFILE' in os.environ:
+    env.update(BEGIN='2650',END='2800')
+    shutil.copy2('measure/thread_stats.py',bin_dir)
+    launcher=bin_dir/'play.py'
+    old='            serve(parent)'
+    assert launcher.read_text().count(old)==1
+    launcher.write_text(launcher.read_text().replace(old,
+        '            import thread_stats\n'
+        '            thread_stats.profile(game,renderer,int(os.environ["BEGIN"]),int(os.environ["END"]))\n'+old))
 with (dest/'run.log').open('w') as log:
     print(env,file=log,flush=True)
     result = subprocess.run(['timeout','-k','3','125','python3','native-port/play.py'],

@@ -1,5 +1,20 @@
 #include <SDL2/SDL.h>
 #include <cstdio>
+#include <unistd.h>
+
+static void checkpoint(unsigned frame) {
+    if (!getenv("PROFILE")) return;
+    if (frame != unsigned(atoi(getenv("BEGIN"))) && frame != unsigned(atoi(getenv("END")))) return;
+    char name[64];
+    snprintf(name,sizeof(name),"pause-%u",frame);
+    fclose(fopen(name,"w"));
+    snprintf(name,sizeof(name),"go-%u",frame);
+    for (int i=0; i<10000; ++i) {
+        if (access(name,F_OK)==0) return;
+        usleep(1000);
+    }
+    abort();
+}
 
 void tick(unsigned frame, unsigned draws) {
     static FILE *out = fopen("frames.tsv","w");
@@ -22,4 +37,5 @@ void tick(unsigned frame, unsigned draws) {
     }
     fprintf(out,"%u\t%llu\t%u\t%llu\n",frame,(unsigned long long)now,draws,(unsigned long long)frequency);
     fflush(out);
+    checkpoint(frame);
 }

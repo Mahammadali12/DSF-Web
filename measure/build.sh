@@ -28,3 +28,18 @@ path.write_text(source)
 PY
 (cd "$src"; python3 gen_imports.py; gcc -m32 -static -nostdlib -ffreestanding -fno-stack-protector -fno-pic -no-pie -fno-builtin -O2 -o peloader peloader.c)
 g++ -Wall -std=c++17 -O2 "$src"/{renderer,timing}.cpp -o "$src"/renderer -lSDL2 -lGL
+if [[ -n "${WAITS:-}" ]]; then
+    cp measure/waits.inc "$src"
+    cd "$src"
+    sed -i '/^static void setup_tls/i#include "waits.inc"
+        /^void _start(void){/a\    leader=sys_gettid();
+        /frame_number++;flip();/a\    wait_frame(frame_number);
+        /^EXPORT(Sleep,void)/s/{/{WATCH("Sleep");/
+        /^EXPORT(SwitchToThread,int)/s/{/{WATCH("yield");/
+        /^EXPORT(WaitForSingleObject,u32)/s/{/{WATCH("single");/
+        /^EXPORT(WaitForMultipleObjects,u32)/s/{/{WATCH("multiple");/
+        /if(!__sync_bool_compare_and_swap(\&cs->LockCount,0,1)){/a\        WATCH("contended");
+    ' peloader.c
+    gcc -m32 -static -nostdlib -ffreestanding -fno-stack-protector -fno-pic -no-pie -fno-builtin -O2 \
+        -DSTART_FRAME=2650 -DEND_FRAME=2800 -o peloader peloader.c
+fi
