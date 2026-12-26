@@ -299,3 +299,83 @@ textures total 7 mean 0.023333333333333334 min 0 max 2
 ```
 
 Replayed the same built commands.wasm with a comparison sink. An independent parser compared each recorded vertex stream and index payload byte for byte at its draw offset in flush, including dictionary hits. Each measured frame had both. See .bench/uploads.tsv for counts and bytes by frame. The actual gpu.mjs flush stages this entire arena (also contains constants and alignment padding) and encodes copyBufferToBuffer before the render commands. The texture counter is separate. This verifies the inputs to the timed run, without a new timing trial or GPU readback. Indexed counts refer to captured packets, including geometry uploaded for special passes. Stage 1 remains FAIL and waived. Only WebGPU continues.
+
+### Stage 2. CPU risk gate
+
+**PASS for the measured hot-function projection. Stop here.** The conservative projection is 16.410076 ms against the user limit of 25 ms. This is a projection for the selected functions on the observed dependency chain. Unmeasured code can have a higher slowdown, and jobs overlapping a previous frame may become exposed under different renderer backpressure. Stage 1 remains FAIL, waived. No Stage 3 work.
+
+#### Commands and local evidence
+
+```sh
+python3 measure/path/table.py all2 | tee .bench/all2/table.md
+objdump -d -Mintel .bench/all2/native-port/peloader >.bench/all2/host.asm
+setsid --fork --wait prlimit --as=3221225472 bash measure/cpu/build.sh >.bench/stage2/build.log 2>&1
+grep -E '^PE .text|\] .(guest|fixture) ' .bench/stage2/build.log
+taskset -c 3 python3 measure/cpu/trial.py >.bench/stage2/trial.log
+cat .bench/stage2/trial.log
+PYTHONPATH=measure/path python3 measure/cpu/project.py all2 | tee .bench/stage2/projection.log
+```
+
+All times per frame below are ms. Off CPU is elapsed minus scheduler runtime, including run queue time (Ready). Wait APIs reports elapsed in paired sleep, synchronization and socket calls clipped to the window, including on-CPU portions. These columns overlap. A dash indicates no paired interval or no sample, including calls that can span the entire trace. Start is the PE entry for the leader and the recorded guest thread routine otherwise. Asterisks mark native host IPs. The hottest on Present are send_bytes (rep movs), draw_indexed and fx_vectors. See .bench/all2/counts.tsv for symbols and all IPs.
+
+| TID | Start | CPU | Off CPU | Wait APIs | Ready | Top sampled IPs (hits), * outside PE |
+|---:|---|---:|---:|---:|---:|---|
+| 30844 | 0082fbd0 | 2.8797 | 11.3674 | 11.3246 | 0.0157 | `00bdd0d4(24) 00bb5c0e(24) 00baee24(21)` |
+| 30845 | 00922c90 | 2.5647 | 11.6824 | 11.6983 | 0.0470 | `0040b1f1(41) 0040b1ef(41) 00bc6ed2(37)` |
+| 30846 | 00922c90 | 2.0610 | 12.1861 | 12.2183 | 0.0367 | `0040b1ef(64) 0040b1f1(61) 0040b1e7(29)` |
+| 30847 | 00922c90 | 2.0944 | 12.1527 | 12.1876 | 0.0567 | `0040b1f1(64) 0040b1ef(62) 0040b1e7(32)` |
+| 30848 | 00922c90 | 0.3567 | 13.8904 | 13.9831 | 0.0652 | `0091f48f(3) 0091bbd3(3) 0804e1c0*(3)` |
+| 30849 | 00922c90 | 0.2331 | 14.0140 | 14.1100 | 0.0523 | `08052174*(3) 0805216f*(3) 00bc85cb(2)` |
+| 30850 | 00922c90 | 0.2467 | 14.0004 | 14.0953 | 0.0556 | `004085f7(3) 0805216f*(3) 0804e1c0*(3)` |
+| 30851 | 00922c90 | 5.5275 | 8.7196 | 10.3963 | 0.0518 | `0804ee74*(293) 08058f28*(142) 08050db1*(95)` |
+| 30852 | 00922c90 | 0.0000 | 14.2471 | — | 0.0000 | — |
+| 30853 | 00922c90 | 0.0000 | 14.2471 | — | 0.0000 | — |
+| 30854 | 00c9fdb0 | 0.0946 | 14.1525 | — | 0.0705 | `08051c04*(9) 08051b7f*(1) 08051c08*(1)` |
+| 30868 | 00c65560 | 0.0000 | 14.2471 | — | 0.0000 | — |
+| 30869 | 00c7a090 | 0.5990 | 13.6481 | 13.6635 | 0.0074 | `00c69614(12) 00c80031(5) 00c6975b(5)` |
+| 30870 | 00922c90 | 0.0000 | 14.2471 | — | 0.0000 | — |
+| 30987 | 00922c90 | 0.1129 | 14.1342 | 14.1342 | 0.0004 | `00425bd4(3) 00425bfe(2) 007691e5(1)` |
+
+#### Original machine code and fixtures
+
+The selector ranks perf hits at decoded instructions in directly referenced, aligned functions after compiler padding. It matches instruction shapes and checks direct call closure. See .bench/stage2/rank and gen.log for candidates, decoded bodies and call targets. The six kernels are x87 reciprocal square roots, SSE scalar float vector transform, matrix transform calling that vector function four times, bit selection, chained lookup and SSE scatter. The filter excludes many functions, including indirect D3D dispatch. No unresolved call was stubbed in a timed body.
+
+The i386 executable links the unmodified PE text section at its original address. The build checks the full section against Driver.exe. An initial link used the wrong radix and was corrected before timing. Sandbox SIGSYS blocked i386 syscalls, so timing used host execution. The lift uses the pinned nfsu2-web MIT source in build.sh, notice checked against measure/replay/LICENSE.nfsu2-web. Per-game NFS relocation and return-site data are disabled. The generated C shards are local, built separately with Clang -m32 and the Emscripten SDK Wasm compiler. No LTO. Only the original machine code is the gate denominator.
+
+Each binary uses the same deterministic 256 rows and guest fixture addresses. The comparison covers the complete initial fixture and memory after each function including output pointers where applicable. It excludes scratch registers, internal stacks and flags. x87 uses default FNINIT precision and positive finite inputs, with double intermediates in the lift. The test does not prove full extended precision equivalence. Inputs are synthetic, not captured game state. Timings include the loop and calling convention. Chrome runs in a local worker. Each timed batch follows warmup and uses one call into Wasm for the entire loop. Medians are across separate batches on the same logical CPU, browser first and alternating original/native order thereafter.
+
+```text
+PE .text byte match 10252800 9c9bb34d2d4fceeed015e99d196e1e5426d9a5019684f663aead4dccf371d798
+  [ 1] .fixture          PROGBITS        01dc0000 9c9000 0730d0 00  WA  0   0  4
+  [ 2] .guest            PROGBITS        00401000 001000 9c7200 00  AX  0   0  1
+Google Chrome 159.0.8154.112 {'cases': 6, 'rounds': 9}
+affinity {3}
+all fixtures byte-identical 471248 bytes each, SHA256 of initial + outputs 428cb244c73ffc43cb4b64d67e098abce501b93e8320f4a790b93a433c66d3a0
+ns per 1048576 calls {'original': [[13551982, 14646928, 53594264, 10142863, 5210134, 15700453], [12488226, 10663917, 36503781, 5950361, 2848495, 14683294], [12340744, 11426454, 40784207, 6108446, 3115629, 14449225], [11910000, 10473497, 35259405, 5990224, 2842006, 13995546], [11974239, 10051484, 35120173, 5643450, 2892906, 13608182], [12185596, 10686982, 36163663, 5978780, 2849791, 14167307], [12402596, 10483729, 36224392, 6316775, 2935003, 13873450], [12229663, 11001026, 36585869, 6227949, 3083947, 14372991], [12551538, 10118400, 35930120, 5721221, 3387454, 14138394]], 'native': [[26296164, 40439106, 152759008, 19870513, 8545314, 58188010], [20098443, 35015851, 203440288, 20095752, 8103198, 54659629], [19636795, 33562388, 143985652, 18936709, 7813171, 51081846], [18889053, 34113190, 146963047, 19408417, 7640241, 50096391], [19208959, 32570175, 152502286, 18513386, 7445569, 49800009], [18363718, 33659920, 144819347, 18455472, 7834557, 53183712], [18335723, 32547772, 145642304, 18610473, 7424582, 49071552], [18865500, 33089316, 146280501, 19515937, 7770515, 50953674], [19395776, 33656119, 152269338, 18852329, 7526246, 51315842]], 'wasm': [[17450000, 31670000, 146885000, 16545000, 6640000, 41750000], [16075000, 32850000, 136320000, 14165000, 6005000, 29060000], [15195000, 32100000, 135690000, 13990000, 6210000, 29330000], [15035000, 31885000, 133800000, 13320000, 5710000, 28030000], [14380000, 30690000, 133160000, 13375000, 5735000, 27850000], [18510000, 34900000, 172320000, 13955000, 6100000, 28485000], [14570000, 31635000, 132770000, 13590000, 5785000, 27925000], [14480000, 30585000, 144985000, 13700000, 5840000, 28670000], [14550000, 30955000, 137935000, 13995000, 6405000, 30360000]]}
+worker signatures Counter({(30845, '0xbc8d75', '0xbbbf6f'): 96, (30847, '0xbc8d75', '0xbbbf6f'): 28, (30846, '0xbc8d75', '0xbbbf6f'): 25})
+sleep already in progress 145 of 149
+sleepOverlap ms/f 0.5187340604026845
+presentBefore ms/f 0.020233812080536914
+leaderCPU ms/f 0.004383449664429531
+workerCPU ms/f 0.03313993959731544
+presentAfter ms/f 3.7565852751677853
+chainCPU ms/f 3.814342476510067
+ceiling ms/f 4.360658825503356
+case IP allHits presentHits original_ns lifted_ns wasm_ns W/O W/L chain_ms ceiling_ms
+root 0040b1c0 471 0 11.769051 18.319091 14.338493 1.218322 0.782708 4.647097 5.312687
+vector 00408f70 77 47 10.169904 32.096976 30.202866 2.969828 0.940988 11.327941 12.950407
+matrix 0040a5d0 4 2 34.546272 140.154883 130.004883 3.763210 0.927580 14.354172 16.410076
+mask 004085d0 169 0 5.712723 18.059453 13.308525 2.329629 0.736928 8.886003 10.158718
+lookup 00baee00 28 0 2.799037 7.410541 5.726814 2.045995 0.772793 7.804124 8.921884
+scatter 00bc6ec0 246 0 13.510997 48.715445 27.341843 2.023673 0.561256 7.718983 8.824549
+PE coverage 995 5062 Present 49 363
+equal calls W/O 2.8140249531389623 chain ms 10.733654908717194 ceiling ms 12.271002747092085
+slowest measured W/O 3.7632101596073717 chain ms 14.354172359824625 ceiling ms 16.410075594715778
+ceiling break-even W/O 5.733078647150117
+```
+
+#### Interpretation
+
+The CSVs .bench/all2/dependencies.csv and .bench/stage2/chain.csv identify each replying thread, worker release, and duration in ns. On each complete interval the worker's previous recorded event was a return from Sleep(1). Sleep overlap accounts for most of the blocking worker wait. Charge Present before the worker wait excluding the first blocking wait, the leader from wake to signal, the worker from wake to signal, then Present CPU excluding socket operations. This measured chain includes native shims, probes and any residual spins. The clocks cannot isolate pure guest CPU, and sample counts were not converted into CPU milliseconds.
+
+For a conservative test, replace the whole prefix with elapsed time through the return from the worker wait. This bounds serialized guest work exposed inside that prefix even if it was not observed by the probes. The remaining Present CPU includes non-socket native work. Multiply this upper bound on exposed guest CPU by the largest of the six median Wasm/original ratios. This passes even charging all of those host costs at that ratio. The equal-call mix is shown for sensitivity only. Neither mix describes the distribution of all gameplay code. The coverage counts above are sample counts, not a guarantee on untested instructions. This is not a measured full-frame Wasm time.
