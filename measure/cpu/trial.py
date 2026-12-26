@@ -1,7 +1,8 @@
 """Run identical fixtures on both i386 binaries and a Chrome Wasm worker."""
 from pathlib import Path
 import http.server, threading, tempfile, subprocess as sp, json, struct, hashlib, os
-d=Path('.bench/stage2')
+import sys
+d=Path(sys.argv[1]) if len(sys.argv)>1 else Path('.bench/stage2')
 cases=len(json.loads((d/'scores.json').read_text()))
 rounds=9
 options=dict(cases=cases,rounds=rounds)
@@ -33,7 +34,7 @@ with http.server.ThreadingHTTPServer(('127.0.0.1',0),Handler) as server,tempfile
     with (d/'chrome.log').open('wb') as log:
         proc=sp.Popen(['google-chrome','--headless=new','--disable-background-networking','--no-first-run',
                        '--user-data-dir='+str(Path(profile).resolve()),origin],stdout=log,stderr=log)
-        try:assert done.wait(60)
+        try:assert done.wait(240)
         finally:proc.terminate();proc.wait(timeout=10);server.shutdown()
 assert '/error' not in results,results.get('/error')
 times=dict(original=[],native=[],wasm=json.loads(results['/done']))

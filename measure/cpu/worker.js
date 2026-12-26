@@ -1,5 +1,6 @@
 (async()=>{
-    const {instance:{exports:e}}=await WebAssembly.instantiate(await (await fetch('bench.wasm')).arrayBuffer());
+    const {instance:{exports:e}}=await WebAssembly.instantiate(await (await fetch('bench.wasm')).arrayBuffer(),
+        {env:{fault:(src,dst,why)=>{throw Error('guest trap '+[src>>>0,dst>>>0,why])}}});
     const {cases,rounds}=await (await fetch('options')).json();
     const bytes=e.footprint(),ptr=e.prepare();
     const snapshot=()=>new Uint8Array(e.memory.buffer,ptr,bytes).slice();

@@ -1,7 +1,7 @@
 """Account for the measured blocking chain and apply original-code ratios."""
 from read import *
 import csv, statistics
-stage=Path('.bench/stage2')
+stage=Path(sys.argv[2]) if len(sys.argv)>2 else Path('.bench/stage2')
 raw=json.loads((stage/'times.json').read_text())
 scores=json.loads((stage/'scores.json').read_text())
 deps=list(csv.DictReader((d/'dependencies.csv').open()))
@@ -39,16 +39,29 @@ print('worker signatures',collections.Counter((r['worker'],r['sleepPC'],r['relea
 print('sleep already in progress',sum(r['sleepStartedBeforeReply'] for r in rows),'of',len(rows))
 def mean(k):return statistics.mean(r[k] for r in rows)/1e6
 for k in list(rows[0])[5:]:print(k,'ms/f',mean(k))
-print('case IP allHits presentHits original_ns lifted_ns wasm_ns W/O W/L chain_ms ceiling_ms')
+def thread_cpu(t):
+    return (post[2][str(t)][0]-pre[2][str(t)][0])/scale
+serial=thread_cpu(pid)+thread_cpu(present)+mean('workerCPU')
+print('serialized ms/f',serial,'main',thread_cpu(pid),'Present',thread_cpu(present),'releasing worker',mean('workerCPU'))
+print('case IP allHits presentHits original_ns lifted_ns wasm_ns W/O W/L chain_ms ceiling_ms serialized_ms')
 med={k:[statistics.median(arr)/1048576 for arr in zip(*v,strict=True)] for k,v in raw.items()}
 ratios=[]
 for j,(name,s) in enumerate(scores.items()):
     o,l,w=(med[k][j] for k in ('original','native','wasm'))
     ratio=w/o
     ratios.append(ratio)
-    print(name,s['ip'],s['samples'],s['present'],*(f'{a:.6f}' for a in (o,l,w,ratio,w/l,mean('chainCPU')*ratio,mean('ceiling')*ratio)))
+    print(name,s['ip'],s['samples'],s['present'],*(f'{a:.6f}' for a in (o,l,w,ratio,w/l,mean('chainCPU')*ratio,mean('ceiling')*ratio,serial*ratio)))
 print('PE coverage',sum(s['samples'] for s in scores.values()),sum(v.total() for v in samples.values()),
       'Present',sum(s['present'] for s in scores.values()),samples[present].total())
 for label,ratio in [('equal calls',sum(med['wasm'])/sum(med['original'])),('slowest measured',max(ratios))]:
-    print(label,'W/O',ratio,'chain ms',mean('chainCPU')*ratio,'ceiling ms',mean('ceiling')*ratio)
+    print(label,'W/O',ratio,'chain ms',mean('chainCPU')*ratio,'ceiling ms',mean('ceiling')*ratio,'serialized ms',serial*ratio)
 print('ceiling break-even W/O',25/mean('ceiling'))
+
+if len(sys.argv)>2:
+    assert (stage/'chain.csv').read_bytes()==Path('.bench/stage2/chain.csv').read_bytes()
+    assert (stage/'wasm.bin').read_bytes()==Path('.bench/stage2/original.bin').read_bytes()
+    worst=max(ratios)
+    print('same Stage 2 chain and fixture snapshots verified')
+    print('4b.1 chain gate', 'PASS' if mean('chainCPU')*worst<=25 else 'FAIL',
+          'limit ms 25, slowest case', list(scores)[ratios.index(worst)],
+          'chain ms',mean('chainCPU')*worst,'ceiling ms',mean('ceiling')*worst,'serialized ms',serial*worst)

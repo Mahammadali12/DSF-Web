@@ -16,11 +16,19 @@ _Static_assert(sizeof(Fixture)<(1<<19),"fixture overflow");
 #ifdef __wasm__
 #define F ((Fixture*)DATA)
 #else
+#ifndef FULL_IMAGE
 uint8_t *g_mem;
+#endif
 static Fixture fixture __attribute__((section(".fixture")));
 #define F (&fixture)
 #endif
+#ifdef FULL_IMAGE
+#include "runtime.h"
+static Thread thread;
+#define state thread.cpu
+#else
 static CPU state;
+#endif
 static U random_word(U *s){return *s=*s*1664525u+1013904223u;}
 U prepare(void){
     U seed=1;
@@ -62,8 +70,19 @@ typedef U (__attribute__((thiscall)) *T1)(U,U);
 #define THIS2(name,x,a,b) ((T2)PC_##name)(x,a,b)
 #define THIS1(name,x,a) ((T1)PC_##name)(x,a)
 #else
+#ifdef FULL_IMAGE
+// invoke pushes the guest return PC. The callee sees the same stack as
+// the standalone lift. Both use the same Stage 2 fixture and arguments.
+#define START() (state.esp=(U)(sp+1))
+static U dispatch_case(U pc){
+    if(invoke(&thread,pc,pc,0))__builtin_trap();
+    return state.eax;
+}
+#define EXEC(name) dispatch_case(PC_##name)
+#else
 #define START() (state.esp=(U)sp,sp[0]=0)
 #define EXEC(name) (FN_##name(&state),state.eax)
+#endif
 #define CDECL2(name,a,b) (START(),sp[1]=(a),sp[2]=(b),EXEC(name))
 #define CDECL4(name,a,b,d,e) (START(),sp[1]=(a),sp[2]=(b),sp[3]=(d),sp[4]=(e),EXEC(name))
 #define THIS2(name,x,a,b) (state.ecx=(x),CDECL2(name,a,b))
@@ -116,5 +135,9 @@ void bench(void){
     }
     __asm__ volatile("int $0x80"::"a"(1),"b"(0));
 }
+#ifdef FULL_IMAGE
+int __wrap_main(void){bench();return 0;}
+#else
 __asm__(".global _start\n_start: andl $-16,%esp\ncall bench\nud2");
+#endif
 #endif

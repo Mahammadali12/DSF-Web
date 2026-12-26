@@ -763,3 +763,63 @@ Chrome process tree sampled peak RSS KiB 1500944
 6d79ba6f578a4a0340629799040d4026a807a26421fcc706db4772950d03a0ed  .bench/4b/opt1/probe32
 1fd8212b51c37e0fe83d3112d68d71683a09aca4f8b2690fc65d9c6a451876c3  .bench/4b/opt1/probe.wasm
 ```
+
+## Stage 4b.1 item 2 — FAIL, stop at the 25 ms chain gate
+
+The full optimized image projects to **57.040 ms** on the observed dependency chain, **65.210 ms** on the conservative ceiling and **126.218 ms** in series. The largest measured median Wasm / original ratio was 14.954150 for lookup. The equal-call ratio also fails at 29.428 ms on the chain. No waiver. Do not proceed to trap matching, handler binding or 4c.
+
+Used the unchanged Stage 2 original executable, checked its guest section against Driver.exe, and reused the six entry points, inputs, argument layout, warmups, snapshots, timing loops, affinity and nine rounds. The benchmark relink added only the fixture harness to the exact optimized objects from item 1. It checked identical compile flags across all units, recorded object digests and verified the objects stayed unchanged through linking. The wrapper calls the normal full-image invoke path with guest ESP positioned for its return-address push. Measured time includes dispatch. No kernel adjustments or standalone lifts were used. The emitted link commands and per-object manifests are in `.bench/4b/opt1/bench`.
+
+Every native and Wasm snapshot matched the original and the prior Stage 2 output. The dependency CSV also matched the original Stage 2 CSV exactly. For each case divide the median Wasm time by the median original time and multiply by the same measured CPU costs. The gate uses the highest ratio. The serialized case adds whole main and Present CPU and the releasing worker interval. These projections use the six fixtures. Game frame times remain unmeasured for this build. Lookup had no Present perf hits in the Stage 2 sample. Matrix, which did have Present hits, independently exceeds the chain limit at 31.107 ms. Both lifted targets show substantial overhead on those cases. This comparison does not isolate the individual costs of routing, helper calls or memory accesses.
+
+```sh
+d=.bench/4b/opt1/bench
+setsid --fork --wait prlimit --as=3221225472 driver-wasm-port/.venv/bin/python measure/full/benchmark.py opt1 2>&1 | tee .bench/4b/opt1/relink.log
+taskset -c 3 python3 -u measure/cpu/trial.py "$d" 2>&1 | tee "$d/trial.log"
+PYTHONPATH=measure/path python3 measure/cpu/project.py all2 "$d" | tee "$d/projection.log"
+sha256sum .bench/stage2/original.bin "$d"/{original,native,wasm}.bin
+```
+
+```text
+entries.h 61a14080ca076f61cf7b4a25bd87df2ab7695a3f2ca4e9c26bddee4d1df358e9
+scores.json 283ef68c5c3cd0319e896906dcec2a40200463758aa7688aed648f9fefade70e
+original 82d527c391b196ffdb43439ab3af108c3fc0e954824b42a4e9af413611847188
+original .guest matches PE .text 9c9bb34d2d4fceeed015e99d196e1e5426d9a5019684f663aead4dccf371d798
+native image objects reused 552 manifest 1bac796abd46a1386f43dd42a42153906044c9fd69ca7104cd8d31b5bb69d03c
+clang -m32 -march=i686 -msse2 -mfpmath=sse -fno-pie -isystem .bench/4b/sys/usr/include -ffp-contract=off -fno-strict-aliasing -fno-delete-null-pointer-checks -fno-math-errno -fwrapv -I.bench/mit/runtime -Imeasure/full -I.bench/4b/opt1 -O2 -DFULL_IMAGE -I.bench/4b/opt1/bench -c measure/cpu/bench.c -o .bench/4b/opt1/bench/native.o
+.bench/4b/opt1/bench/native bytes 103735116 sha256 62f7f8352e2c2eb97cd729d7c028bceaef5069915f2798c6636f94b1f4b120b8
+wasm image objects reused 552 manifest fe21639cc7c36469e1097ecf58cc9f4fb1ae8529207938ea5e38c16bb9704448
+driver-sf-web/boxedwine/runtime/emsdk/upstream/bin/clang --target=wasm32-unknown-emscripten --sysroot=driver-sf-web/boxedwine/runtime/emsdk/upstream/emscripten/cache/sysroot -pthread -matomics -mbulk-memory -msimd128 -ffp-contract=off -fno-strict-aliasing -fno-delete-null-pointer-checks -fno-math-errno -fwrapv -I.bench/mit/runtime -Imeasure/full -I.bench/4b/opt1 -O2 -DFULL_IMAGE -I.bench/4b/opt1/bench -c measure/cpu/bench.c -o .bench/4b/opt1/bench/wasm.o
+.bench/4b/opt1/bench/bench.wasm bytes 59251138 sha256 9bea649a88cfa4fac2be9aeffab9d72b167a1e9ccce6f7cf4a3cbd68b681cb04
+Google Chrome 159.0.8154.112 {'cases': 6, 'rounds': 9}
+affinity {3}
+all fixtures byte-identical 471248 bytes each, SHA256 of initial + outputs 428cb244c73ffc43cb4b64d67e098abce501b93e8320f4a790b93a433c66d3a0
+ns per 1048576 calls {'original': [[14055744, 12791962, 49726924, 8633130, 3657633, 16503817], [15321169, 12438571, 43285137, 6034173, 3412661, 17515568], [15793216, 12615422, 46541313, 6360744, 4558819, 17604989], [14719825, 11713629, 42487370, 7026972, 3539820, 18249306], [15821218, 14260532, 42411489, 6148162, 3329526, 17327601], [14940437, 12338037, 43381385, 6591713, 2851937, 16859800], [16101751, 14468270, 42658351, 7872565, 3604505, 17072057], [13919478, 13549115, 45101639, 7286068, 3308671, 19159893], [16099441, 14665623, 46839353, 6205537, 4672575, 17212806]], 'native': [[51512577, 93119165, 647084506, 78371904, 51961981, 181222494], [55742885, 102559072, 738146929, 70958471, 47097547, 167113387], [53845218, 104042828, 633288873, 72198845, 46747451, 174778769], [53495339, 100651081, 652345817, 75792114, 51633780, 184303813], [51677275, 114036699, 651116063, 77118878, 49952703, 185153268], [52727456, 92000724, 628202138, 71380684, 53213125, 186981725], [55612506, 103087145, 633759052, 74773089, 45840214, 174845584], [51646667, 97261544, 664301684, 67079143, 45074931, 182604602], [58220895, 102112769, 667185824, 75818165, 49493240, 176635383]], 'wasm': [[42670000, 75895000, 361480000, 120680000, 60460000, 191865000], [44175000, 81910000, 374885000, 69895000, 52935000, 169070000], [38690000, 75750000, 324170000, 69395000, 53665000, 169220000], [41515000, 73120000, 338060000, 64290000, 51220000, 191075000], [44900000, 80650000, 359955000, 80060000, 54735000, 168115000], [42775000, 72060000, 337785000, 68425000, 52545000, 158840000], [38490000, 74940000, 338190000, 67115000, 51875000, 171955000], [41985000, 78350000, 353790000, 67895000, 50420000, 167080000], [44415000, 79935000, 359230000, 69085000, 53050000, 163690000]]}
+worker signatures Counter({(30845, '0xbc8d75', '0xbbbf6f'): 96, (30847, '0xbc8d75', '0xbbbf6f'): 28, (30846, '0xbc8d75', '0xbbbf6f'): 25})
+sleep already in progress 145 of 149
+sleepOverlap ms/f 0.5187340604026845
+presentBefore ms/f 0.020233812080536914
+leaderCPU ms/f 0.004383449664429531
+workerCPU ms/f 0.03313993959731544
+presentAfter ms/f 3.7565852751677853
+chainCPU ms/f 3.814342476510067
+ceiling ms/f 4.360658825503356
+serialized ms/f 8.440357106263981 main 2.8796818933333332 Present 5.527535273333333 releasing worker 0.03313993959731544
+case IP allHits presentHits original_ns lifted_ns wasm_ns W/O W/L chain_ms ceiling_ms serialized_ms
+root 0040b1c0 471 0 14.611405 51.017131 40.693283 2.785036 0.797640 10.623079 12.144590 23.506694
+vector 00408f70 77 47 12.199366 97.382325 72.379112 5.933023 0.743247 22.630580 25.871887 50.076830
+matrix 0040a5d0 4 2 41.371713 620.952666 337.400436 8.155341 0.543359 31.107265 35.562661 68.833993
+mask 004085d0 169 0 6.286347 71.309175 65.884590 10.480584 0.923929 39.976536 45.702250 88.459869
+lookup 00baee00 28 0 3.375835 47.200432 50.482750 14.954150 1.069540 57.040250 65.209947 126.218368
+scatter 00bc6ec0 246 0 16.524888 172.827238 161.237717 9.757265 0.932942 37.217551 42.548105 82.354804
+PE coverage 995 5062 Present 49 363
+equal calls W/O 7.715177762518108 chain ms 29.428330253398716 ceiling ms 33.64325800045182 serialized ms 65.11885545395955
+slowest measured W/O 14.95415021102768 chain ms 57.04025035003486 ceiling ms 65.20994709562072 serialized ms 126.21836800178649
+ceiling break-even W/O 5.733078647150117
+same Stage 2 chain and fixture snapshots verified
+4b.1 chain gate FAIL limit ms 25, slowest case lookup chain ms 57.04025035003486 ceiling ms 65.20994709562072 serialized ms 126.21836800178649
+428cb244c73ffc43cb4b64d67e098abce501b93e8320f4a790b93a433c66d3a0  .bench/stage2/original.bin
+428cb244c73ffc43cb4b64d67e098abce501b93e8320f4a790b93a433c66d3a0  .bench/4b/opt1/bench/original.bin
+428cb244c73ffc43cb4b64d67e098abce501b93e8320f4a790b93a433c66d3a0  .bench/4b/opt1/bench/native.bin
+428cb244c73ffc43cb4b64d67e098abce501b93e8320f4a790b93a433c66d3a0  .bench/4b/opt1/bench/wasm.bin
+```
