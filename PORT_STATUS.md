@@ -198,3 +198,48 @@ gpu p95 ms 10.5776625
 final RGB (540, 960, 3) mean absolute error 0.23490869341563786 p99 3.0 max 233.0
 errors 0
 ```
+
+## User waiver and pre-Stage 2 measurements
+
+Stage 1 remains **FAIL**. The user waived it for continuation. Retire WebGL2 and use WebGPU. Before Stage 5 can be complete, WebGPU render p95 must be ≤15 ms in three runs. Stage 2 now uses critical-path guest CPU milliseconds times Wasm / original machine-code time, with a 25 ms limit. Stop at that gate.
+
+### A. Process reconciliation
+
+The older waits run measured only leader perf IPs. The fresh isolated all2 run records process-wide perf IP samples using the monotonic clock and thread IDs, scheduler runtimes, run-queue delays, process CPU clocks bracketing both task scans and a memory-buffered trace of bridge calls. See [log](.bench/all2/run.log), [CPU clocks](.bench/all2/cpu.json), [addresses](.bench/all2/counts.tsv), [samples](.bench/all2/samples), [hot disassembly](.bench/all2/hot.asm) and [driving](.bench/all2/grid.jpg). The loader log supplies CreateThread starts, with the PE entry for the leader. Off-CPU includes ready time and scheduling at the measurement barriers. It is wall interval minus scheduler runtime, not proof of a particular wait. Ready is reported separately. Task snapshots and CreateThread records are checked for churn. Sleeping tasks can have no samples. The symbol-free PE counts are by instruction address. Other samples include the bridge and probes.
+
+```sh
+setsid --fork --wait prlimit --as=3221225472 bash measure/path/build.sh
+ulimit -c 0
+ALL_THREADS=1 PROFILE=1 python3 measure/run.py all2
+python3 measure/path/summary.py all2 >.bench/all2/summary
+python3 -m pip install --target .bench/deps --only-binary=:all: capstone==5.0.9
+PYTHONPATH=.bench/deps driver-wasm-port/.venv/bin/python measure/path/hot.py all2 >.bench/all2/hot.asm
+```
+
+```text
+frame range 2651 2800 leader 30844 wall ms/f 14.24710066 outside interval 12
+thread changes set() untracked set()
+TID Start CPU/f offCPU/f ready/f PE nonPE top PCs(samples)
+30844 0082fbd0 2.879682 11.367419 0.015727 1283 11 00bdd0d4(24) 00bb5c0e(24) 00baee24(21)
+30845 00922c90 2.564729 11.682372 0.046975 1114 15 0040b1f1(41) 0040b1ef(41) 00bc6ed2(37)
+30846 00922c90 2.060964 12.186137 0.036651 888 16 0040b1ef(64) 0040b1f1(61) 0040b1e7(29)
+30847 00922c90 2.094386 12.152714 0.056705 905 13 0040b1f1(64) 0040b1ef(62) 0040b1e7(32)
+30848 00922c90 0.356659 13.890442 0.065228 105 11 0091f48f(3) 0091bbd3(3) 004085f3(2)
+30849 00922c90 0.233097 14.014004 0.052294 50 11 00bc85cb(2) 0041798a(1) 0040b7b4(1)
+30850 00922c90 0.246654 14.000447 0.055602 59 9 004085f7(3) 00408611(2) 00bc8604(1)
+30851 00922c90 5.527535 8.719565 0.051754 363 1318 00baf83c(37) 00bc4acb(31) 00408f7c(24)
+30852 00922c90 0.000000 14.247101 0.000000 0 0
+30853 00922c90 0.000000 14.247101 0.000000 0 0
+30854 00c9fdb0 0.094576 14.152525 0.070494 0 11
+30868 00c65560 0.000000 14.247101 0.000000 0 0
+30869 00c7a090 0.598952 13.648149 0.007368 251 4 00c69614(12) 00c80031(5) 00c6975b(5)
+30870 00922c90 0.000000 14.247101 0.000000 0 0
+30987 00922c90 0.112893 14.134208 0.000378 44 1 00425bd4(3) 00425bfe(2) 007691e5(1)
+sum ms/f 16.770126546666667 clock ms/f bounds 16.76999444 16.770448566666666 core equivalents 1.1770904794510426
+creates 14 nonleader tasks 14 unmatched create set()
+samples in PE 5062 outside PE 1420
+outside PE symbols [('draw_indexed', 349), ('send_bytes', 335), ('fx_vectors', 119), ('fx_matrix', 109), ('record_draw', 103), ('fill_constants', 103), ('note.part.0', 69), ('fx_vector', 68), ('run_pre', 66), ('Sleep', 36), ('WaitForMultipleObjects.part.0', 11), ('upload', 10), ('fx_scalar', 8), ('write_all', 6), ('fx_matrices', 3)]
+process minus leader ms/f 13.890444653333333
+```
+
+The hot worker IPs are inside a four-component x87 square-root, divide and store sequence. Leader samples include a conditional over records, a fixed-size exchange and a linked-list lookup. Present includes a vtable tail jump. Sleep callers include an atomic counter retry on the leader and worker loops that poll for jobs with sleep. The sampled top PCs do not establish that the remaining code has no spins. The earlier 2.968 ms was only the leader in a different run. CPU across tasks overlaps on separate cores.

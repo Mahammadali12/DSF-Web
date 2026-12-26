@@ -31,6 +31,7 @@ if 'NO_VSYNC' in os.environ:
 if 'PROFILE' in os.environ:
     env.update(BEGIN='2650',END='2800')
     shutil.copy2('measure/thread_stats.py',bin_dir)
+    if 'ALL_THREADS' in os.environ:shutil.copy2('measure/path/profile.py',bin_dir/'thread_stats.py')
     launcher=bin_dir/'play.py'
     old='            serve(parent)'
     assert launcher.read_text().count(old)==1
