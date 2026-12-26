@@ -17,6 +17,13 @@ shutil.copytree('Ubisoft',dest/'Ubisoft')
 env = dict(DSF_TEST='1050 Return 8 1250 Return 8 1550 Return 8 2540 Left_Shift 12 2670 Up 500',
            DSF_SKIP_MOVIES='1', DSF_HIDDEN='1', DSF_MUTE='1', DSF_CAPTURE='shot',
            DSF_CAPTURE_EVERY='50', FIRST_SHOT='2400', STOP_FRAME='2910')
+if 'NO_VSYNC' in os.environ:
+    env['vblank_mode']='0'
+    ini=dest/'Ubisoft/Driver San Francisco/graphics.ini'
+    settings=ini.read_bytes()
+    assert settings.count(b'\nVSync = 1')==1
+    ini.write_bytes(settings.replace(b'\nVSync = 1',b'\nVSync = 0'))
+    shutil.copy2(ini,dest/'before.ini')
 if 'PROFILE' in os.environ:
     env.update(BEGIN='2650',END='2800')
     shutil.copy2('measure/thread_stats.py',bin_dir)

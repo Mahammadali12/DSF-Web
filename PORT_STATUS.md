@@ -94,3 +94,31 @@ leader 19334 total 2.967908 measured wait APIs 0.042864 unclassified 2.925044 ms
 3            6bb5be [unknown] (/tmp/perf-19334.map)
 3            5ecc29 [unknown] (/tmp/perf-19334.map)
 ```
+
+## 0b.3 | VSync
+
+The baseline already had SDL swap interval zero until the last replay event. The comparison also sets Mesa vblank_mode=0 and VSync=0 in the private graphics.ini. The uncapped test exceeded the baseline, though the spread limits attribution. There is no exposed separate frame cap setting in that file. No internal limiter patch was attempted. The [offcpu profile](.bench/offcpu/run.log) is separate from the [off run](.bench/off/run.log) used for FPS.
+
+```sh
+NO_VSYNC=1 PROFILE=1 python3 measure/run.py offcpu  # WAITS build
+setsid --fork --wait prlimit --as=3221225472 bash measure/build.sh
+NO_VSYNC=1 python3 measure/run.py off
+grep -E 'VSync' .bench/off/Ubisoft/*/graphics.ini
+grep 'end=27' .bench/off/run.log
+python3 measure/report.py off
+python3 measure/split.py offcpu
+```
+
+```text
+VSync = 0
+PreciseVSync = 0
+[perf] end=2701 frames=60 fps=72.579 ms/frame=13.778 draws/frame=1450.27 interval=0
+[perf] end=2761 frames=60 fps=76.020 ms/frame=13.154 draws/frame=1386.97 interval=0
+off (2650,2800] frames=150 fps=74.395 ms/frame=13.442 p95=16.608 draws/frame=1421.21
+Sleep 0x00bc8bb9 280 calls 3682516 ns 0.024550 ms/frame
+single 0x00baae40 150 calls 166854 ns 0.001112 ms/frame
+single 0x00bad7f6 150 calls 2855387 ns 0.019036 ms/frame
+single 0x008f110f 21 calls 38013 ns 0.000253 ms/frame
+single 0x00c5f231 9 calls 14739 ns 0.000098 ms/frame
+leader 19625 total 3.012350 measured wait APIs 0.045050 unclassified 2.967300 ms/frame
+```
