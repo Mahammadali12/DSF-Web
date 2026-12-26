@@ -16,6 +16,9 @@ e.esp.value=sp;word[sp/4]=0x310000;
 assert.equal(e.run(probe,1),probe);
 assert.equal(e.steps.value,0);
 const start=e.blocks.length;
+for(const va of [0x77e9c4,0xb216c0]){
+    assert(index.includes(va)||word[(layout.limit>>>2)+va-layout.lo],va.toString(16));
+}
 let reads=0,corrupt=true;
 const extra=coldLoader(c,async path=>{
     const buf=bytes('.'+path);

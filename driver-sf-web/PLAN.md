@@ -4,6 +4,11 @@ Updated 2026-12-26. Keep this file current after each verified change. The goal 
 
 ## Current state
 
+### Dec 26 callback coverage after e1fb560
+
+Chrome loaded nine of the optional modules (108,000 entries, 394 ms in total) and continued beyond the previous return-site stops. It reached 3,008,860,354 blocks before missing 0xb216c0, a callback passed as an immediate at 0xaba4ed. The offline compiler now looks for this pattern in the supplied image and keeps connected callees and returns close in its module order. All 21 modules with 237,672 entries passed linking tests, including coverage of both 0x77e9c4 and 0xb216c0. Use `DSF_STEER=1 DSF_LONG=1 node tests/navigate.mjs` for the longer browser route. The steering pulses follow block 3 billion.
+
+
 ### Dec 26 direct calls and lazy Wasm linking
 
 * The main module uses direct Wasm tail calls on statically known exits, with the original guest stack and precise fuel accounting. Direct-call regressions cover the 0x67a1f1 stop. A typed array index and fixed argument paths reduce JavaScript dispatch work for Windows and D3D9. Both Chrome startup checks passed. Use `make test` in driver-wasm-port to rebuild the entire set, then `.venv/bin/python server.py` and [open the local game](http://127.0.0.1:5192/).

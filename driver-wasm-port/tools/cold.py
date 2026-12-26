@@ -21,6 +21,13 @@ def roots(known):
                 TABLES.add((i.ip,i.memory_displacement))
             break
     direct.update(switch_roots())
+    # Script bindings can push the callback directly (e.g. 0xaba4ed)
+    # rather than using the paired name/function tables. Also recognize
+    # MOV r32,imm32. Require the PE's aligned, INT3-padded function layout.
+    for match in re.finditer(rb'[\x68\xb8-\xbf]',read(lo,hi-lo)):
+        va=word(lo+match.start()+1)
+        if lo<=va<hi and va%16==0 and read(va-1,1)==b'\xcc':
+            direct.add(va)
     # Also cover aligned function pointers in read-only tables. Skip
     # isolated values unless they have recognizable function padding.
     pointers=set()
@@ -52,7 +59,10 @@ def build():
             if probe is None and read(v,1)==b'\xc3' and n==1:probe=v
             compiled[v]=(text,n)
             known.add(v)
-            q.extend(edges)
+            # Preserve immediate successors in the same module where
+            # possible. Breadth-first traversal split short routines across
+            # many modules, adding synchronous loads on a single guest call.
+            q.extendleft(reversed(edges))
         q.extend(sorted(switch_roots()-known))
         TABLES.clear()
         if not compiled:break

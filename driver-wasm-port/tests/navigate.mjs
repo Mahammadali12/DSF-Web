@@ -18,6 +18,7 @@ try{
     writeFileSync('build/nav-progress.log','');
     let lastLog=0;
     const checkpoints=[48000000,155000000,236000000,390000000,520000000,800000000,900000000,980000000,1050000000,1120000000,1250000000,1450000000,1700000000,1900000000,2000000000,2100000000,2200000000,2300000000,2500000000,2700000000,3000000000,3300000000,3600000000,4000000000,4500000000,5000000000,6000000000];
+    if(process.env.DSF_LONG)checkpoints.push(6500000000,7000000000,7500000000,8000000000,8500000000,9000000000);
     while(Date.now()-start<900000){
         await wait(100);
         const data=await evaluate('location.href==='+JSON.stringify(url)+'&&({r:window.dsf||window.progress,gpu:window.gpu,done:!!window.dsf})');
@@ -37,7 +38,7 @@ try{
         }
         if(Date.now()-lastLog>=2000){
             lastLog=Date.now();
-            appendFileSync('build/nav-progress.log',JSON.stringify({t:Date.now()-start,blocks:r.blocks,apiCalls:r.apiCalls,wasmMs:Math.round(r.wasmMs),apiMs:Math.round(r.apiMs),presents:r.graphics.presents,draws:r.graphics.draws,movie:r.video.decoded,opened:r.video.opened,closed:r.video.closed,gpu:gpu&&{sub:gpu.submissions,present:gpu.worldPresents,submitMs:Math.round(gpu.submitMs),programs:gpu.programs,skipped:gpu.skipped,missing:gpu.missingTextures,reasons:gpu.missingReasons,unsupported:gpu.unsupported,uploadedMB:Math.round(gpu.uploaded/1048576)}})+'\n');
+            appendFileSync('build/nav-progress.log',JSON.stringify({t:Date.now()-start,blocks:r.blocks,apiCalls:r.apiCalls,wasmMs:Math.round(r.wasmMs),apiMs:Math.round(r.apiMs),presents:r.graphics.presents,draws:r.graphics.draws,cold:r.cold,movie:r.video.decoded,opened:r.video.opened,closed:r.video.closed,gpu:gpu&&{sub:gpu.submissions,present:gpu.worldPresents,submitMs:Math.round(gpu.submitMs),programs:gpu.programs,skipped:gpu.skipped,missing:gpu.missingTextures,reasons:gpu.missingReasons,unsupported:gpu.unsupported,uploadedMB:Math.round(gpu.uploaded/1048576)}})+'\n');
         }
         if(cinematic%2&&r.video.closed===r.video.opened){
             await key('Enter',false);cinematic++;
