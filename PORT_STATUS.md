@@ -122,3 +122,26 @@ single 0x008f110f 21 calls 38013 ns 0.000253 ms/frame
 single 0x00c5f231 9 calls 14739 ns 0.000098 ms/frame
 leader 19625 total 3.012350 measured wait APIs 0.045050 unclassified 2.967300 ms/frame
 ```
+
+## 0b.4 | Evidence and commit boundary
+
+The [unstaged lift.py diff](.bench/lift.diff) is preserved verbatim. The existing renderer.cpp edit also stays unstaged. Only measurement sources and this report belong in the measurement commits. Run the verification from the original checkout with its local evidence present.
+
+```sh
+git diff -- driver-wasm-port/tools/lift.py
+python3 measure/verify.py
+```
+
+```text
+drive1 2910 frames 48 perf lines
+drive2 2910 frames 48 perf lines
+drive3 2910 frames 48 perf lines
+cpu 2910 frames 48 perf lines
+verified 26 thread deltas
+waits 2910 frames 48 perf lines
+verified 26 thread deltas
+off 2910 frames 48 perf lines
+offcpu 2910 frames 48 perf lines
+verified 26 thread deltas
+Full log and unstaged lift.py diff verified
+```
