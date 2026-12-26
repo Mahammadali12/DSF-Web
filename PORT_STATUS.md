@@ -145,3 +145,30 @@ offcpu 2910 frames 48 perf lines
 verified 26 thread deltas
 Full log and unstaged lift.py diff verified
 ```
+
+## Stage 1 | Recorded driving and WebGL2
+
+The capture build archives the checked-in native renderer, scales full-size color and depth targets, viewports and blits to the drawable, and leaves source textures and auxiliary targets intact. The truck accelerates past traffic and the sidewalk. Check [start](.bench/capture/shot-5100.ppm), [middle](.bench/capture/shot-5250.ppm) and [end](.bench/capture/shot-5400.ppm). The [native log](.bench/capture/run.log) gives each frame's ID, draw packets, texture uploads, uncompressed payload bytes, file size and dictionary size. The local trace starts with resource/state history without earlier draws and clears. A warmup precedes timing. Repeated geometry uses exact byte equality and is expanded and uploaded again on replay.
+
+The browser runs the archived renderer.cpp and sm3.hpp adapted to GLSL ES via web.py and compiled with Emscripten. A producer worker feeds shared frame slots to the render worker. CPU is worker elapsed time from copying a ready slot through submission and flush, including stalls, excluding fetch, query polling and screenshots. GPU is EXT_disjoint_timer_query_webgl2 elapsed time. Screenshots are read after the last submission. Filtering can differ for single-level compressed textures and clamp-to-border. The comparison checks the final frame, not pixel identity throughout the sequence. Statistics reuse [nfsu2-web](https://github.com/th0mk/nfsu2-web/blob/9e0230212776f6c9a4d0db30c1963e9730138553/web/tools/stats.mjs) with [MIT notices](measure/replay/LICENSE.nfsu2-web).
+
+```sh
+setsid --fork --wait prlimit --as=3221225472 bash measure/replay/capture.sh
+bash measure/replay/drive.sh capture
+setsid --fork --wait prlimit --as=6442450944 bash measure/replay/build-web.sh
+python3 measure/replay/bench.py capture gl1 51 300
+python3 measure/replay/check.py capture gl1
+```
+
+[WebGL2 samples](.bench/gl1/result.json) and [image](.bench/gl1/5400.png) are local. Both p95 limits were exceeded. Try WebGPU on this same trace before stopping.
+
+```text
+captured 451 measured 300 range 5101 5400
+draw packets, texture uploads, payload bytes, trace bytes 492049 7 3435424466 676555852
+texture upload frames 5104 5298 5315 5363 5368 5378
+{'info': {'device': 'ANGLE (Intel, Mesa Intel(R) Iris(R) Xe Graphics (TGL GT2), OpenGL ES 3.2)', 'timer': True, 'bc': True, 'float': True, 'isolated': True}, 'disjoint': False, 'cpu': {'n': 300, 'mean': 21.942283333282298, 'p50': 19.489999999757856, 'p95': 38.21750000016764, 'p99': 45.056900000367285, 'max': 83.3500000005588}, 'gpu': {'n': 300, 'mean': 19.28484483666666, 'p50': 16.655833, 'p95': 30.802976450000003, 'p99': 37.23275175, 'max': 69.352656}}
+cpu p95 ms 38.21750000016764
+gpu p95 ms 30.802976450000003
+final RGB (540, 960, 3) mean absolute error 0.10648598251028807 p99 1.0 max 233.0
+errors 0
+```

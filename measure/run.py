@@ -17,6 +17,10 @@ shutil.copytree('Ubisoft',dest/'Ubisoft')
 env = dict(DSF_TEST='1050 Return 8 1250 Return 8 1550 Return 8 2540 Left_Shift 12 2670 Up 500',
            DSF_SKIP_MOVIES='1', DSF_HIDDEN='1', DSF_MUTE='1', DSF_CAPTURE='shot',
            DSF_CAPTURE_EVERY='50', FIRST_SHOT='2400', STOP_FRAME='2910')
+if 'TRACE_FIRST' in os.environ:
+    (dest/'trace').mkdir()
+    env.update(DSF_TEST=os.environ["DRIVE_KEYS"],FIRST_SHOT='3700',STOP_FRAME=os.environ["TRACE_LAST"],
+               TRACE_FIRST=os.environ['TRACE_FIRST'],TRACE_LAST=os.environ['TRACE_LAST'])
 if 'NO_VSYNC' in os.environ:
     env['vblank_mode']='0'
     ini=dest/'Ubisoft/Driver San Francisco/graphics.ini'
@@ -35,6 +39,6 @@ if 'PROFILE' in os.environ:
         '            thread_stats.profile(game,renderer,int(os.environ["BEGIN"]),int(os.environ["END"]))\n'+old))
 with (dest/'run.log').open('w') as log:
     print(env,file=log,flush=True)
-    result = subprocess.run(['timeout','-k','3','125','python3','native-port/play.py'],
+    result = subprocess.run(['timeout','-k','3','210','python3','native-port/play.py'],
                             cwd=dest,env={**os.environ,**env},stdout=log,stderr=log)
     print(result.returncode,file=log)
