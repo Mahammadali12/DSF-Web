@@ -1,0 +1,24 @@
+"""Run from the game root. Each invocation gets private profile and controls."""
+from pathlib import Path
+import os, shutil, subprocess, sys
+
+root = Path.cwd()
+dest = root/'.bench'/sys.argv[1]
+dest.mkdir(mode=0o700)
+bin_dir = dest/'native-port'
+bin_dir.mkdir()
+for name in ['renderer','peloader','play.py']:
+    shutil.copy2(root/'.bench/src/native-port'/name, bin_dir/name)
+for name in ['Driver.exe','Common','Input','Install','Locale','bin','gameconfig.txt',
+             'OnlineConfig.ini','orbit_api.ini','media']:
+    (dest/name).symlink_to(root/name)
+shutil.copy2('actions.ctrl',dest)
+shutil.copytree('Ubisoft',dest/'Ubisoft')
+env = dict(DSF_TEST='1050 Return 8 1250 Return 8 1550 Return 8 2540 Left_Shift 12 2670 Up 500',
+           DSF_SKIP_MOVIES='1', DSF_HIDDEN='1', DSF_MUTE='1', DSF_CAPTURE='shot',
+           DSF_CAPTURE_EVERY='50', FIRST_SHOT='2400', STOP_FRAME='2910')
+with (dest/'run.log').open('w') as log:
+    print(env,file=log,flush=True)
+    result = subprocess.run(['timeout','-k','3','125','python3','native-port/play.py'],
+                            cwd=dest,env={**os.environ,**env},stdout=log,stderr=log)
+    print(result.returncode,file=log)
