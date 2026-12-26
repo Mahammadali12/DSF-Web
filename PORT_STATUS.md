@@ -388,3 +388,122 @@ User accepted the gate. Sensitivity using the whole Present thread from .bench/a
 - Main + Present + releasing worker in series = (2.879682 + 5.527535 + 0.033140) × 3.763 = 31.8 ms. This would fail the 25 ms gate.
 
 Preserving overlap matters. These are serial cost scenarios, not observations of the full Wasm game.
+
+## Stage 3. Thread risk gate
+
+**PASS on the browser toy in two fresh Chrome profiles. Stop here.** The accepted Stage 2 risk and waived Stage 1 failure stand. No Stage 4 work.
+
+### Reproduction
+
+Use the Stage 2 local lift, native worker trace and upload audit. Fresh run directories must be unused. The sandbox requires host execution for Chrome. Builds use the Emscripten SDK, two compiler/Binaryen jobs and a 6 GiB address space limit outside the session. The generated shards, PE-derived table dimensions, Wasm module and raw traces remain local. The nfsu2-web license is verified against measure/replay/LICENSE.nfsu2-web.
+
+```sh
+mkdir -p .bench/stage3
+setsid --fork --wait prlimit --as=6442450944 bash measure/threads/build.sh >.bench/stage3/build.log 2>&1
+python3 measure/threads/run.py final1 && python3 measure/threads/run.py final2
+for name in final1 final2; do
+  python3 measure/threads/report.py "$name" >.bench/stage3/$name/summary
+  cat .bench/stage3/$name/summary
+done
+magick -font 'DejaVu-Sans' .bench/stage3/final1/timeline.svg .bench/stage3/final1/timeline.png
+```
+
+### What ran
+
+- Emscripten pthreads, shared Wasm memory, COOP/COEP, game main proxied to a worker. Blocking on the browser main thread is disabled. The page measures a 5 ms heartbeat, splitting startup from active testing at a main-thread marker. The server binds to loopback and records final results. It carries no per-frame traffic.
+- The stress phase suspends a lifted matrix caller inside a nested call. A second pthread uses its own guest CPU and stack to execute the vector callee through the shared dispatch table. The other three nested calls use local indirect dispatch. Each round validates every matrix element, return pointer and stack state. Two threads increment an atomic and a separately protected counter under a recursive mutex. Monotonic event sequences use acquire/release plus Wasm wait/notify, with a 5 s timeout. The server spins on an atomic consumption acknowledgment with a short timed fallback. Counts of actual waits and notifications can differ because a predicate can already be satisfied or a thread can recheck it. All sequences completed and both counters matched. Raw stress columns are iterations, protected, atomic, caller and server blocked rounds, request and reply notify counts, spin iterations, fallback waits and total ms.
+- The direct baseline retains four original calls from the Stage 2 matrix lift. The indirect variant routes those same calls through the MIT dispatch mechanism. The selector derives the target and text range from the lift and PE, validates the table and aborts on missing dispatch. The generated Wasm disassembly confirms actual direct and indirect calls. Local timings include amortized caller work. The separate cross-thread comparison changes only the remote dispatch across alternating batches. Each reported round includes one remote call, three other local indirect calls, synchronization and checks. Scheduling noise is larger than the small local dispatch difference.
+- The frame phase runs six pthreads. Present requests a main-thread handoff. Main acknowledges, assigns one polling worker and runs independent lifted work. Present waits for that worker, verifies its result, then runs its own lifted work and publishes to the render consumer. The worker schedule repeats the 149 complete Stage 2 intervals with TIDs mapped to slots in ascending order. Each idle worker polls after a 1 ms Wasm timed wait. Work amounts are synthetic fixed loops, not a simulation of the full game's CPU load. Timeline overlap is the intersection of the measured lifted work intervals only. It does not establish simultaneous CPU residency during every instant of the intersection.
+- A three-slot single-producer/single-consumer ring uses the exact 300 captured arena lengths from Stage 1, with a changing deterministic payload. The consumer checks sequence, length and every word before releasing each slot. The measured ring cost includes reserving space, writing the header and payload, publishing and releasing. The consumer reads in place. Generation, full validation and consumer wake latency are reported separately. No GPU submission is included. Four extra publications deliberately stall the consumer after the measured window. The fourth encounters a full ring and waits until a slot is released. No torn read, lost update, timeout, missing target or deadlock occurred.
+- Each run directory holds result (raw per-batch, per-sleep and per-frame records), browser (heartbeat and long tasks), timeline.csv (ms), timeline.svg and summary. The SVG shows the first sequence covering all three workers plus one frame. Percentiles use nearest rank. Wake latency runs from immediately before signaling to the first timestamp after a blocked wait. Job pickup runs from assignment to polling detection. The cross-worker clock uses Emscripten's time origin plus performance.now(). Raw readings include minima down to −0.005127 ms due to clock granularity. Treat differences around 5 microseconds as unresolved. Sleep duration includes timer overshoot. Neither run had a sleep over 1.5 ms.
+- Both runs completed one million nested calls, then additional matched dispatch batches. Both have positive overlap on all 300 frames. Startup heartbeat gaps reached 46.160 and 54.220 ms. Active maxima were 7.440 and 6.905 ms, with no reported long tasks. The full-game scheduling and WebGPU interaction remain open risks.
+
+### Raw build and measurement output
+
+```text
+trace worker IDs [30845, 30846, 30847] repeating period 149 sizes 300 mean 10916289.546666667 max 16506076
+vector target 0x408f70 caller sub_0040a5d0 text 0x401000 10252657
+Google Chrome 159.0.8154.112
+final1
+Wasm direct / indirect / server indirect / server atomic loads / publish copies 4 4 1 6 1
+stress 1000000 2000000 2000000 538458 993365 993365 538461 184567844 436 2141.655029
+stress us/round including matrix, nested RPC, locks and correctness checks 2.1416550290000003
+combined 1294912 2589824 2589824
+worker 0 194 2075
+worker 1 50 2079
+worker 2 56 2079
+ns per inner call including amortized lifted caller
+metric n mean p50 p95 p99 max min
+direct                         9 35.465022 35.353004 36.268496 36.268496 36.268496 34.732744
+indirect                       9 37.944565 37.594233 39.357693 39.357693 39.357693 36.525539
+median ratio 1.0633956897907955 delta ns 2.2412281036376953
+us per full round, only remote vector dispatch varied
+direct RPC                     9 2.333545 2.190545 2.970889 2.970889 2.970889 1.793221
+indirect RPC                   9 2.317707 2.184451 3.625482 3.625482 3.625482 1.502082
+remote median ratio 0.9972177682446697
+browser isolated True long tasks []
+bytes 3274886864 mean 10916289.546666667 full 0.0 max occupancy before write 0.0 pressure wait ms 4.594971000000442
+ms n mean p50 p95 p99 max min
+browser interval            1097 5.031477 5.000000 5.100000 5.250000 46.160000 1.345000
+active browser interval     1091 4.997580 5.000000 5.095000 5.235000 7.440000 2.550000
+sleep(1)                    6233 1.068704 1.064941 1.094971 1.159912 1.340088 1.004883
+sleep >1.5ms 0 >2ms 0
+main wake                    300 0.051782 0.034913 0.129883 0.139893 0.159912 0.009765
+Present wake                 300 0.012361 0.005127 0.055175 0.070069 0.080078 -0.005127
+poll latency                 300 0.509555 0.490235 0.990234 1.050293 1.140137 0.000244
+worker -> Present            300 0.026595 0.009765 0.094971 0.114746 0.119873 -0.005127
+render wake                  300 0.049028 0.030030 0.120117 0.139892 0.145019 0.010010
+mainWork                     300 3.534309 3.244873 5.114990 5.350097 5.405030 3.025147
+presentWork                  300 4.166367 3.929931 5.434814 5.659912 5.750000 3.305176
+overlap                      300 2.938853 2.725098 4.679932 5.194824 5.329834 1.820069
+handoff                      300 0.064990 0.044922 0.159912 0.185058 0.190186 0.010010
+jobWait                      300 0.586702 0.584961 1.080078 1.169922 1.199952 0.054932
+fill                         300 1.215508 1.074951 2.039795 2.425049 2.649903 0.714844
+copy                         300 1.307628 1.194824 2.165039 2.584961 2.729980 0.979980
+sync                         300 0.007299 0.005127 0.015137 0.025146 0.094970 0.000000
+ring                         300 1.314927 1.199952 2.189941 2.584961 2.734863 0.979980
+validate                     300 2.485880 2.465088 2.955078 3.449951 3.739990 1.960205
+elapsed                      300 7.347564 7.064942 9.165039 9.975098 10.000000 6.024902
+overlap positive 300 of 300
+final2
+Wasm direct / indirect / server indirect / server atomic loads / publish copies 4 4 1 6 1
+stress 1000000 2000000 2000000 291404 995971 995971 291405 129434738 350 1830.140137
+stress us/round including matrix, nested RPC, locks and correctness checks 1.8301401370000001
+combined 1294912 2589824 2589824
+worker 0 194 2084
+worker 1 50 2088
+worker 2 56 2089
+ns per inner call including amortized lifted caller
+metric n mean p50 p95 p99 max min
+direct                         9 34.487030 34.332275 35.438221 35.438221 35.438221 33.426563
+indirect                       9 36.685676 36.725775 37.765596 37.765596 37.765596 35.848469
+median ratio 1.0697157222222222 delta ns 2.3934993743896484
+us per full round, only remote vector dispatch varied
+direct RPC                     9 1.587793 1.493827 1.945496 1.945496 1.945496 1.430973
+indirect RPC                   9 1.687724 1.628116 2.055675 2.055675 2.055675 1.405031
+remote median ratio 1.0898961440178563
+browser isolated True long tasks []
+bytes 3274886864 mean 10916289.546666667 full 0.0 max occupancy before write 0.0 pressure wait ms 4.80004899999949
+ms n mean p50 p95 p99 max min
+browser interval             996 5.047239 5.000000 5.095000 5.240000 54.220000 0.145000
+active browser interval      988 4.997034 5.000000 5.090000 5.190000 6.905000 0.145000
+sleep(1)                    6261 1.067857 1.064941 1.090088 1.160156 1.395020 1.010010
+sleep >1.5ms 0 >2ms 0
+main wake                    300 0.048168 0.034912 0.119873 0.134766 0.149902 -0.005127
+Present wake                 300 0.026060 0.015137 0.070068 0.094970 0.100098 0.004883
+poll latency                 300 0.536041 0.540039 1.020264 1.045166 1.095214 0.005371
+worker -> Present            300 0.029556 0.010010 0.094971 0.109863 0.165039 -0.005127
+render wake                  300 0.050773 0.040039 0.120117 0.130127 0.160156 0.005127
+mainWork                     300 3.565114 3.300049 4.959961 5.214844 5.405030 3.064942
+presentWork                  300 4.057471 3.944824 5.075196 5.704834 5.989990 3.304931
+overlap                      300 2.922040 2.789795 4.260010 4.864990 5.319824 2.040039
+handoff                      300 0.075010 0.055176 0.165039 0.185059 0.200196 0.010010
+jobWait                      300 0.605101 0.614990 1.090088 1.155029 1.210206 0.020020
+fill                         300 1.292643 1.080078 2.579834 3.215088 3.590088 0.645019
+copy                         300 1.338285 1.264892 1.979981 2.604981 2.875000 0.984864
+sync                         300 0.007524 0.005127 0.015137 0.020263 0.074951 0.000000
+ring                         300 1.345810 1.270020 1.989990 2.614990 2.879883 0.995118
+validate                     300 2.720714 2.559815 3.880127 4.289795 4.464844 2.104981
+elapsed                      300 7.374983 7.155029 9.205078 9.510010 10.819824 5.840088
+overlap positive 300 of 300
+```

@@ -1,0 +1,29 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Thread measurement</title>
+<script>
+const started=performance.now(), heartbeat=[],longTasks=[];
+let last=started,done=false;
+function tick(){
+  const t=performance.now();heartbeat.push(t-last);last=t;
+}
+const timer=setInterval(tick,5);
+const observer=new PerformanceObserver(list=>longTasks.push(...list.getEntries().map(e=>[e.startTime,e.duration])));
+observer.observe({type:'longtask'});
+const send=(path,body)=>fetch(path,{method:'POST',body});
+function fail(text){if(!done){done=true;send('error',String(text))}}
+window.onerror=(m,f,l)=>fail([m,f,l].join(' '));
+window.onunhandledrejection=e=>fail(e.reason);
+if(!crossOriginIsolated || typeof SharedArrayBuffer==='undefined')fail('missing cross-origin isolation');
+let active;
+globalThis.beginTest=()=>{tick();active=heartbeat.length};
+globalThis.finishTest=async data=>{
+  tick(); clearInterval(timer);
+  const meta={crossOriginIsolated,heartbeat,active,longTasks,elapsed:performance.now()-started};
+  await send('browser',JSON.stringify(meta));
+  done=true;
+  await send('result',data);
+};
+var Module={onAbort:fail,printErr:t=>{console.error(t);send('log',t+'\n')}};
+</script>
+<script src="thread.js"></script>
