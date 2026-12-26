@@ -4,7 +4,7 @@
 
 Stage 0 was accepted by the user. The earlier measurements labelled high draw counts as driving. A new pilot showed the Shift selector over the street at those counts. The old figures are historical only. Use the HUD-verified windows below. Keep game data, profiles, generated code and traces local under the ignored `.bench/`. Keep the WAT translator and JS runtime unchanged.
 
-The target is entirely client-side driving for five minutes at 960×540, p95 frame time ≤33.3 ms in three fresh runs. The next gate is Stage 1. Replay at least 300 consecutive driving frames with buffer and texture uploads in a browser worker. Compare the image and require CPU p95 ≤15 ms and GPU p95 ≤25 ms. If over budget try WebGPU with sm3.mjs, report both, then wait. Stage 2 is on hold. Its replacement gate uses measured real main-thread work in ms multiplied by Wasm time divided by original machine-code time on identical inputs, with a limit of 25 ms.
+The target is entirely client-side driving for five minutes at 960×540, p95 frame time ≤33.3 ms in three fresh runs. Stopped at the Stage 1 gate. Both backends exceeded the CPU limit. See [all local evidence](.bench/evidence.html). Replay at least 300 consecutive driving frames with buffer and texture uploads in a browser worker. Compare the image and require CPU p95 ≤15 ms and GPU p95 ≤25 ms. If over budget try WebGPU with sm3.mjs, report both, then wait. Stage 2 is on hold. Its replacement gate uses measured real main-thread work in ms multiplied by Wasm time divided by original machine-code time on identical inputs, with a limit of 25 ms.
 
 ## 0b.1 | Fresh driving runs
 
@@ -97,7 +97,7 @@ leader 19334 total 2.967908 measured wait APIs 0.042864 unclassified 2.925044 ms
 
 ## 0b.3 | VSync
 
-The baseline already had SDL swap interval zero until the last replay event. The comparison also sets Mesa vblank_mode=0 and VSync=0 in the private graphics.ini. The uncapped test exceeded the baseline, though the spread limits attribution. There is no exposed separate frame cap setting in that file. No internal limiter patch was attempted. The [offcpu profile](.bench/offcpu/run.log) is separate from the [off run](.bench/off/run.log) used for FPS.
+The baseline already had SDL swap interval zero until the last replay event. The comparison also sets Mesa vblank_mode=0 and VSync=0 in the private graphics.ini. The VSync-off test exceeded the baseline, though the spread limits attribution. There is no exposed separate frame cap setting in that file. No internal limiter patch was attempted. The [offcpu profile](.bench/offcpu/run.log) is separate from the [off run](.bench/off/run.log) used for FPS.
 
 ```sh
 NO_VSYNC=1 PROFILE=1 python3 measure/run.py offcpu  # WAITS build
@@ -160,7 +160,7 @@ python3 measure/replay/bench.py capture gl1 51 300
 python3 measure/replay/check.py capture gl1
 ```
 
-[WebGL2 samples](.bench/gl1/result.json) and [image](.bench/gl1/5400.png) are local. Both p95 limits were exceeded. Try WebGPU on this same trace before stopping.
+[WebGL2 samples](.bench/gl1/result.json) and [image](.bench/gl1/5400.png) are local. Both p95 limits were exceeded. The WebGPU comparison below uses the same trace.
 
 ```text
 captured 451 measured 300 range 5101 5400
@@ -170,5 +170,31 @@ texture upload frames 5104 5298 5315 5363 5368 5378
 cpu p95 ms 38.21750000016764
 gpu p95 ms 30.802976450000003
 final RGB (540, 960, 3) mean absolute error 0.10648598251028807 p99 1.0 max 233.0
+errors 0
+```
+
+## Stage 1 gate | Stop and wait
+
+**Over budget.** WebGPU cleared the GPU limit and exceeded the CPU submission limit. WebGL2 exceeded both. No Stage 2 work has started. Keep the revised Stage 2 gate at the top of this file. The browser measurements are renderer replay, not a five-minute game benchmark.
+
+The WebGPU run used the Intel Vulkan driver to match the WebGL2 hardware. Chrome required explicit WebGPU flags for this test. The compiled C++ frontend reconstructs packets and stages geometry and constants. The JS bindings issue WebGPU calls and build pipelines using a private copy of sm3.mjs with integer loop support added for this trace. The game JS runtime is unchanged. WebGPU CPU elapsed time runs from encoder creation and packet copy through queue submission. Timestamp queries bracket the GPU upload copies and rendering. The final readback is outside timing. The two APIs can stall differently. Neither CPU figure includes network fetch, waiting for a free timing slot, or game simulation.
+
+The replay is specific to these observed commands. WebGPU starts with resource history and ignores pre-roll color fills and blits, uses full-surface blits during driving and approximates sampling and HUD state. The measured draw and texture counts agree with the native capture. Final images are visually close with localized differences. No claim of an exact match across all frames. See [WebGPU samples](.bench/gpu3/result.json), [worker log](.bench/gpu3/log) and [image](.bench/gpu3/5400.png). Use fresh output directory names when rerunning the harness. The local evidence page is generated for the original run names.
+
+```sh
+setsid --fork --wait prlimit --as=6442450944 bash measure/replay/build-gpu.sh
+VK_DRIVER_FILES=/usr/share/vulkan/icd.d/intel_icd.x86_64.json CHROME_FLAGS="--headless=new --enable-unsafe-webgpu --enable-features=Vulkan --use-angle=gl" python3 measure/replay/bench.py capture gpu3 51 300 gpu
+python3 measure/replay/check.py capture gpu3
+python3 measure/evidence.py
+```
+
+```text
+captured 451 measured 300 range 5101 5400
+draw packets, texture uploads, payload bytes, trace bytes 492049 7 3435424466 676555852
+texture upload frames 5104 5298 5315 5363 5368 5378
+{'info': {'device': 'intel gen-12lp', 'timer': True}, 'stats': {'draws': 492049, 'skipped': 0, 'pipelines': 211, 'groups': 2372, 'uploads': 7}, 'cpu': {'n': 300, 'mean': 12.470216666689764, 'p50': 12.275000000372529, 'p95': 15.41599999917671, 'p99': 17.272099999561902, 'max': 23.37000000011176}, 'gpu': {'n': 300, 'mean': 7.819149726666668, 'p50': 7.5523745, 'p95': 10.5776625, 'p99': 13.69336499, 'max': 13.961736}}
+cpu p95 ms 15.41599999917671
+gpu p95 ms 10.5776625
+final RGB (540, 960, 3) mean absolute error 0.23490869341563786 p99 3.0 max 233.0
 errors 0
 ```
