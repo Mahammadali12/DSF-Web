@@ -9,8 +9,10 @@ start,end=pre[-1],post[0]
 frames=cfg['end']-cfg['begin']
 scale=1e6*frames
 log=(d/'run.log').read_text()
-base,size,entry=[int(x,16) for x in re.search(r'imagebase=(\w+) size=(\w+) entry=(\w+)',log).groups()]
+base,size,entry_rva=[int(x,16) for x in re.search(r'imagebase=(\w+) size=(\w+) entry=(\w+)',log).groups()]
 starts={int(t):int(a,16) for t,a in re.findall(r'tid=(\d+) start=(\w+)',log)}
+entry=base+entry_rva
+assert entry==int(re.search(r'jumping to entry point (\w+)',log)[1],16)
 starts[pid]=entry
 Event=collections.namedtuple('Event','time cpu tid op key pc arg')
 events=sorted(Event(*e) for e in struct.iter_unpack('<QQ5I',(d/'events.bin').read_bytes()))

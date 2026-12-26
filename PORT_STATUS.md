@@ -220,7 +220,7 @@ PYTHONPATH=.bench/deps driver-wasm-port/.venv/bin/python measure/path/hot.py all
 frame range 2651 2800 leader 30844 wall ms/f 14.24710066 outside interval 12
 thread changes set() untracked set()
 TID Start CPU/f offCPU/f ready/f PE nonPE top PCs(samples)
-30844 0082fbd0 2.879682 11.367419 0.015727 1283 11 00bdd0d4(24) 00bb5c0e(24) 00baee24(21)
+30844 00c2fbd0 2.879682 11.367419 0.015727 1283 11 00bdd0d4(24) 00bb5c0e(24) 00baee24(21)
 30845 00922c90 2.564729 11.682372 0.046975 1114 15 0040b1f1(41) 0040b1ef(41) 00bc6ed2(37)
 30846 00922c90 2.060964 12.186137 0.036651 888 16 0040b1ef(64) 0040b1f1(61) 0040b1e7(29)
 30847 00922c90 2.094386 12.152714 0.056705 905 13 0040b1f1(64) 0040b1ef(62) 0040b1e7(32)
@@ -320,7 +320,7 @@ All times per frame below are ms. Off CPU is elapsed minus scheduler runtime, in
 
 | TID | Start | CPU | Off CPU | Wait APIs | Ready | Top sampled IPs (hits), * outside PE |
 |---:|---|---:|---:|---:|---:|---|
-| 30844 | 0082fbd0 | 2.8797 | 11.3674 | 11.3246 | 0.0157 | `00bdd0d4(24) 00bb5c0e(24) 00baee24(21)` |
+| 30844 | 00c2fbd0 | 2.8797 | 11.3674 | 11.3246 | 0.0157 | `00bdd0d4(24) 00bb5c0e(24) 00baee24(21)` |
 | 30845 | 00922c90 | 2.5647 | 11.6824 | 11.6983 | 0.0470 | `0040b1f1(41) 0040b1ef(41) 00bc6ed2(37)` |
 | 30846 | 00922c90 | 2.0610 | 12.1861 | 12.2183 | 0.0367 | `0040b1ef(64) 0040b1f1(61) 0040b1e7(29)` |
 | 30847 | 00922c90 | 2.0944 | 12.1527 | 12.1876 | 0.0567 | `0040b1f1(64) 0040b1ef(62) 0040b1e7(32)` |
@@ -507,3 +507,70 @@ validate                     300 2.720714 2.559815 3.880127 4.289795 4.464844 2.
 elapsed                      300 7.374983 7.155029 9.205078 9.510010 10.819824 5.840088
 overlap positive 300 of 300
 ```
+
+## Stage 4a. Whole-image discovery
+
+Stage 3 accepted by the user. Stop after the 4a commit. Parts 4b, 4c and 4d remain separate stops. The 60 FPS gate applies to 4d. No code lifting, compilation or replacement was attempted in 4a.
+
+**61,644 candidate function and handler entries. 9,723,337 unique instruction bytes. 454 unresolved indirect jumps.** See .bench/4a/unresolved_jumps.tsv for the complete list with VA, instruction bytes, operand, class, owning entry or entries and evidence. All addresses are image VAs unless designated otherwise. The raw map and derived tables stay local.
+
+The earlier thread tables have been regenerated with the leader VA corrected. The loader reports the PE entry RVA in its header line, then logs the actual VA at the transfer. The reader adds the image base and checks that transfer. The leader address was the only difference in the CPU report. No CPU times changed.
+
+### Commands
+
+Use the existing driver-wasm-port Python environment with iced-x86 and pefile, the Stage 2 Capstone installation and pinned nfsu2-web MIT checkout, and the all2 profiling run. REA's native analysis provider was unavailable. The local scanner uses iced-x86 with the MIT lift.py switch recognizer and checks FF transfers independently with Capstone. run.sh checks the MIT license against the retained notice.
+
+```sh
+mkdir -p .bench/4a
+python3 measure/path/table.py all2 >.bench/4a/table.md
+python3 measure/path/summary.py all2 >.bench/4a/cpu-summary
+grep -E 'imagebase=|jumping to entry point' .bench/all2/run.log
+setsid --fork --wait prlimit --as=3221225472 bash measure/discovery/run.sh >.bench/4a/scan.log 2>&1
+cat .bench/4a/scan.log
+sha256sum .bench/4a/{map.bin,functions.tsv,blocks.tsv,unresolved_jumps.tsv,indirect_jumps.tsv,switches.tsv,issues.tsv} >.bench/4a/inventory.sha256
+setsid --fork --wait prlimit --as=3221225472 bash measure/discovery/run.sh >.bench/4a/repeat.log 2>&1
+sha256sum -c .bench/4a/inventory.sha256
+```
+
+```text
+[loader] imagebase=0x00400000 size=0x019c0000 entry=0x0082fbd0
+[loader] jumping to entry point 0x00c2fbd0
+primary roots 3178 instructions 98163 covered 291792 switches 24 jumps 53
+pointers roots 53355 instructions 2550548 covered 8605799 switches 930 jumps 1412
+residual roots 62309 instructions 2893437 covered 9722303 switches 1025 jumps 1544
+possible-cases roots 62310 instructions 2893806 covered 9723337 switches 1025 jumps 1560
+jump classes Counter({'register': 401, 'IAT': 88, 'indexed': 35, 'memory': 9, 'absolute': 2})
+case labels excluded from heuristic roots 666
+image c79987b0548f7130337c3f295c8fe269e120ceddad55c1159e6f5cbc6aa26616 section b'.text' 00401000 00dc8171 exclusive 10252657
+accepted starts 61644 roles {'heuristic': 5708, 'pointer': 24105, 'call': 29943, 'entry/export/TLS/thread': 153, 'handler/funclet': 1735} rejected 666
+blocks 423535 shared blocks 1179 shared bytes 20300 cross-root edges 2909 unowned blocks 0
+EH records 504 thread starts 4
+indirect calls 18719 indirect jumps 1560 classes {'register': 401, 'guarded-table': 1018, 'indexed': 35, 'memory': 9, 'alternate-entry': 7, 'IAT': 88, 'absolute': 2} unresolved jumps 454
+unique instruction bytes 9723337 percent 94.837241 table bytes 70278 remaining {'possible-CC-padding': 427224, 'possible-alignment': 15018, 'unknown': 16800}
+counts.tsv unique 2635 missing 0
+roots.txt unique 330 missing 0
+observed.txt unique 5561 missing 0
+elapsed=13.73 seconds peak=524372 KiB
+Capstone exact match jumps 1560 calls 18719 table payloads checked 1025
+instruction boundaries checked 2893806
+issues {'external-root-export': 1, 'unconfirmed-FuncInfo': 2, 'breakpoint-or-padding': 196, 'call-pop-or-next': 10, 'explicit-breakpoint': 2, 'terminal': 17, 'possible-biased-table': 4, 'rejected-root': 666}
+exception_map {'FuncInfo': 504, 'catch': 68, 'unwind': 1180, 'metadata-load': 504}
+residual_ff {'alignment': 57, 'unclassified': 6}
+pointer_status {'root': 26527, 'instruction': 1020, 'interior': 2163, 'unknown': 116, 'table': 12}
+.bench/4a/map.bin: OK
+.bench/4a/functions.tsv: OK
+.bench/4a/blocks.tsv: OK
+.bench/4a/unresolved_jumps.tsv: OK
+.bench/4a/indirect_jumps.tsv: OK
+.bench/4a/switches.tsv: OK
+.bench/4a/issues.tsv: OK
+```
+
+### Interpreting the inventory
+
+- The PE has one executable section. The denominator is its virtual size. Alignment and embedded tables are included in that denominator. Unique bytes count instruction spans once even when multiple roots share a tail. The partition check accounts for the entire section. The four scan checkpoints count provisional roots before removing switch labels. The final role breakdown assigns one role per entry, preserving multiple sources in functions.tsv and evidence.tsv.
+- There is no authoritative symbol count. Initial roots include PE metadata, recorded thread starts, MSVC unwind and catch entries and prolog patterns. Closure follows calls, branches and switch cases. Pointer and residual passes include candidate callbacks, adjacent routines and weaker padding or prologue heuristics. Even direct calls may originate in speculative paths. A candidate is neither proof of a function boundary nor evidence that it executed. No historical block list or sampled IP was used to force a boundary.
+- blocks.tsv gives exclusive ends, outgoing addresses and owners. edges.tsv lists direct transfers. shared_blocks.tsv and boundary_edges.tsv retain shared tails and potential transfers between entries rather than merging functions by address order. The block walk stops at another selected root. possible_cases.tsv contains provisional labels from unbounded indexed dispatch, including biased and backward tables. Those edges aid discovery only. Never hard-code an unproved target set. An indirect jump needs a runtime fallback even when a local guard was found.
+- indirect_jumps.tsv includes all decoded indirect jumps. The final unresolved count includes seven alternate-entry sites with a bounded path. switches.tsv records guard sites, table ranges and ordered labels. The earlier jump classes line groups every recognized switch before the alternate-entry audit. Import thunks identify an IAT slot. indirect_calls.tsv is separate. Every decoded indirect site was independently checked at the selected instruction boundaries. Table payloads were compared with the PE and every bounded case destination had to start an instruction.
+- exception_map.tsv records validated MSVC FuncInfo structures, actions and metadata loads. This does not validate runtime unwinding. pointer_candidates.tsv and pointer_status.tsv preserve raw references, including interior or data values. issues.tsv retains ambiguous stops, rejected roots, breakpoint entries and other exceptional cases. An explicit breakpoint and possible resume edge must retain trap behavior.
+- residual_ranges.tsv separates probable CC padding, alignment and unclassified ranges. residual_ff.tsv also lists potential indirect opcode bytes in these ranges. Six occur in unclassified spans. There is insufficient evidence to count them as instructions. Static decoding cannot rule out further callbacks, unobserved indirect targets, embedded data that decodes as instructions or runtime-generated code. observation_misses.tsv compares instruction starts with the native profile and prior address lists.
