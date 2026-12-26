@@ -35,7 +35,7 @@ const canvas=direct?element.transferControlToOffscreen():{width:element.width,he
 const output=direct?null:element.getContext('2d',{alpha:false});
 worker.postMessage({kind:'start',canvas,direct},direct?[canvas]:[]);
 controls(worker);
-worker.onerror=e=>stop(e.message);
+worker.onerror=e=>{const error=e.message||'Worker could not load. Check server logs.';stop(error);window.dsf={error}};
 worker.onmessage=({data})=>{
     if(data.pixels){
         output.putImageData(new ImageData(new Uint8ClampedArray(data.pixels),canvas.width,canvas.height),0,0);

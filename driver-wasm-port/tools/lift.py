@@ -492,6 +492,7 @@ import os
 FAST=os.environ.get('GENERIC')!='1'
 FUSE=os.environ.get('FUSE','1')!='0'
 EDGES={}
+TABLES=set()
 ROOTS=[0x5b7dbf,0xbc72d0,0xbc6fa0,0xbc6ec0,0xbc79e0,0x408860,0x4088e0,0x408a30,0x408b80,entry]
 # Initializer arrays in this build. Only original guest control flow invokes them.
 ROOTS += [word(p) for a,b in ((0xdd63a0,0xdd63bc),(0xdc9664,0xdd6398)) for p in range(a,b,4) if lo<=word(p)<hi]
@@ -516,6 +517,10 @@ def block(start):
         if i.ip==0xbc7314 and FAST:lines.append('(call $prefix)')
         lines.append(s)
         if i.flow_control!=F.NEXT:
+            if (i.mnemonic==Mnemonic.JMP and i.op0_kind==K.MEMORY and
+                not i.memory_base and i.memory_index and i.memory_index_scale==4 and
+                lo<=i.memory_displacement<hi):
+                TABLES.add((i.ip,i.memory_displacement))
             if FUSE and i.op0_kind==K.NEAR_BRANCH32:
                 if i.flow_control==F.UNCONDITIONAL_BRANCH:
                     EDGES[start]=(s,(i.near_branch_target,),None)
@@ -544,6 +549,19 @@ def expand(queue,known,cap,failures):
         q.extend(edges)
     return compiled
 
+def switch_roots():
+    # MSVC absolute indexed jumps. Adjacent tables can share a contiguous
+    # run of local targets. Keep the actual indexed load and jump at runtime.
+    targets=set()
+    for pc,table in sorted(TABLES):
+        run=[]
+        for p in range(table,min(table+4096,hi-3),4):
+            va=word(p)
+            if not lo<=va<hi or abs(va-pc)>0x10000:break
+            run.append(va)
+        if len(run)>=2:targets.update(run)
+    return targets
+
 def compile_image(extra=(),limit=55000):
     known=set()
     failures={}
@@ -551,6 +569,11 @@ def compile_image(extra=(),limit=55000):
     # Grow monotonically. Each newly observed target has a separate frontier.
     for token in OBSERVED.read_text().split():
         compiled.update(expand([int(token,16)],known,BATCH,failures))
+    # Expand last so speculative roots cannot crowd out profiled code.
+    switches=switch_roots()-known
+    extra_blocks=expand(sorted(switches),known,max(12000,len(switches)),failures)
+    compiled.update(extra_blocks)
+    print(f'Added {len(switches)} switch targets, {len(extra_blocks)} blocks including successors')
     emit(compiled,failures)
 
 CACHE='eax ecx edx ebx esp ebp esi edi flags'.split()

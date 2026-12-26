@@ -2,7 +2,7 @@
 import {writeFileSync,appendFileSync} from 'node:fs';
 import {setTimeout as wait} from 'node:timers/promises';
 import {origin,socket,call,evaluate} from './cdp.mjs';
-const url=origin+'/?navigation='+Date.now();
+const url=origin+'/?navigation='+Date.now()+(process.env.DSF_LOW_DETAIL?'&lowDetail':'');
 const vks={Escape:27,Enter:13,ArrowUp:38,ArrowDown:40,ArrowLeft:37,ArrowRight:39};
 async function key(code,down){
     await call('Input.dispatchKeyEvent',{type:down?'keyDown':'keyUp',code,key:code,windowsVirtualKeyCode:vks[code]});
@@ -20,6 +20,7 @@ try{
         const data=await evaluate('location.href==='+JSON.stringify(url)+'&&({r:window.dsf||window.progress,gpu:window.gpu,done:!!window.dsf})');
         if(!data?.r)continue;
         const {r,gpu,done}=data;
+        if(done&&r.error)throw Error(r.error);
         if(done||r.blocks>=checkpoints[capture]){
             await evaluate('document.getElementById("screen").scrollIntoView({block:"center"})');
             const times=await evaluate('window.sceneSamples');

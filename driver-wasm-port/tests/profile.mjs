@@ -3,12 +3,24 @@
 import {writeFileSync} from 'node:fs';
 export function profile(cpu){
     const counts=new Map(),api=new Map(),frames=[];
-    const {services,execute}=cpu;
+    const {execute}=cpu;
+    const threads=new Map();
+    function sample(r){
+        const id=r.scheduler.current;
+        if(!threads.has(id))threads.set(id,{samples:0,pcs:new Map(),lastCalls:new Map()});
+        const thread=threads.get(id);
+        thread.samples++;
+        add(thread.pcs,r.pc);
+        // trace is process-wide. The previous call can belong to another thread.
+        if(r.trace.length)add(thread.lastCalls,r.trace.at(-1).join('@'));
+    }
     let samples=0,scene=0,framesSeen=0,previous,indirect=0,seed=273,size=0;
     const add=(m,k,v=1)=>m.set(k,(m.get(k)||0)+v);
     const dump=()=>{
         const ranked=m=>[...m].sort((a,b)=>b[1]-a[1]).slice(0,200);
-        writeFileSync('build/hot.json',JSON.stringify({samples,scene,indirect,frames,api:ranked(api),pcs:ranked(counts)},null,2));
+        const byThread=Object.fromEntries(Array.from(threads,([id,t])=>[id,{
+            samples:t.samples,pcs:ranked(t.pcs),lastCalls:ranked(t.lastCalls)}]));
+        writeFileSync('build/hot.json',JSON.stringify({samples,scene,indirect,frames,api:ranked(api),pcs:ranked(counts),byThread},null,2));
     };
     cpu.execute=async budget=>{
         let r;
@@ -33,6 +45,7 @@ export function profile(cpu){
                 if(!previous||g.presents!==previous.presents)
                     previous={presents:g.presents,draws:g.draws,blocks,apiCalls,wasmMs,apiMs};
                 if(scene){
+                    if(r.video.opened>=3&&r.video.closed===r.video.opened&&blocks>1300000000)sample(r);
                     samples++;
                     if(pc>=0x48000000)indirect++;else add(counts,r.pc);
                     if(r.trace.length)add(api,r.trace.at(-1)[0]);

@@ -115,3 +115,26 @@ assert(report.video.decoded>0&&report.graphics.draws>0);
 assert(report.scheduler.switches>0&&report.scheduler.threads.length>1);
 assert(report.sound.pcmBytes>0);
 console.log('Runtime checks passed. Current frontier',report.pc,report.reason,report.blocks,report.apiCalls);
+
+// Model detail is a guarded, single application to guest data.
+const {lowerModelDetail}=await import('../runtime/detail.mjs');
+const scratch=new Uint32Array(0x1100000/4),pages=new Uint8Array(scratch.byteLength/4096);
+const mock={word:scratch,pages};
+const root=0x20000,scene=0x30000,tables=0x40f00;
+pages.fill(3);
+scratch[0xfe7228/4]=root;
+scratch[(root+0x334)/4]=scene;
+scratch[(scene+0x10)/4]=tables;
+const thresholds=new Float32Array(scratch.buffer,tables+200,75);
+const originals=[.026697,.00643125,.00511777,.000068,0,.03,.01,.00025,0,0,.03,.01,.0005,0,0];
+originals.forEach((x,i)=>thresholds[i*5]=x);
+thresholds[70]=1;
+assert(!lowerModelDetail(mock));
+assert.equal(thresholds[0],Math.fround(originals[0]));
+thresholds[70]=0;
+pages[0x41]=1;
+assert(!lowerModelDetail(mock));
+pages[0x41]=3;
+assert(lowerModelDetail(mock));
+assert(!lowerModelDetail(mock));
+originals.forEach((x,i)=>assert.equal(thresholds[i*5],Math.fround(x*8)));

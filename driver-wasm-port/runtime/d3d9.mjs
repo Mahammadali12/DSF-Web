@@ -462,7 +462,7 @@ export function installD3D9(ctx){
         Reset:(s,o,pp)=>{
             if(!pp)return INVALIDCALL;check(pp,56);
             const w=u32(pp),h=u32(pp+4);
-            if(w&&h){o.data.width=w;o.data.height=h;displayW=w;displayH=h}
+            if(w&&h){o.data.width=w;o.data.height=h;displayW=w;displayH=h;stats.backbuffer=[w,h]}
             o.data.format=u32(pp+8)||o.data.format;o.data.autoDepth=!!u32(pp+36);
             o.data.rt.fill(0);o.data.depth=0;return OK;
         },
@@ -767,9 +767,9 @@ export function installD3D9(ctx){
         CreateDevice:(s,o,adapter,devtype,hwnd,flags,pp,out)=>{
             if(!out||!pp)return INVALIDCALL;
             check(pp,56);
-            const w=u32(pp)||1280,h=u32(pp+4)||720,f=u32(pp+8)||22;
+            const w=u32(pp)||displayW,h=u32(pp+4)||displayH,f=u32(pp+8)||22;
             const windowed=u32(pp+32),autoDepth=!!u32(pp+36),depthFmt=u32(pp+40);
-            if(w)displayW=w;if(h)displayH=h;
+            displayW=w;displayH=h;stats.backbuffer=[w,h];
             const data=deviceDefaults(0,s,w,h,f,hwnd,flags,autoDepth,depthFmt);
             const dev=newCom('IDirect3DDevice9',data);if(!dev)return OUTOFMEMORY;
             data.getBackbuffer=function(){

@@ -6,7 +6,7 @@ Local machine on 2026-12-22. Intel Core i5-1135G7, 4 cores / 8 logical CPUs, 15 
 | --- | --- | --- |
 | BottleShip | best previously recorded 5.98 FPS, later 5.14 and 5.35 | Earlier Story city runs. See ../driver-sf-web/PLAN.md. |
 | Boxedwine | 71 city frames in about 97 s before failure | Previous drive attempt, p95 1698.1 ms and max 2133.8 ms for completed intervals, 83.4 s stall. No successful benchmark. |
-| Independent Wasm | zero gameplay frames | Startup only. No FPS, p95 or p99 estimate. |
+| Independent Wasm | 4.10 FPS | Short driving sample during the first Story objective, 6b82e49. See below. |
 
 No new native run was used as a performance baseline. Old experiments did not follow a shared five-minute protocol.
 
@@ -42,3 +42,11 @@ Single-process Node test, alternating the previous Dec 25 module and the first g
 | 0xbc2221 | 2,720,000 blocks | 53.89 ms | 50.44 ms | 1.07× |
 
 These loop measurements exclude graphics and Windows calls. The browser now records timestamps and sparse pixel fingerprints at canvas uploads for scene candidates outside movies after the third movie closes. build/scene-samples.json is overwritten by the navigation test. A scene candidate can still include an overlay or loading screen. Inspect consecutive screenshots before choosing measurement windows. The direct canvas switch does not provide this instrumentation.
+
+## December 26 first measured drive
+
+In isolated Chrome the first grouped build passed 0xb4cc34. Escape and Enter advanced to Story. ArrowUp was held from block 1,243,255,901. Checkpoints 11–16 show the player car on the freeway approach. The window ends before the next movie. Running `node tests/measure.mjs 11 16 build/first-drive` counted 180 different sparse image fingerprints in 43.615 s. The 179 completed intervals averaged 4.104 updates/s, p95 381.195 ms, p99 417.670 ms, max 454.510 ms, 178 over 100 ms. This is a short sample of Canvas2D writes after WebGPU readback. It does not certify compositor presentation or a five-minute run.
+
+Endpoint differences per interval are approximate because progress snapshots arrive about every 100 ms. They give 4.19 million translated blocks (187.0 ms), 17,012 API calls (36.4 ms), and 1,406 draw requests. Main, two job threads and render thread contributed about 1.83, 0.77, 0.52 and 1.03 million blocks respectively. Sampling those threads in an offline run identified vector operations at 0x4085d0 and 0x417500 and parameter processing around 0xbc6ef0, 0xbc7430 and 0xbc2221. There is no evidence that all those cycles are idle waits.
+
+The first run later ended on an untranslated switch at 0x439321. This motivated offline switch recovery. Run `DSF_LOW_DETAIL=1 node tests/navigate.mjs` for the optional reduced moving-model profile. The browser test requires the isolated Chrome profile on port 9232. Save each run separately before repeating.

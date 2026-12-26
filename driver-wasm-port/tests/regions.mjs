@@ -24,6 +24,14 @@ function init({word,e,byte},address=dst){
     byte.fill(0,dst,dst+32768);
 }
 const current=load('build'),{e,byte}=current;
+// Exercise every valid EBX through the original indexed jump. Each arm
+// must itself have a compiled entry even if no previous trace used it.
+for(let i=0;i<=12;i++){
+    e.ebx.value=i;
+    const arm=current.word[(0x439458>>>2)+i];
+    assert.equal(e.run(0x4392f6,1),arm);
+    assert(current.word[(layout.limit>>>2)+arm-layout.lo]);
+}
 for(const fuel of [1,2,3,17,127,999,32768]){
     init(current);
     assert.equal(e.run(fill,fuel),fuel===32768?0x6bc818:fill);

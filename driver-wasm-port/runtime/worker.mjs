@@ -1,3 +1,4 @@
+import {lowerModelDetail} from './detail.mjs';
 import {createRenderer} from './gpu.mjs';
 import {createProcess} from './process.mjs';
 import {openAssets,download,CHUNK} from './assets.mjs';
@@ -27,7 +28,8 @@ async function main(canvas){
     const startupMs=performance.now()-start;
     stage('Executing PE entry point');
     let report;
-    const testing=new URL(location.href).searchParams.has('test');
+    const options=new URL(location.href).searchParams;
+    const testing=options.has('test'),compact=options.has('lowDetail');
     // Let input and GPU callbacks run between slices without the nested
     // setTimeout minimum delay on every guest quantum.
     const turn=new MessageChannel();
@@ -39,6 +41,7 @@ async function main(canvas){
         if(testing&&report.video.decoded>=36&&gpu.stats.moviePresents>=24){report.reason='Test checkpoint';break}
         const now=performance.now();
         if(now-last>=100){
+            if(compact&&lowerModelDetail(cpu))gpu.stats.lowDetail=true;
             postMessage({progress:report,gpu:gpu.stats});
             last=now;
         }

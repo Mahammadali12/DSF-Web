@@ -4,6 +4,13 @@ Updated 2026-12-26. Keep this file current after each verified change. The goal 
 
 ## Current state
 
+### Dec 26 independent driving measurements and switch coverage
+
+* Chrome with Intel Vulkan on the 6b82e49 build reached the freeway objective. Holding Up produced 180 distinct canvas uploads in 43.62 seconds, **4.10 FPS**, p95 381.2 ms, p99 417.7 ms. The car, traffic and HUD are visible. This short window misses every pacing target. The run later stopped at 0x439321 after 2,874,926,791 translated blocks.
+* The stop is an indexed jump at 0x4392f6. The offline compiler now discovers 4,845 extra switch targets on this PE and tests all 13 arms of this dispatch. The new build has 257,092 blocks. Rebuild with `make test` under driver-wasm-port. Logs and screenshots stay local. Measure two visually verified checkpoints with `node tests/measure.mjs 11 16 build/first-drive`.
+* The CPU accounts for about 187 ms of each 244 ms interval. Profiles in tests/profile.mjs separate main, math worker and render traffic. Most time goes to translated code. An optional `?lowDetail` applies the earlier moving-model thresholds in guest RAM after checking the entire original profile. A single 960×540 adapter mode failed before device creation. Keep the 1280×720 adapter mode and check graphics.backbuffer separately from the 960×540 output canvas.
+
+
 ### Dec 26 CPU and browser measurement
 
 The city, vehicle, HUD and freeway objective are visible on the independent port in the Dec 25 isolated Chrome trace. That run later stopped at 0xb4cc34. The previous handoff included 6 billion offline operations and a separate browser trace. The local checkpoint for that code is 1f7fc16.
