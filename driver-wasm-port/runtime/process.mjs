@@ -30,7 +30,8 @@ export async function createProcess(module,layout,targets,file,assets,codec) {
     put(tls.index,0);put(TLS,TLS+4096);
     byte.copyWithin(TLS+4096,tls.start,tls.end);
     e.fs.value=TEB;e.esp.value=STACK-0x100;
-    const imports=new Map(), names=new Map(), services=new Map(), trace=[];
+    const imports=new Map(), names=new Map(), services=new Map();
+    const traceName=new Array(128),traceRet=new Array(128);let traceCount=0;
     function register(dll,name) {
         const key=dll.toLowerCase()+'!'+name;
         if(names.has(key))return names.get(key);
@@ -76,7 +77,47 @@ export async function createProcess(module,layout,targets,file,assets,codec) {
     }
     api('QueryPerformanceCounter',1,p=>counter(p,BigInt(Math.trunc(performance.now()*1000))));
     api('QueryPerformanceFrequency',1,p=>counter(p,1000000n));
-    api('GetSystemTimeAsFileTime',1,p=>{counter(p,(BigInt(Date.now())+11644473600000n)*10000n)});
+    const fileTime=ms=>BigInt(Math.trunc(ms))*10000n+116444736000000000n;
+    const readFileTime=p=>{check(p,8);return BigInt(u32(p))|(BigInt(u32(p+4))<<32n)};
+    function systemTime(p,utc){
+        check(p,16,2);
+        const d=new Date(),g=k=>d[(utc?'getUTC':'get')+k]();
+        const v=[g('FullYear'),g('Month')+1,g('Day'),g('Date'),g('Hours'),g('Minutes'),g('Seconds'),g('Milliseconds')];
+        for(let i=0;i<8;i++){const x=v[i];byte[p+2*i]=x;byte[p+2*i+1]=x>>>8}
+    }
+    api('GetSystemTime',1,p=>systemTime(p,true));
+    api('GetLocalTime',1,p=>systemTime(p,false));
+    api('GetSystemTimeAsFileTime',1,p=>{counter(p,fileTime(Date.now()))});
+    api('GetTimeZoneInformation',1,p=>{
+        check(p,172,2);byte.fill(0,p,p+172);
+        put(p,new Date().getTimezoneOffset());return 0;
+    });
+    api('SystemTimeToFileTime',2,(s,f)=>{
+        check(s,16);check(f,8,2);
+        const a=i=>byte[s+2*i]|byte[s+2*i+1]<<8;
+        const [y,m,d,H,M,S,ms]=[a(0),a(1),a(3),a(4),a(5),a(6),a(7)];
+        if(y<1601||m<1||m>12||d<1||d>31||H>23||M>59||S>59)return 0;
+        const t=Date.UTC(y,m-1,d,H,M,S,ms);
+        if(!Number.isFinite(t)||new Date(t).getUTCMonth()!==m-1)return 0;
+        return counter(f,fileTime(t));
+    });
+    api('FileTimeToSystemTime',2,(f,s)=>{
+        const t=readFileTime(f),ms=Number(t-116444736000000000n)/10000;
+        check(s,16,2);
+        const d=new Date(ms),y=d.getUTCFullYear();
+        if(!Number.isFinite(ms)||y<1601||y>9999)return 0;
+        const v=[y,d.getUTCMonth()+1,d.getUTCDay(),d.getUTCDate(),d.getUTCHours(),d.getUTCMinutes(),d.getUTCSeconds(),d.getUTCMilliseconds()];
+        for(let i=0;i<8;i++){byte[s+2*i]=v[i];byte[s+2*i+1]=v[i]>>>8}
+        return 1;
+    });
+    api('LocalFileTimeToFileTime',2,(src,dst)=>{
+        check(src,8);check(dst,8,2);
+        return counter(dst,readFileTime(src)+BigInt(new Date().getTimezoneOffset())*600000000n);
+    });
+    api('FileTimeToLocalFileTime',2,(src,dst)=>{
+        check(src,8);check(dst,8,2);
+        return counter(dst,readFileTime(src)-BigInt(new Date().getTimezoneOffset())*600000000n);
+    });
     const modules=new Map([['kernel32.dll',KERNEL],['driver.exe',layout.base]]);
     const moduleNames=new Map([[KERNEL,'kernel32.dll'],[layout.base,'driver.exe']]);
     let nextModule=0x50000000;
@@ -574,9 +615,38 @@ export async function createProcess(module,layout,targets,file,assets,codec) {
     // Double Fusion network advertising is unavailable offline. Let the guest
     // follow its existing no-advertising path when no engine is installed.
     services.set('dfengine.dll!GetDFEngine',{n:0,fn:()=>com('DFEngine',null,32,{1:['Initialize',2,()=>0x80004005]})});
+    // Mirrors native-port's package_tag. The global package can contain
+    // MDXN chunks with no graphics provider. Construct the guest's own
+    // streamer before processing them so regional model references resolve.
+    const packageSite=KERNEL+0x40,packageDone=KERNEL+0x44;
+    const city={tags:0,created:0};
+    function packageReader(pc){
+        const t=tasks.current,sp=e.esp.value>>>0;
+        if(pc===packageDone){
+            const state=t.reader;
+            if(!state||sp!==state.sp||e.eax.value!==state.ptr)throw Error('Unexpected MDXN constructor return');
+            put(state.provider,state.ptr);e.ecx.value=state.reader;
+            delete t.reader;city.created++;
+            return 0x8fb340;
+        }
+        const reader=e.ecx.value>>>0,i=u32(check(sp+4,4));
+        if(u32(check(reader+i*16+8,4))!==0x4e58444d)return 0x8fb340;
+        city.tags++;
+        const provider=check(reader+0x5b7c-0x558,4,2);
+        if(u32(provider))return 0x8fb340;
+        if(t.reader||u32(sp)!==0x8579a8||u32(0xbb9700)!==0xf18b5653)throw Error('Unknown MDXN reader');
+        const ptr=alloc(processHeap,8,128);
+        if(!ptr)throw Error('MDXN allocation failed');
+        t.reader={sp,ptr,provider,reader};
+        put(check(sp-4,4,2),packageDone);
+        e.esp.value=sp-4;e.ecx.value=ptr;
+        return 0xbb9700;
+    }
     let pc=layout.entry,blocks=0,apiCalls=0,apiMs=0,wasmMs=0;
     function report(reason) {
-        return {pc:'0x'+pc.toString(16),reason,blocks,apiCalls,apiMs,wasmMs,scheduler:tasks.stats(),sound:{...sound.stats},video:{...video.stats},graphics:{...d3d9.stats},trace:trace.slice(-12),heapBytes:next-HEAP,
+        const n=Math.min(traceCount,128),start=(traceCount-n)&127,trace=[];
+        for(let i=Math.max(0,n-12);i<n;i++){const j=(start+i)&127;trace.push([traceName[j],traceRet[j].toString(16)])}
+        return {pc:'0x'+pc.toString(16),reason,blocks,apiCalls,apiMs,wasmMs,scheduler:tasks.stats(),sound:{...sound.stats},video:{...video.stats},graphics:{...d3d9.stats},city:{...city},trace,heapBytes:next-HEAP,
                 sp:'0x'+(e.esp.value>>>0).toString(16),fault:e.fault.value,bad:e.bad.value>>>0};
     }
     async function execute(budget=100000){
@@ -588,6 +658,10 @@ export async function createProcess(module,layout,targets,file,assets,codec) {
                 if(result.delay!==undefined){await new Promise(r=>setTimeout(r,result.delay));continue}
                 pc=result.pc;slice=blocks+apiCalls;
             }
+            if(pc===packageSite||pc===packageDone){
+                try{pc=packageReader(pc)}catch(error){return report(error.message)}
+                continue;
+            }
             const imp=imports.get(pc);
             const t=performance.now();
             if(imp){
@@ -595,11 +669,20 @@ export async function createProcess(module,layout,targets,file,assets,codec) {
                 if(!impl)return report('Missing API '+imp.key);
                 const sp=e.esp.value>>>0;
                 check(sp,4+4*impl.n);
-                const args=Array.from({length:impl.n},(_,i)=>u32(sp+4+4*i));
-                trace.push([imp.name,u32(sp).toString(16)]);
-                if(trace.length>128)trace.shift();
+                const ti=traceCount++&127;traceName[ti]=imp.name;traceRet[ti]=u32(sp);
                 let out;
-                try{out=impl.fn(...args);if(out instanceof Promise)out=await out}catch(x){return report(x.message)}
+                try{
+                    switch(impl.n){
+                        case 0:out=impl.fn();break;
+                        case 1:out=impl.fn(u32(sp+4));break;
+                        case 2:out=impl.fn(u32(sp+4),u32(sp+8));break;
+                        case 3:out=impl.fn(u32(sp+4),u32(sp+8),u32(sp+12));break;
+                        case 4:out=impl.fn(u32(sp+4),u32(sp+8),u32(sp+12),u32(sp+16));break;
+                        case 5:out=impl.fn(u32(sp+4),u32(sp+8),u32(sp+12),u32(sp+16),u32(sp+20));break;
+                        default:out=impl.fn(...Array.from({length:impl.n},(_,i)=>u32(sp+4+4*i)));
+                    }
+                    if(out instanceof Promise)out=await out;
+                }catch(x){return report(x.message)}
                 if(out!==undefined)e.eax.value=out;
                 pc=u32(sp);e.esp.value=sp+4+impl.n*4;
                 apiCalls++;apiMs+=performance.now()-t;

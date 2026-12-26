@@ -28,3 +28,9 @@ At 0xbc7314 a Wasm SIMD helper scans valid same-bank records, tests both masked 
 ## Correctness gate
 
 tests/oracle.py and tests/diff.mjs compare guest VAs, ordered control transfers (allowing skipped clean subiterations), EFLAGS, GPRs, all eight XMMs, the entire 1 MiB writable fixture and an unmapped read. Cases include mid-run dirty and masked changes, upload tails, real dot products, and a seven-instruction x87 absolute-value comparison and branch at 0x5b7dbf. These tests do not establish the behavior of the rest of the binary. Neither compiler output nor successful initialization is a frame.
+
+## December 25 image
+
+The expanded image contained 235,618 blocks, 1,421,653 translated instructions with overlap, and 48,021,198 Wasm bytes. At this checkpoint the 76 recorded stops were INT3 sites. Unreached targets can still require new code. The build now covers XLATB, ANDNPD, scalar SSE integer conversion with MXCSR rounding modes, x87 FXAM classification and widening the internal f64 representation to an 80-bit store. True extended precision and unmasked floating point exceptions remain incomplete. The MDXN integration is described in [the audit](REVERSE_ENGINEERING.md).
+
+For an extended offline run, use `DSF_INPUT=1 DSF_DRIVE=1 DSF_BUDGET=3200000000 DSF_PROFILE=1 .venv/bin/python tools/discover.py`. The development harness sends Escape and Enter and later holds the up arrow. Timing of the button presses depends on the execution path. build/hot.json contains block-boundary samples and inter-present work from frames with at least 150 draw requests. The latest API at a sample is a hint about context, not a direct count of calls. The harness never certifies gameplay.

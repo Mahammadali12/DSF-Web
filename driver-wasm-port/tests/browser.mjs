@@ -1,29 +1,7 @@
 import assert from 'node:assert/strict';
 import {writeFileSync,openSync,readSync,closeSync} from 'node:fs';
 import {setTimeout as wait} from 'node:timers/promises';
-const origin='http://127.0.0.1:5192';
-const pages=await (await fetch('http://127.0.0.1:9232/json/list')).json();
-const page=pages.find(p=>p.type==='page'&&p.url.startsWith(origin+'/'));
-assert(page,'Launch the isolated local Chrome test profile on port 9232');
-const socket=new WebSocket(page.webSocketDebuggerUrl);
-const pending=new Map();
-let id=0;
-socket.onmessage=({data})=>{
-    const m=JSON.parse(data),job=pending.get(m.id);
-    if(job){pending.delete(m.id);if(m.error)job.reject(Error(m.error.message));else job.resolve(m.result)}
-};
-await new Promise((resolve,reject)=>{socket.onopen=resolve;socket.onerror=reject});
-function call(method,params={}){
-    return new Promise((resolve,reject)=>{
-        pending.set(++id,{resolve,reject});
-        socket.send(JSON.stringify({id,method,params}));
-    });
-}
-async function evaluate(expression){
-    const {result,exceptionDetails}=await call('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});
-    if(exceptionDetails)throw Error(exceptionDetails.text);
-    return result.value;
-}
+import {origin,socket,call,evaluate} from './cdp.mjs';
 async function run(){
     const url=origin+'/?test='+Date.now();
     await call('Page.navigate',{url});
@@ -47,7 +25,21 @@ async function run(){
 try{
     const first=await run(),warm=await run();
     assert.equal(warm.reason,'Test checkpoint');assert.equal(first.reason,warm.reason);
-    assert(warm.scheduler.switches>0&&warm.video.decoded>=12&&warm.gpu.completed>0&&!warm.gpu.error);
+    for(const r of [first,warm]){
+        console.log('video',r.video.decoded,'gpu',r.gpu);
+        assert(r.scheduler.switches>0&&r.video.decoded>=36);
+        assert(!r.gpu.error&&r.gpu.completed===r.gpu.submissions);
+        assert(r.gpu.uploaded>20*1024*1024&&r.gpu.delivered>0);
+        const range=await evaluate(`(()=>{
+            const c=document.getElementById('screen');
+            const a=c.getContext('2d').getImageData(0,0,c.width,c.height).data;
+            let hi=0,lo=255;
+            for(let i=0;i<a.length;i+=16){hi=Math.max(hi,a[i]);lo=Math.min(lo,a[i])}
+            return hi-lo;
+        })()`);
+        assert(range>20,'No visible video pixels');
+        assert(r.gpu.moviePresents>=24&&r.gpu.indexed>=r.gpu.moviePresents&&r.gpu.programs>=3);
+    }
     assert(warm.io.opfs>=49);
     const adapter=await evaluate('(async()=>{const a=await navigator.gpu?.requestAdapter();return a&&[a.info.vendor,a.info.architecture]})()');
     console.log('WebGPU',adapter);

@@ -23,13 +23,20 @@ function stop(text){
 }
 if(!crossOriginIsolated)throw Error('Isolation headers required');
 const worker=new Worker('/runtime/worker.mjs'+location.search,{type:'module'});
-const canvas=out('screen').transferControlToOffscreen();
-worker.postMessage({kind:'start',canvas},[canvas]);
+const element=out('screen');
+const direct=new URL(location.href).searchParams.has('direct');
+const canvas=direct?element.transferControlToOffscreen():{width:element.width,height:element.height};
+const output=direct?null:element.getContext('2d',{alpha:false});
+worker.postMessage({kind:'start',canvas,direct},direct?[canvas]:[]);
 controls(worker);
 worker.onerror=e=>stop(e.message);
 worker.onmessage=({data})=>{
+    if(data.pixels){
+        output.putImageData(new ImageData(new Uint8ClampedArray(data.pixels),canvas.width,canvas.height),0,0);
+        worker.postMessage({kind:'recycle',pixels:data.pixels},[data.pixels]);return;
+    }
     if(data.stage)out('detail').textContent=data.stage;
-    if(data.progress){window.progress=data.progress;update(data.progress)}
+    if(data.progress){window.progress=data.progress;window.gpu=data.gpu;update(data.progress)}
     if(data.error){stop(data.error);window.dsf=data;return}
     if(!data.result)return;
     const r=window.dsf=data.result;

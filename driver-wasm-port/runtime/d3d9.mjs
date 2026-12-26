@@ -28,6 +28,8 @@ export function installD3D9(ctx){
     const {register,services,alloc,release,processHeap:heap,check,byte,put,u32,string} = ctx;
     const dv=new DataView(byte.buffer);
     const live=new Map(), vts=new Map(), handlers=new Map();
+    let renderer;
+    const planes=new Map();
     const stats={requests:0,draws:0,presents:0,textures:0,vs:0,ps:0,unimplemented:{}};
     const f32=a=>dv.getFloat32(a,true);
     const putF=(p,v)=>{check(p,4,2);dv.setFloat32(p,v,true)};
@@ -151,6 +153,7 @@ export function installD3D9(ctx){
         if(f===20)bytes=3;
         if(f===28||f===50||f===41)bytes=1;
         if((f>=23&&f<=26)||f===29||f===30||f===51||f===60||f===81||f===111)bytes=2;
+        if(f===112||f===114)bytes=4;
         if(f===36||f===110||f===113||f===115)bytes=8;
         if(f===116)bytes=16;
         if(f>=0x31545844&&f<=0x35545844&&(f&0xffffff)===0x545844){block=4;bytes=f===0x31545844?8:16}
@@ -175,6 +178,8 @@ export function installD3D9(ctx){
             const ptr=alloc(heap,8,total);if(!ptr)return OUTOFMEMORY;
             buf={ptr,pitch,total};t.buffers.set(key,buf);
         }
+        if(t.format===50)planes.set(buf.ptr,buf);
+        buf.revision=(buf.revision||0)+1;
         check(lockedRect,8,2);
         put(lockedRect,buf.pitch);put(lockedRect+4,buf.ptr+y*pitch+x*bytes);
         return OK;
@@ -214,12 +219,14 @@ export function installD3D9(ctx){
         freeView:null,
     };
     function freeTexture(t){
-        if(t.buffers)for(const b of t.buffers.values())release(heap,0,b.ptr);
+        if(t.buffers)for(const b of t.buffers.values()){
+            planes.delete(b.ptr);release(heap,0,b.ptr);
+        }
         t.buffers=null;
     }
     function makeTexture(device,w,h,levels,usage,format,pool,shape,extra={}){
         if(!w||!h||w>16384||h>16384)return 0;
-        const data={device,kind:'texture',w,h,levels:levels||0,usage:usage||0,format:format>>>0,pool:pool||0,...extra};
+        const data={device,kind:'texture',shape,w,h,levels:levels||0,usage:usage||0,format:format>>>0,pool:pool||0,...extra};
         data.free=()=>freeTexture(data);
         return newCom(extra.comType||'IDirect3DTexture9',data);
     }
@@ -318,6 +325,7 @@ export function installD3D9(ctx){
             o.data.backing=alloc(heap,8,Math.max(1,len));
             if(!o.data.backing)return OUTOFMEMORY;
         }
+        o.data.revision=(o.data.revision||0)+1;
         put(check(out,4,2),o.data.backing+off);return OK;
     }
     function bufferDesc(o,p,isVB){
@@ -374,7 +382,7 @@ export function installD3D9(ctx){
         },
     });
     h('IDirect3DSwapChain9',{...sharedBase,
-        Present:(s,o,src,dst,wnd,dirty)=>{frameNo++;return OK},
+        Present:(s,o,src,dst,wnd,dirty)=>{frameNo++;renderer?.present();return OK},
         GetFrontBufferData:(s,o,surf)=>OK,
         GetBackBuffer:(s,o,idx,bbtype,out)=>{
             if(!out)return INVALIDCALL;
@@ -458,7 +466,7 @@ export function installD3D9(ctx){
             o.data.format=u32(pp+8)||o.data.format;o.data.autoDepth=!!u32(pp+36);
             o.data.rt.fill(0);o.data.depth=0;return OK;
         },
-        Present:(s,o,src,dst,wnd,dirty)=>{frameNo++;return OK},
+        Present:(s,o,src,dst,wnd,dirty)=>{frameNo++;renderer?.present();return OK},
         GetBackBuffer:(s,o,swap,bb,type,out)=>{
             if(!out)return INVALIDCALL;
             const obj=o.data.getBackbuffer();addref(obj);put(check(out,4,2),obj);return OK;
@@ -508,7 +516,11 @@ export function installD3D9(ctx){
             if(!surf)return OUTOFMEMORY;put(check(out,4,2),surf);return OK;
         },
         UpdateSurface:()=>OK, UpdateTexture:()=>OK, GetRenderTargetData:()=>OK, GetFrontBufferData:()=>OK,
-        StretchRect:()=>OK, ColorFill:()=>OK,
+        StretchRect:(s,o,src,srect,dst,drect,filter)=>{
+            const rect=p=>p?Array.from(new Int32Array(byte.buffer,check(p,16),4)):null;
+            renderer?.stretch(src,rect(srect),dst,rect(drect),filter);return OK;
+        },
+        ColorFill:(s,o,surface,rect,color)=>{if(!rect)renderer?.fill(surface,color);return OK},
         CreateOffscreenPlainSurface:(s,o,w,hh,fmt,pool,out,shared)=>{
             if(!out||!w||!hh)return INVALIDCALL;
             const data={device:s,kind:'offscreen',w,h:hh,levels:1,format:fmt,usage:0,pool:pool||0,free:freeTexture};
@@ -519,12 +531,11 @@ export function installD3D9(ctx){
             if(idx>3)return INVALIDCALL;
             if(idx===0){
                 if(!surf)return INVALIDCALL;
+                addref(surf);
                 if(o.data.rt[0])rel(o.data.rt[0]);
-                addref(surf);o.data.rt[0]=surf;
+                o.data.rt[0]=surf;
                 const sd=live.get(surf).data;
-                if(sd.kind==='view'){const p=live.get(sd.parent).data;const m=sd.level;
-                    // viewport is controlled by SetViewport; do not alter it
-                }
+                o.data.viewport={x:0,y:0,w:sd.w,h:sd.h,minz:0,maxz:1};
             }else{
                 if(surf){addref(surf)} if(o.data.rt[idx])rel(o.data.rt[idx]); o.data.rt[idx]=surf||0;
             }
@@ -549,7 +560,11 @@ export function installD3D9(ctx){
         },
         BeginScene:(s,o)=>{o.data.inScene=true;return OK},
         EndScene:(s,o)=>{o.data.inScene=false;return OK},
-        Clear:(s,o,flags,rects,count,color,z,stencil)=>{o.data.lastClear={flags,color,z,stencil};return OK},
+        Clear:(s,o,count,rects,flags,color,z,stencil)=>{
+            const depth=new Float32Array(new Uint32Array([z]).buffer)[0];
+            o.data.lastClear={flags,color,depth,stencil};
+            renderer?.clear(o.data,flags,color,depth,stencil);return OK;
+        },
         SetTransform:(s,o,state,mat)=>{
             if(!mat)return INVALIDCALL;check(mat,64);
             const m=byte.slice(mat,mat+64);o.data.transforms.set(state>>>0,m);return OK;
@@ -600,17 +615,17 @@ export function installD3D9(ctx){
         SetClipStatus:(s,o,p)=>{if(!p)return INVALIDCALL;check(p,12);const c=byte.slice(p,p+12);o.data.clipStatus=c;return OK},
         GetClipStatus:(s,o,p)=>{if(!p)return INVALIDCALL;check(p,12,2);if(o.data.clipStatus)byte.set(o.data.clipStatus,p);else byte.fill(0,p,p+12);return OK},
         GetTexture:(s,o,stage,out)=>{
-            if(stage>=16||!out)return INVALIDCALL;
+            if((stage>=16&&(stage<257||stage>260))||!out)return INVALIDCALL;
             put(check(out,4,2),o.data.textures[stage]||0);return OK;
         },
         SetTexture:(s,o,stage,tex)=>{
-            if(stage>=16)return INVALIDCALL;
+            if(stage>=16&&(stage<257||stage>260))return INVALIDCALL;
             o.data.textures[stage]=tex>>>0;return OK;
         },
         GetTextureStageState:(s,o,stage,type,out)=>{w32(out,o.data.tss.get((stage<<8)|type)||0);return OK},
         SetTextureStageState:(s,o,stage,type,value)=>{if(stage<16)o.data.tss.set((stage<<8)|type,value>>>0);return OK},
         GetSamplerState:(s,o,stage,type,out)=>{w32(out,o.data.ss.get((stage<<8)|type)||0);return OK},
-        SetSamplerState:(s,o,stage,type,value)=>{if(stage<16)o.data.ss.set((stage<<8)|type,value>>>0);return OK},
+        SetSamplerState:(s,o,stage,type,value)=>{if(stage<16||(stage>=257&&stage<=260))o.data.ss.set((stage<<8)|type,value>>>0);return OK},
         ValidateDevice:(s,o,out)=>{w32(out,1);return OK},
         SetPaletteEntries:()=>OK, GetPaletteEntries:()=>OK,
         SetCurrentTexturePalette:(s,o,p)=>{o.data.palette=p>>>0;return OK},
@@ -621,7 +636,12 @@ export function installD3D9(ctx){
             return OK},
         SetSoftwareVertexProcessing:()=>OK, GetSoftwareVertexProcessing:()=>0,
         SetNPatchMode:()=>OK, GetNPatchMode:()=>0,
-        DrawPrimitive:()=>OK, DrawIndexedPrimitive:()=>OK, DrawPrimitiveUP:()=>OK, DrawIndexedPrimitiveUP:()=>OK, ProcessVertices:()=>OK,
+        DrawPrimitive:()=>OK,
+        DrawIndexedPrimitive:(s,o,type,base,min,nv,first,primitives)=>{
+            renderer?.indexed(o.data,type,base|0,min,nv,first,primitives);
+            return OK;
+        },
+        DrawPrimitiveUP:()=>OK, DrawIndexedPrimitiveUP:()=>OK, ProcessVertices:()=>OK,
         CreateVertexDeclaration:(s,o,pDecl,out)=>{
             if(!out)return INVALIDCALL;
             const vd=makeVdcl(s,pDecl);
@@ -786,7 +806,12 @@ export function installD3D9(ctx){
             const tok=u32(p);
             if((tok&0xffff)!==0xfffe)break;
             if(u32(p+4)===0x42415443){
-                const ct=newCom('ID3DXConstantTable',{base:p+8});
+                // The CTAB header's Size field excludes the records and strings.
+                const size=((tok>>>16&0x7fff)-1)*4,base=p+8;
+                if(size<28)return E_FAIL;
+                check(base,size);
+                if(u32(base+16)+20*u32(base+12)>size)return E_FAIL;
+                const ct=newCom('ID3DXConstantTable',{base,size});
                 if(!ct)return OUTOFMEMORY;put(out,ct);return OK;
             }
             p+=4*(1+(tok>>>16));
@@ -799,13 +824,13 @@ export function installD3D9(ctx){
         const nameOff=u32(p),r1=u32(p+4),r2=u32(p+8),typeOff=u32(p+12),defOff=u32(p+16);
         const typeAddr=base+typeOff;
         // bounds guard against table size if present
-        const size=u32(base)||0x10000000;
-        if(typeAddr-base+12>size)return null;
+        const size=o.data.size;
+        if(nameOff>=size||typeOff+16>size||defOff>=size)return null;
         return {nameOff,r1,r2,typeAddr,defOff};
     }
     h('ID3DXConstantTable',{
         GetBufferPointer:(s,o)=>ctBase(o),
-        GetBufferSize:(s,o)=>u32(ctBase(o)),
+        GetBufferSize:(s,o)=>o.data.size,
         GetDesc:(s,o,p)=>{
             if(!p)return INVALIDARG||E_INVALIDARG;
             check(p,12,2);const b=ctBase(o);
@@ -1058,8 +1083,9 @@ export function installD3D9(ctx){
         const magic=u32(data),hsize=u32(data+4),flags=u32(data+8),height=u32(data+12),
               width=u32(data+16),mips=u32(data+28),pfsize=u32(data+76);
         if(magic!==0x20534444||hsize!==124||pfsize!==32||!height||!width)return INVALIDCALL;
+        check(data,size);
         const fmt=u32(data+84);
-        const t=makeTexture(device,width,height,mips,0,fmt,0,'texture',{comType,dds:{src:data,size,...extra}});
+        const t=makeTexture(device,width,height,mips,0,fmt,0,'texture',{comType,dds:{bytes:byte.slice(data,data+size),...extra}});
         if(!t)return OUTOFMEMORY;put(out,t);return OK;
     }
     services.set('d3dx9_36.dll!D3DXCreateCubeTextureFromFileInMemoryEx',{n:14,fn:(device,data,size,edge,mips,usage,fmt,pool,filter,mipfilter,ck,rect,pal,out)=>
@@ -1072,5 +1098,11 @@ export function installD3D9(ctx){
     }});
     services.set('d3d9.dll!D3DPERF_BeginEvent',{n:2,fn:()=>0});
     services.set('d3d9.dll!D3DPERF_EndEvent',{n:0,fn:()=>0});
-    return {objects:live,stats};
+    function video(w,h,bytes,changed){
+        for(const plane of changed){
+            const b=planes.get(plane.p);
+            if(b)b.revision++;
+        }
+    }
+    return {objects:live,stats,video,attach(r){renderer=r}};
 }

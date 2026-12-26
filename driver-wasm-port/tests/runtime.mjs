@@ -1,4 +1,5 @@
 import {boot} from './host.mjs';
+import {translate,uniforms} from '../runtime/sm3.mjs';
 import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 const cpu=await boot();
@@ -80,7 +81,33 @@ call('CloseHandle',saved);
 assert.equal(call('HeapFree',heap,0,p),1);
 assert.equal(call('HeapFree',heap,0,p),0);
 const clean=await boot();
+const obj=p=>clean.d3d9.objects.get(p)?.data;
+const programs=new Set();
+let movies=0;
+clean.video.attach(clean.d3d9.video);
+clean.d3d9.attach({
+    fill(){},clear(){},stretch(){},present(){},
+    indexed(d){
+        const fx=obj(d.activeEffect);
+        if(!fx?.vs||!fx.ps)return;
+        const shader=k=>new Uint32Array(clean.byte.buffer,fx[k],fx[k+'Bytes']/4);
+        if(fx.length===4604){
+            assert.deepEqual(d.textures.slice(0,4).map(p=>obj(p)?.format),[50,50,50,50]);
+            movies++;
+        }
+        if(programs.has(fx.length))return;
+        const vs=shader('vs'),ps=shader('ps');
+        const t=translate(vs,ps,obj(d.vdecl).elems,d.streams.map(s=>s.stride));
+        assert(t.code.includes('@vertex')&&t.code.includes('@fragment'));
+        assert(t.buffers[0].attributes.length>=2);
+        if(fx.length===4604)assert.deepEqual(t.samplers.map(s=>s.slot),[0,1,2,3]);
+        if(t.vc.size)assert(uniforms(vs,fx.byName)().every(Number.isFinite));
+        if(t.pc.size)assert(uniforms(ps,fx.byName)().every(Number.isFinite));
+        programs.add(fx.length);
+    }
+});
 const report=await clean.execute(60000000);
+assert(programs.size>=3&&movies>0,JSON.stringify(report));
 assert.equal(report.reason,'Budget',JSON.stringify(report));
 assert.equal(report.fault,0);
 assert(report.blocks>50000000&&report.apiCalls>100000);

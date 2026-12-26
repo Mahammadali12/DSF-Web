@@ -104,6 +104,19 @@
       (return (f64.reinterpret_i64 (i64.shl (i64.extend_i32_s (i32.add (local.get $i) (i32.const 1023))) (i64.const 52))))))))
   (if (i32.lt_s (local.get $i) (i32.const -1074)) (then (return (f64.const 0))))
   (f64.reinterpret_i64 (i64.shl (i64.const 1) (i64.extend_i32_s (i32.add (local.get $i) (i32.const 1074))))))
+;; shortcut: complete reduction in f64, quotient bits kept for CRT fmod loop; model partial 80-bit reduction if needed
+(func $fprem (param $x f64)(param $y f64)(result f64)
+  (local $q f64)(local $qi i32)
+  local.get $x local.get $y f64.div f64.trunc local.set $q
+  global.get $sw i32.const -18177 i32.and global.set $sw
+  (if (f64.eq (f64.sub (local.get $q) (local.get $q)) (f64.const 0))
+    (then
+      (local.set $qi (i32.trunc_sat_f64_s (local.get $q)))
+      (global.set $sw (i32.or (global.get $sw)
+        (i32.or (i32.shl (i32.and (local.get $qi) (i32.const 4)) (i32.const 6))
+                (i32.or (i32.shl (i32.and (local.get $qi) (i32.const 1)) (i32.const 9))
+                        (i32.shl (i32.and (local.get $qi) (i32.const 2)) (i32.const 13))))))))
+  (f64.sub (local.get $x) (f64.mul (local.get $q) (local.get $y))))
 (func $ld80 (param $bits i64)(param $hi i32)(result f64)
   (local $e i32)(local $m i64)(local $r i64)(local $sign i64)
   (local.set $e (i32.and (local.get $hi) (i32.const 0x7fff)))
@@ -162,3 +175,39 @@
   (global.set $cw (i32.load (local.get $p)))
   (global.set $sw (i32.load offset=4 (local.get $p)))
   (global.set $depth (i32.load offset=8 (local.get $p))))
+
+;; Classify the stored binary64 approximation of ST(0) in C3,C2,C0.
+;; C1 carries the sign, including negative zero.
+(func $fxam (local $bits i64) (local $exp i32) (local $frac i32) (local $class i32)
+  i32.const 0 call $slot i64.load local.tee $bits
+  i64.const 52 i64.shr_u i32.wrap_i64 i32.const 2047 i32.and local.set $exp
+  local.get $bits i64.const 12 i64.shl i64.eqz i32.eqz local.set $frac
+  i32.const 1024 local.set $class
+  (if (i32.eqz (local.get $exp)) (then
+    (local.set $class (select (i32.const 17408) (i32.const 16384) (local.get $frac)))))
+  (if (i32.eq (local.get $exp) (i32.const 2047)) (then
+    (local.set $class (select (i32.const 256) (i32.const 1280) (local.get $frac)))))
+  (if (i32.eqz (global.get $depth)) (then i32.const 16640 local.set $class))
+  global.get $sw i32.const -18177 i32.and local.get $class i32.or
+  local.get $bits i64.const 54 i64.shr_u i32.wrap_i64 i32.const 512 i32.and i32.or global.set $sw)
+
+;; Widen the internal binary64 value to an explicit 64-bit significand
+;; and a signed 15-bit exponent field. This cannot restore lost precision.
+(func $store80 (param $p i32)(param $x f64)
+  (local $raw i64)(local $e i32)(local $mantissa i64)(local $shift i64)
+  local.get $x i64.reinterpret_f64 local.tee $raw
+  i64.const 52 i64.shr_u i32.wrap_i64 i32.const 2047 i32.and local.set $e
+  local.get $raw i64.const 12 i64.shl i64.const 1 i64.shr_u local.set $mantissa
+  (if (local.get $e)
+    (then
+      (local.set $e (select (i32.const 32767) (i32.add (local.get $e) (i32.const 15360))
+        (i32.eq (local.get $e) (i32.const 2047))))
+      local.get $mantissa i64.const 0x8000000000000000 i64.or local.set $mantissa)
+    (else
+      (if (i64.ne (local.get $mantissa) (i64.const 0)) (then
+        local.get $mantissa i64.clz local.set $shift
+        local.get $mantissa local.get $shift i64.shl local.set $mantissa
+        i32.const 15361 local.get $shift i32.wrap_i64 i32.sub local.set $e))))
+  local.get $p local.get $mantissa i64.store
+  local.get $p local.get $raw i64.const 48 i64.shr_u i32.wrap_i64 i32.const 32768 i32.and
+  local.get $e i32.or i32.store16 offset=8)

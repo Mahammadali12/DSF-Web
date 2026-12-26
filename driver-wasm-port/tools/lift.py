@@ -37,8 +37,13 @@ def size(i,j):
     if i.op_kind(j)==K.REGISTER:return Reg.size(i.op_register(j))*8
     if i.op_kind(j)==K.MEMORY:return MemorySizeExt.size(i.memory_size)*8
     return 32
+PAGEMAP=1124073472
 def check(i,a,n,write=False):
-    return f'(call $check {a} {c(n//8)} {c(2 if write else 1)} {c(i.ip)})'
+    mode=2 if write else 1
+    page=f'(i32.load8_u offset={PAGEMAP} (i32.shr_u (local.get $m) (i32.const 12)))'
+    perm=page if n==8 else f'(i32.and {page} (i32.load8_u offset={PAGEMAP} (i32.shr_u (i32.add (local.get $m) (i32.const {n//8-1})) (i32.const 12))))'
+    fail=f'@@FLUSH@@ (global.set $bad (local.get $m)) (global.set $ip {c(i.ip)}) (global.set $fault (i32.const {mode})) unreachable'
+    return f'(block (result i32) (local.set $m {a}) (if (i32.eqz (i32.and {perm} (i32.const {mode}))) (then {fail})) (local.get $m))'
 def load(i,a,n=32):
     k={8:'i32.load8_u',16:'i32.load16_u',32:'i32.load',64:'i64.load',128:'v128.load'}.get(n)
     if not k:raise Unsupported('load width')
@@ -87,7 +92,7 @@ def lower(i,flags=True):
         step=f'(select {c(-bits//8)} {c(bits//8)} {op("and",get("flags"),c(1024))})'
         src=load(i,get('esi'),bits) if dual else mask(get('eax'),bits)
         body=local('a',src)+local('b',load(i,get('edi'),bits))
-        body+=f'(call $alu {A} {B} {op("sub",A,B)} {c(bits)} {c(2)})'
+        body+=setg('flags',f'(call $alu {get("flags")} {A} {B} {op("sub",A,B)} {c(bits)} {c(2)})')
         body+=setg('edi',add(get('edi'),step))
         if dual:body+=setg('esi',add(get('esi'),step))
         if not (i.has_repne_prefix or i.has_rep_prefix):return body
@@ -166,6 +171,12 @@ def lower(i,flags=True):
                 (else {leaf(0,0,0,0)}))))'''
     if m=='mov' and i.op1_kind==K.REGISTER and R.ES<=i.op1_register<=R.GS:
         return put(i,c({R.CS:0x1b,R.DS:0x23,R.SS:0x23,R.ES:0x23,R.FS:0x3b,R.GS:0}[i.op1_register]))
+    if m=='xlatb':
+        if i.memory_base!=R.EBX:raise Unsupported('xlat address size')
+        a=add(get('ebx'),readreg(R.AL))
+        if i.segment_prefix==R.FS:a=add(get('fs'),a)
+        return setg('eax',op('or',op('and',get('eax'),c(~255)),load(i,a,8)))
+    if m=='fxam':return '(call $fxam)'
     if m.startswith('f'):
         at=c(i.ip)
         def st(n=0):return f'(call $st {c(n)} {at})'
@@ -209,9 +220,12 @@ def lower(i,flags=True):
                     v=f'(i{w}.trunc_f64_s {v})'
                 elif w==32:v=f'(i32.reinterpret_f32 (f32.demote_f64 {v}))'
                 elif w==64:v=f'(i64.reinterpret_f64 {v})'
+                elif w==80 and m=='fstp':
+                    return f'(call $store80 {check(i,addr(i),80,True)} {v})'+drop
                 else:raise Unsupported('fp store width')
                 s=put(i,v)
             return s+(drop if m.endswith('p') else '')
+        if m=='fprem':return write(0,f'(call $fprem {st()} {st(1)})')
         if m=='f2xm1':return write(0,f'(call $f2xm1 {st()})')
         if m=='fyl2x':
             return write(1,f'(f64.mul {st(1)} (call $log2 {st()}))')+drop
@@ -241,15 +255,15 @@ def lower(i,flags=True):
         import math
         v={'fldl2e':math.log2(math.e),'fldln2':math.log(2),'fldlg2':math.log10(2),'fldl2t':math.log2(10)}[m]
         return f'(call $fpPush (f64.const {v}) {c(i.ip)})'
-    if m in ('ucomiss','comiss','ucomisd','comisd','cvttss2si','cvttsd2si'):
+    if m in ('ucomiss','comiss','ucomisd','comisd','cvttss2si','cvttsd2si','cvtss2si','cvtsd2si'):
         def real(j):
             bits=64 if 'sd' in m else 32
             v=val(i,j)
             v=f'(f{bits}.reinterpret_i{bits} {v})' if i.op_kind(j)==K.MEMORY else f'(f{bits}x{128//bits}.extract_lane 0 {v})'
             return v if bits==64 else f'(f64.promote_f32 {v})'
         if m.startswith('cvt'):
-            x=f'(f64.trunc {real(1)})'
-            return put(i,f'(select (i32.trunc_sat_f64_s {x}) {c(0x80000000)} (i32.and (f64.lt {x} (f64.const 2147483648)) (f64.ge {x} (f64.const -2147483648))))')
+            mode=c(3) if m.startswith('cvtt') else op('and',op('shr_u',get('mxcsr'),c(13)),c(3))
+            return put(i,f'(call $scalarInt {real(1)} {mode})')
         return setg('flags',op('or',op('and',get('flags'),c(~0x8d5)),f'(call $fpCompare {real(0)} {real(1)})'))
     if m in ('cvtsi2ss','cvtsi2sd'):
         bits=32 if m.endswith('ss') else 64
@@ -311,12 +325,12 @@ def lower(i,flags=True):
     if m=='xchg':
         return local('d',val(i,0))+put(i,val(i,1))+put(i,D,1)
     if m=='xadd':
-        return local('a',val(i,0))+local('b',val(i,1))+local('v',op('add',A,B))+put(i,V)+put(i,A,1)+f'(call $alu {A} {B} {V} {c(size(i,0))} {c(1)})'
+        return local('a',val(i,0))+local('b',val(i,1))+local('v',op('add',A,B))+put(i,V)+put(i,A,1)+setg('flags',f'(call $alu {get("flags")} {A} {B} {V} {c(size(i,0))} {c(1)})')
     if m=='cmpxchg':
         bits=size(i,0)
         if bits not in (8,16,32):raise Unsupported('cmpxchg width')
         old=mask(get('eax'),bits)
-        status=f'(call $alu {A} {B} {mask(op("sub",A,B),bits)} {c(bits)} {c(2)})'
+        status=setg('flags',f'(call $alu {get("flags")} {A} {B} {mask(op("sub",A,B),bits)} {c(bits)} {c(2)})')
         replace=B if bits==32 else op('or',op('and',get('eax'),c(-1<<bits)),B)
         return local('a',old)+local('b',val(i,0))+status+f'(if {op("eq",A,B)} (then {put(i,val(i,1))}) (else {setg("eax",replace)}))'
     if m=='cmpxchg8b':
@@ -331,11 +345,12 @@ def lower(i,flags=True):
         right=1 if m=='shrd' else 0
         opx='shr_u' if right else 'shl'
         opy='shl' if right else 'shr_u'
+        sf=setg('flags',f'(call $shiftFlags {get("flags")} {A} {D} {V} {c(32)} {c(right)})')
         return local('a',val(i,0))+local('b',val(i,1))+local('d',op('and',val(i,2),c(31)))+f'''(if (local.get $d) (then
             (local.set $v (i32.or (i32.{opx} (local.get $a) (local.get $d))
               (i32.{opy} (local.get $b) (i32.sub (i32.const 32) (local.get $d)))))
             {put(i,V)}
-            (call $shiftFlags {A} {D} {V} {c(32)} {c(right)})))'''
+            {sf}))'''
     if m in ('inc','dec','add','sub','neg','cmp','xor','test','and','or','shl','shr','sar'):
         bits=size(i,0)
         if bits not in (8,16,32):raise Unsupported('ALU width')
@@ -347,17 +362,17 @@ def lower(i,flags=True):
         s=local('a',a)+local('b',mask(b,bits))+local('v',mask(op(operation,A,B),bits))
         if m not in ('cmp','test'):s+=put(i,V)
         if not flags:return s
-        if shift:return s+f'(call $shiftFlags {A} {B} {V} {c(bits)} {c(int(m!="shl"))})'
+        if shift:return s+setg('flags',f'(call $shiftFlags {get("flags")} {A} {B} {V} {c(bits)} {c(int(m!="shl"))})')
         kind={'add':1,'sub':2}.get(operation,0)
-        status=f'(call $alu {A} {B} {V} {c(bits)} {c(kind)})'
+        status=setg('flags',f'(call $alu {get("flags")} {A} {B} {V} {c(bits)} {c(kind)})')
         if m in ('inc','dec'):
-            return s+local('d',op('and',get('flags'),c(1)))+status+setg('flags',op('or',D,op('and',get('flags'),c(-2))))
+            return s+local('d',op('and',get('flags'),c(1)))+setg('flags',op('or',D,op('and',f'(call $alu {get("flags")} {A} {B} {V} {c(bits)} {c(kind)})',c(-2))))
         return s+status
     if m in ('std','cld'):
         return setg('flags',op('or' if m=='std' else 'and',get('flags'),c(1024 if m=='std' else ~1024)))
     if m=='cdq':return setg('edx',op('shr_s',get('eax'),c(31)))
     if m=='wait':
-        return f'(if (i32.and (global.get $sw) (i32.const 128)) (then {setg("ip",c(i.ip))} {setg("fault",c(64))} unreachable))'
+        return f'(if (i32.and (global.get $sw) (i32.const 128)) (then @@FLUSH@@ {setg("ip",c(i.ip))} {setg("fault",c(64))} unreachable))'
     if m in ('fnsave','fnstenv','frstor','fldenv'):
         p=check(i,addr(i),864 if m in ('fnsave','frstor') else 224, m in ('fnsave','fnstenv'))
         if m=='fnsave':return f'(call $fpSave {p} (i32.const 1))'
@@ -373,7 +388,7 @@ def lower(i,flags=True):
         return pop(i)+put(i,D)
     if m in ('div','idiv') and size(i,0)==32:
         sign='s' if m=='idiv' else 'u'
-        trap=f'{setg("fault",c(32))}{setg("ip",c(i.ip))}unreachable'
+        trap=f'@@FLUSH@@ {setg("fault",c(32))}{setg("ip",c(i.ip))}unreachable'
         return f'''(local.set $q (i64.or (i64.extend_i32_u (global.get $eax)) (i64.shl (i64.extend_i32_u (global.get $edx)) (i64.const 32))))
         (local.set $b {val(i,0)})
         (if (i32.eqz (local.get $b)) (then {trap}))
@@ -396,7 +411,7 @@ def lower(i,flags=True):
         k='sub' if m=='sbb' else 'add'
         s=local('a',val(i,0))+local('b',mask(val(i,1),bits))+local('d',op('and',get('flags'),c(1)))
         s+=local('v',mask(op(k,op(k,A,B),D),bits))+put(i,V)
-        s+=f'(call $alu {A} {B} {V} {c(bits)} {c(2 if m=="sbb" else 1)})'
+        s+=setg('flags',f'(call $alu {get("flags")} {A} {B} {V} {c(bits)} {c(2 if m=="sbb" else 1)})')
         return s+setg('flags',op('or',get('flags'),op('and',D,op('eq',A,B if m=='sbb' else V))))
     if m in ('imul','mul') and size(i,0) in (8,16):
         bits=size(i,0)
@@ -430,8 +445,10 @@ def lower(i,flags=True):
     if m in ('movups','movdqu','movdqa','movaps','movapd','movupd') and size(i,0)==128:
         pre=''
         if m in ('movaps','movdqa','movapd') and K.MEMORY in (i.op0_kind,i.op1_kind):
-            pre=f'(if {op("and",addr(i),c(15))} (then {setg("ip",c(i.ip))}{setg("fault",c(16))} unreachable))'
+            pre=f'(if {op("and",addr(i),c(15))} (then @@FLUSH@@ {setg("ip",c(i.ip))}{setg("fault",c(16))} unreachable))'
         return pre+put(i,val(i,1))
+    if m in ('andnpd','andnps','pandn') and size(i,0)==128:
+        return put(i,f'(v128.andnot {val(i,1)} {val(i,0)})')
     if m in ('pand','por','pxor','andpd','orpd','xorpd','andps','orps','xorps','pcmpeqd','psubd','paddd','psubq','paddq') and size(i,0)==128:
         k={'pcmpeqd':'i32x4.eq','pand':'v128.and','por':'v128.or','pxor':'v128.xor','psubd':'i32x4.sub',
            'paddd':'i32x4.add','psubq':'i64x2.sub','paddq':'i64x2.add'}.get(m,'v128.'+m[:-2])
@@ -484,9 +501,15 @@ def block(start):
             follow.append(i.ip);lines.append(c(i.ip));break
         try:s=lower(i)
         except Unsupported as ex:
-            lines.append(c(i.ip)+setg('fault',c(8)))
+            lines.append(c(i.ip)+'@@FLUSH@@'+setg('fault',c(8)))
             return ''.join(lines),follow,n,(i.ip,str(i),str(ex))
         n+=1
+        # Feed the package reader to the local graphics-provider adapter.
+        # It resumes the original call with its stack and ECX intact.
+        if i.ip==0x8579a3:
+            assert i.near_branch_target==0x8fb340
+            s=push(i,c(i.next_ip))+c(0x48000040)
+            follow.append(0xbb9700)
         if i.ip==0xbc7314 and FAST:lines.append('(call $prefix)')
         lines.append(s)
         if i.flow_control!=F.NEXT:
@@ -522,6 +545,22 @@ def compile_image(extra=(),limit=55000):
         compiled.update(expand([int(token,16)],known,BATCH,failures))
     emit(compiled,failures)
 
+CACHE='eax ecx edx ebx esp ebp esi edi flags'.split()
+NO_CACHE=('(call $prefix)','(call $st ','(call $fpPush','(call $fpPop','(call $fpSet')
+def optimize_block(text):
+    if any(x in text for x in NO_CACHE):return text.replace('@@FLUSH@@','')
+    used=[r for r in CACHE if f'(global.get ${r})' in text or f'(global.set ${r} ' in text]
+    mod=[r for r in CACHE if f'(global.set ${r} ' in text]
+    idx={r:CACHE.index(r) for r in CACHE}
+    for r in used:
+        text=text.replace(f'(global.get ${r})',f'(local.get $r{idx[r]})')
+        text=text.replace(f'(global.set ${r} ',f'(local.set $r{idx[r]} ')
+    flush=''.join(f'(global.set ${r} (local.get $r{idx[r]}))' for r in mod)
+    text=text.replace('@@FLUSH@@',flush)
+    loads=''.join(f'(local.set $r{idx[r]} (global.get ${r}))' for r in used)
+    stores=''.join(f'(global.set ${r} (local.get $r{idx[r]}))' for r in mod)
+    return loads+text+stores
+
 def emit(compiled,failures,offset=None):
     code=['(module', (ROOT/'driver-wasm-port/runtime/cpu.wat').read_text()]
     code.append((ROOT/'driver-wasm-port/runtime/registers.wat').read_text())
@@ -548,7 +587,8 @@ def emit(compiled,failures,offset=None):
         params='f64 f64' if fn=='atan2' else 'f64'
         code.insert(1,f'(import "math" "{fn}" (func ${fn} (param {params}) (result f64)))')
     for va,(text,n) in compiled.items():
-        code.append(f'(func $b{va:x} (type $block) (local $a i32)(local $b i32)(local $d i32)(local $v i32)(local $q i64)(local $wide i64) {text})')
+        body=optimize_block(text)
+        code.append(f'(func $b{va:x} (type $block) (local $a i32)(local $b i32)(local $d i32)(local $v i32)(local $m i32)(local $q i64)(local $wide i64)'+''.join(f'(local $r{i} i32)' for i in range(9))+f' {body})')
     code.append(f'(elem (i32.const {offset or 1}) '+ ' '.join(f'$b{va:x}' for va in compiled)+')')
     if offset is not None:return wasmtime.wat2wasm('\n'.join(code)+')')
     code.append(f'''(func (export "run") (param $start i32)(param $fuel i32)(result i32)

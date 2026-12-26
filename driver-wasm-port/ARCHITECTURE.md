@@ -22,6 +22,6 @@ tools/codec.py expects a standalone FFmpeg Wasm module in the local reference ch
 1. tools/lift.py emits a Wasm function table, a compact address index, PE metadata and coverage diagnostics. See [translation](BINARY_TRANSLATION.md).
 2. The module worker loads local data on demand. Read-only source chunks are 256 KiB, deduplicated, with a bounded memory cache and content-keyed OPFS storage. The worker copies the PE sections, installs imports and initializes thread state before executing the guest entry.
 3. Wasm executes guest blocks until it yields for a service, a timeslice or a fault. The [Windows runtime](WINDOWS_RUNTIME.md) provides platform behavior. The UI sends input messages and receives diagnostic counters. An AudioWorklet consumes PCM.
-4. OffscreenCanvas and WebGPU live in the worker. See [graphics coverage](GRAPHICS_BACKEND.md) and [measurement limits](PERFORMANCE.md).
+4. WebGPU runs in the worker. The default page displays final local pixel buffers, with an optional direct OffscreenCanvas path. See [graphics coverage](GRAPHICS_BACKEND.md) and [measurement limits](PERFORMANCE.md).
 
 The original checkout, native-port, BottleShip and Boxedwine remain separate references. See [remaining work](ROADMAP.md).

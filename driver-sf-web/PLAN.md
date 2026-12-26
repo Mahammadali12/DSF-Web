@@ -1,8 +1,48 @@
 # Driver San Francisco browser handoff
 
-Updated 2026-12-21. Keep this file current after each verified change. The goal is playable offline Story missions, entirely client-side. Leave the separate native-port bridge alone.
+Updated 2026-12-25. Keep this file current after each verified change. The goal is playable offline Story missions, entirely client-side. Leave the separate native-port bridge alone.
 
 ## Current state
+
+### Dec 25 Wasm and WebGPU
+
+Use [the independent port](../driver-wasm-port/ARCHITECTURE.md) on branch codex/driver-native-wasm. Chrome on this hybrid GPU left direct canvas output transparent despite completed GPU work. The default now uses a three-buffer local WebGPU readback path to the page. Smoke tests need a visible canvas. The previous trace's 128,419 skipped draw calls were caused by filtering all effects outside four frontend programs.
+
+* Fixed the CTAB bounds, updated permanently locked movie planes, and moved video output onto the actual indexed SM3 game draws. The shader translator and parameter reader now compile all 106 initial world shader/layout combinations from a local trace. WebGPU handles multiple streams, offscreen targets, depth, scissor, blend, samplers and blits. A 24 MiB upload arena filled midway through a large scene. Submission can now split a frame at a draw boundary.
+* The native MDXN package reader fix now uses the guest's Wasm constructor. The regional queue passed its old 16,384-entry overflow. Additional opcode, Win32 time and indirect target coverage enabled a Node discovery run of 2.59 billion blocks. Build output is private. See [the graphics notes](../driver-wasm-port/GRAPHICS_BACKEND.md).
+* Use the dedicated CDP profile at 9232 and run node tests/browser.mjs or node tests/navigate.mjs inside driver-wasm-port. Visible intro and loading screens verified. The worldPresents counter also includes hidden renders under loading screens. It cannot be used as driving FPS.
+
+### Dec 24 independent Wasm port
+
+Work is on branch `codex/driver-native-wasm` in [driver-wasm-port](../driver-wasm-port/ARCHITECTURE.md). The original BottleShip and Boxedwine trees remain available for comparison. Run `make setup`, `make inventory`, `make test` there and start `.venv/bin/python server.py`. Open http://127.0.0.1:5192/ in WebGPU Chrome. Port 5174 is the older implementation. See [roadmap](../driver-wasm-port/ROADMAP.md) for the diagnostic commands.
+
+* The PE entry now reaches the game's movies as WebAssembly. A guest filesystem parent directory error caused the earlier pure virtual cleanup failure. Corrected import stack sizes and texture dimensions, added virtual memory, thread switching, input, DirectSound buffers and Bink decode. The only component required from the reference browser checkout is a standalone FFmpeg Wasm file at build time.
+* Chrome verified 12 WebGPU video completions on two startup runs. The warm run had 106 OPFS hits with zero server bytes for game assets. Node idle reached 1.79 billion blocks looping the second movie. Escape and Enter through the input runtime closed both movies, then reached GetFileAttributesExA at 544 million blocks. That call now has an implementation.
+* No independent gameplay frames so far. D3D requests and video output cannot measure driving. Keep the original 540p, five-minute gate. The earlier Boxedwine attempt produced 71 city frames in about 97 seconds with p95 1698.1 ms before failure. BottleShip's best earlier gameplay result was 5.98 FPS.
+
+### Dec 22 Boxedwine progress
+
+Chrome on Intel Vulkan reached Story → New Game, played the introduction and drew the yellow car, HUD, traffic and city at 1280×720. This is a second browser engine. No 30 FPS claim. Keep the working BottleShip route available.
+
+* With the default per-thread canvas Wine presented black frames, passing empty texture handles into WebGL. Low render quality alone had no effect. Sharing the WebGL canvas and disabling the Wine D3D command stream worked with `BOXEDWINE_WEBGL_THREAD_CANVAS=0` and `WINE_D3D_CONFIG=renderer=gl,webgl=1,webgl_glsl_es=1,csmt=0`. Omitting the WebGL flags replaces Boxedwine's defaults and causes a null call during startup.
+* Chrome then rendered the loading screen and crashed opening the frontend. WineD3D reported unexpected location TEXTURE_RGB and read address 4 at RVA 0xeaeb0, decompress_bc3+0x6d. WebGL cannot read back the original compressed blocks. The patch in `boxedwine/webgl.patch` keeps unscaled same-format compressed uploads in system memory for Wine's existing upload-on-bind path. The rebuilt WineD3D reached Story without this fault. Current overlay sets RenderQuality and AntiAliasing to 0 at 1280×720. The original bundle and game are untouched.
+* The working test uses Boxedwine Web build 28, Emscripten 7.0.5 and Wine 11 commit db11d0fe with the 85 production patches in Boxedwine's v63 inventory. Only the graphics module inside the private Wine image is replaced. The build uses a temporary symlink because Wine's build tools split the compiler path at spaces. No native game process is involved.
+
+Launch sequence in the Dec 22 isolated Chrome run with the Intel Vulkan variables from below and `--use-angle=vulkan --enable-features=Vulkan`. Click inside the canvas, press Escape at the logos and use Enter for Story and New Game. Wait until the cinematic starts before using Enter twice. The loading screen returned, then the city appeared after ~80 s. A cold launch with manual navigation took about six minutes overall. Chrome had requested ~420 MB cumulatively (7.8 s of XHR and conversion) when the city appeared, with ~2 GB Wasm heap. The opening cinematic is not a gameplay frame test.
+
+Use `node boxedwine/drive.mjs` with a separate local Chrome profile on debugging port 9231 once at the driving objective. It holds ArrowUp, allows 30 s warm-up and measures 180 s of actual WebGL transfers. Inspect before.png, start.png, end.png and result.json in the printed runtime directory. Check for motion, route prompts and rendering errors. Particle effects and cutscenes also trigger canvas transfers.
+
+### Dec 21 local browser alternative
+
+The fastest verified Story run is still BottleShip at 5.98 FPS. A separate experiment in `boxedwine/` runs [Boxedwine Web 26R2](https://github.com/danoon2/Boxedwine/releases/tag/26.1.1) with Wine 11, a multithreaded x86-to-Wasm JIT and a WebGL2 backend. All guest execution stays in the tab. The Python process on 127.0.0.1:5191 serves local files only. There is no native renderer or video transport. Keep BottleShip available at port 5174.
+
+The launcher indexes the stored ZIP64 members of `driver-sf-full.wgb` and mounts 591 files, with 256 KiB reads and a 64 MiB cache. Guest Documents configuration is copied into memory. There is no save persistence yet. Chrome's synchronous XHR decoded a block starting with FE FF as Unicode. A sentinel byte on the wire fixed that. Browser SHA-256 checks then matched the originals for both Driver.exe and ubiorbitapi_r2_loader.dll.
+
+Stock Web build 28 stopped during DLL initialization with c000001d at 7bfd697c, RVA 2697c, instruction 66 0F CE. The [pinned engine source](https://github.com/danoon2/Boxedwine/tree/f64bb0bcf24df3cba50a2fce06ee60f9c9631622/project/emscripten) has missing decoder entries for 16-bit BSWAP. A standalone probe on this i5-1135G7 cleared the low word and preserved the high word. The local emulator patch emits MOV r16,0 for these eight entries, without consuming an immediate or modifying the game. The new build links with Emscripten 7.0.5 after switching glClearDepth to the GLES2 float entry point. The pthread message IDs come from the SDK as this revision otherwise emitted legacy strings and Chrome dropped worker messages. For the subsequent Story launch see Dec 22 above.
+
+The first rebuilt Chrome launch passed 7bfd697c. It then raised c0000005 at 7bfd96d6 with write address 7bfde7ca. The instruction 66 0F B7 06 is a MOVZX word load from [ESI]. Boxedwine decoded it as a store. Updated the decoder to use the word load for 16-bit operands of 0F B7 and 0F BF. Chrome passed both faults after rebuilding and reached the Wine game window.
+
+### BottleShip baseline
 
 The browser boots into Story and accepts acceleration, steering, braking, reversing, pause/resume and camera changes. In the Dec 20 run the car crossed the bridge, cleared the first yellow route marker and drove up the freeway ramp. The ramp marker disappeared. No mission-complete screen or next objective was verified. The Dec 21 speed build retested city driving and pause/resume in a fresh test profile. It remains too slow for comfortable driving: the final 180 s uninstrumented run averaged 5.98 FPS. Do not count this as a completed mission.
 
@@ -149,7 +189,17 @@ The most relevant independent comparison is [Boxedwine 26R2](https://github.com/
 
 Inspected release/26R2 at 77217e4. Its [browser shell](https://github.com/danoon2/Boxedwine/blob/77217e4cbc1bc463a770fe2ab8cb96dc84e5d1bc/project/emscripten/boxedwine-shell.js#L3168-L3229) fetches an app ZIP as an ArrayBuffer and reads the directory offset as a 32-bit number. Checked this WGB. The 32-bit field is 4294967295, which has no directory signature. ZIP64 locates the actual directory at 6400321725. Of 593 entries, 194 start above the 32-bit limit. The [browser build](https://github.com/danoon2/Boxedwine/blob/77217e4cbc1bc463a770fe2ab8cb96dc84e5d1bc/project/emscripten/buildInstructions.md) also caps the Wasm heap at 3 GiB. The archive size and guest heap are separate constraints.
 
-For an isolated trial use multiThreadedJit with matching Wine 11, a small app ZIP and a read-only, range-backed mount for the large assets. Keep writes in a separate test overlay. Verify Shader Model 3, D3DX effects and the first objective before comparing the same route. No Boxedwine build, Wine files or alternate port were installed in either repo. Emscripten was absent here. Avoid switching until a trial beats the measured baseline.
+The subsequent trial uses the full ZIP64 index directly. For a fresh setup from `driver-sf-web` run the following. The first three commands need network access. On Fedora the Wine build uses dnf download, rpmkeys and cpio to unpack local cross-compiler packages when i686-w64-mingw32-gcc is missing. Builds and downloads stay under ignored `boxedwine/runtime/`. The existing full bundle is required.
+
+```sh
+python3 boxedwine/setup.py
+bash boxedwine/build.sh
+bash boxedwine/compile_wine.sh
+python3 -m unittest discover -s boxedwine
+python3 boxedwine/server.py
+```
+
+Open [the alternate launcher](http://127.0.0.1:5191/). Add `?debugWine=1` for Wine exception and module tracing. The server selects the local build on startup when present. Pass `--stock` for the upstream release. Check the engine path printed by the server. The two local tests passed for ZIP64 offsets above 4 GiB, BOM reads, out-of-range requests, wrong hosts and invalid paths. For a future driving comparison, use `await driverBenchmark(180)` in the tab after reaching Story. It counts WebGL canvas transfers and records intervals in milliseconds. Verify actual car motion separately. Avoid switching defaults until this beats the baseline.
 
 The native Linux bridge runs the original i386 code directly. A browser-only approach still needs translation of those instructions. A longer-term option is to retain the working Win32/WebGPU paths and recompile the hottest game routines into WebAssembly in batches. Validate guest outputs and full-frame timings. T1 and T4 still share a CPU, so saving a few milliseconds on individual uploads cannot deliver 30 FPS on its own.
 
