@@ -37,7 +37,7 @@ for f in out.glob('code*.c'):
             assert f'fault({pc}u,{pc}u,UNSUPPORTED)' in line
             control['traps']+=1
 assert control['traps']==len(traps)
-if out.name=='full':
+if not out.name.startswith('sample'):
     assert all(bool(x)==(0<v<16) for x,v in zip(seen,marks))
     assert len(calls)==control['calls'] and len(jumps)==control['jumps']
 entries=records(a/'functions.tsv')

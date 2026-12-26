@@ -24,11 +24,11 @@ for arch,cc in [('native',native),('wasm',wasm)]:
     def build(f):
         obj=path/(f.stem+'.o')
         if not obj.exists() or obj.stat().st_mtime<max(f.stat().st_mtime,(src/'runtime.h').stat().st_mtime):
-            opt='-O1' if f.parent==src else '-O0'
+            opt='-O2'
             run(cc+common+[opt,'-c',str(f),'-o',str(obj)],obj.with_suffix('.log'))
         return str(obj)
     start=time.monotonic()
-    with cf.ThreadPoolExecutor(max_workers=2) as pool:
+    with cf.ThreadPoolExecutor(max_workers=4) as pool:
         objects=list(pool.map(build,units))
     print(arch,'compile units',len(units),'seconds',time.monotonic()-start,flush=True)
     if 'units' in sys.argv:continue

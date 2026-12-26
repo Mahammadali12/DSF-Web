@@ -56,6 +56,23 @@ int probe(void){
     t.cpu.esp=sp;t.cpu.eax=LEAF;
     if(invoke(&t,LEAF,CALLER,LEAF) || t.cpu.eax!=RESULT || t.cpu.esp!=sp)
         fault(CALLER,t.cpu.esp,TEST_FAILURE);
+#ifdef SUM_LEAF
+    // An indirect CALL and two RETs must preserve all incoming arithmetic
+    // flags through MOV, and expose all outgoing flags from ADD.
+    CPU *c=&t.cpu;
+    for(U pattern=0;pattern<64;pattern++){
+        c->cf=pattern&1;c->pf=pattern>>1&1;c->af=pattern>>2&1;
+        c->zf=pattern>>3&1;c->sf=pattern>>4&1;c->of=pattern>>5&1;
+        U flags=eflags_get(c);
+        c->eax=LEAF;
+        if(invoke(&t,LEAF,CALLER,LEAF) || c->esp!=sp || eflags_get(c)!=flags)
+            fault(CALLER,LEAF,TEST_FAILURE);
+    }
+    c->eax=SUM_LEAF;c->ecx=0u-SUM_LEAF;
+    if(invoke(&t,LEAF,CALLER,LEAF) || c->esp!=sp || c->eax ||
+       !c->cf || !c->pf || !c->zf || c->sf || c->of || c->af!=!!(SUM_LEAF&15u))
+        fault(CALLER,SUM_LEAF,TEST_FAILURE);
+#endif
     return 1;
 }
 void negative(int which){

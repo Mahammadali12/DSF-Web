@@ -685,3 +685,81 @@ wasm objects 527 warnings 0
 67b014d91fc0c0ee5103c5978d19cf7e886f007c3b437991a4f967beb126523c  .bench/4b/full/probe32
 cc26ad77eefcbf7a62c97316a8085d87392f2b77f0d8defb64f0c28bad2b7d1d  .bench/4b/full/probe.wasm
 ```
+
+## Stage 4b.1 item 1 — optimized image
+
+4b was accepted as a build result only. The original build used eager flags, -O0 generated C and -O1 runtime C. All image and runtime units now use -O2. Exact compiler invocations are below. The pinned MIT lift and X87PC=1 are unchanged. These are single launches through the positive probes with the same RSS definitions as 4b. The new probe also checks flags. File cache state was uncontrolled. Four compiler jobs were used here versus two in 4b, with the same per-process limit. Build wall time includes compilation and linking, with generation measured separately.
+
+| Metric | 4b | 4b.1 |
+| --- | ---: | ---: |
+| Generated + runtime units per target | 527 | 552 |
+| Generation s | 14.97 | 29.21 |
+| Native bytes | 114,955,492 | 103,255,644 |
+| Native compile + link s | 35.542 + 1.661 | 110.305 + 1.932 |
+| Native startup ms | 14.841 | 2.943 |
+| Native peak KiB | 20,972 | 20,656 |
+| Wasm bytes | 81,258,291 | 59,249,435 |
+| Wasm compile + link s | 35.684 + 0.663 | 57.965 + 0.825 |
+| Chrome worker startup ms | 254.830 | 221.140 |
+| Chrome process tree peak KiB | 1,567,580 | 1,500,944 |
+| Dual build wall s | 73.59 | 171.14 |
+| Build tree peak KiB | 501,192 | 482,316 |
+
+Liveness propagates backwards over both direct branch successors, keeping incoming flags at calls, returns, indirect edges, unknown destinations and holes. Only definite arithmetic writes kill flags. Variable shifts, undefined bits and REP remain conservative. A per-PC constant mask participates in the translation cache key. The emitted C audit checked all mask-bearing helpers against the computed masks and checked all call barriers. Atomic operations retain eager flag computation. The decoded map and unsupported manifest match 4b. Both binaries passed every original probe plus all 64 flag patterns through a lifted indirect caller and a MOV leaf, and the outgoing arithmetic flags of a lifted ADD leaf. The probe PCs came from the instruction map and PE bytes.
+
+Scalar guest accesses use volatile, byte-aligned types. The compiler check placed a generated MOV helper in a polling loop using each target's full optimization options and verified a volatile reload on the back edge. This covers caching of that load. Volatile alone provides no inter-thread ordering. LOCK still uses atomics with explicit alignment faults. No compiler warnings or out-of-memory failures were seen. Unexecuted paths, races and other possible undefined behavior remain unverified.
+
+```sh
+driver-wasm-port/.venv/bin/python measure/full/liveness.py
+setsid --fork --wait prlimit --as=3221225472 bash measure/full/all.sh opt1
+setsid --fork --wait prlimit --as=3221225472 python3 measure/full/check_opt.py opt1
+driver-wasm-port/.venv/bin/python measure/full/audit.py opt1
+python3 measure/full/run.py opt1
+cat .bench/4b/{full,opt1}/{native,wasm}/{code0000,runtime}.log
+sha256sum .bench/4b/opt1/probe{32,.wasm}
+```
+
+The preceding 4b section contains the baseline logs. The optimized build is under `.bench/4b/opt1`. Use a fresh directory to reproduce the build. The full optimized IR check is in `check.log`.
+
+```text
+clang -m32 -march=i686 -msse2 -mfpmath=sse -fno-pie -isystem .bench/4b/sys/usr/include -ffp-contract=off -fno-strict-aliasing -fno-delete-null-pointer-checks -fno-math-errno -fwrapv -I.bench/mit/runtime -Imeasure/full -I.bench/4b/full -O0 -c .bench/4b/full/code0000.c -o .bench/4b/full/native/code0000.o
+clang -m32 -march=i686 -msse2 -mfpmath=sse -fno-pie -isystem .bench/4b/sys/usr/include -ffp-contract=off -fno-strict-aliasing -fno-delete-null-pointer-checks -fno-math-errno -fwrapv -I.bench/mit/runtime -Imeasure/full -I.bench/4b/full -O1 -c measure/full/runtime.c -o .bench/4b/full/native/runtime.o
+driver-sf-web/boxedwine/runtime/emsdk/upstream/bin/clang --target=wasm32-unknown-emscripten --sysroot=driver-sf-web/boxedwine/runtime/emsdk/upstream/emscripten/cache/sysroot -pthread -matomics -mbulk-memory -msimd128 -ffp-contract=off -fno-strict-aliasing -fno-delete-null-pointer-checks -fno-math-errno -fwrapv -I.bench/mit/runtime -Imeasure/full -I.bench/4b/full -O0 -c .bench/4b/full/code0000.c -o .bench/4b/full/wasm/code0000.o
+driver-sf-web/boxedwine/runtime/emsdk/upstream/bin/clang --target=wasm32-unknown-emscripten --sysroot=driver-sf-web/boxedwine/runtime/emsdk/upstream/emscripten/cache/sysroot -pthread -matomics -mbulk-memory -msimd128 -ffp-contract=off -fno-strict-aliasing -fno-delete-null-pointer-checks -fno-math-errno -fwrapv -I.bench/mit/runtime -Imeasure/full -I.bench/4b/full -O1 -c measure/full/runtime.c -o .bench/4b/full/wasm/runtime.o
+clang -m32 -march=i686 -msse2 -mfpmath=sse -fno-pie -isystem .bench/4b/sys/usr/include -ffp-contract=off -fno-strict-aliasing -fno-delete-null-pointer-checks -fno-math-errno -fwrapv -I.bench/mit/runtime -Imeasure/full -I.bench/4b/opt1 -O2 -c .bench/4b/opt1/code0000.c -o .bench/4b/opt1/native/code0000.o
+clang -m32 -march=i686 -msse2 -mfpmath=sse -fno-pie -isystem .bench/4b/sys/usr/include -ffp-contract=off -fno-strict-aliasing -fno-delete-null-pointer-checks -fno-math-errno -fwrapv -I.bench/mit/runtime -Imeasure/full -I.bench/4b/opt1 -O2 -c measure/full/runtime.c -o .bench/4b/opt1/native/runtime.o
+driver-sf-web/boxedwine/runtime/emsdk/upstream/bin/clang --target=wasm32-unknown-emscripten --sysroot=driver-sf-web/boxedwine/runtime/emsdk/upstream/emscripten/cache/sysroot -pthread -matomics -mbulk-memory -msimd128 -ffp-contract=off -fno-strict-aliasing -fno-delete-null-pointer-checks -fno-math-errno -fwrapv -I.bench/mit/runtime -Imeasure/full -I.bench/4b/opt1 -O2 -c .bench/4b/opt1/code0000.c -o .bench/4b/opt1/wasm/code0000.o
+driver-sf-web/boxedwine/runtime/emsdk/upstream/bin/clang --target=wasm32-unknown-emscripten --sysroot=driver-sf-web/boxedwine/runtime/emsdk/upstream/emscripten/cache/sysroot -pthread -matomics -mbulk-memory -msimd128 -ffp-contract=off -fno-strict-aliasing -fno-delete-null-pointer-checks -fno-math-errno -fwrapv -I.bench/mit/runtime -Imeasure/full -I.bench/4b/opt1 -O2 -c measure/full/runtime.c -o .bench/4b/opt1/wasm/runtime.o
+liveness boundary and branch tests passed
+liveness rounds 5 opaque boundaries 285860 direct branches 239373 arithmetic writers 427483 defined bits 2411687 dead defined bits 1138802
+TOTAL {'instructions': 2893806, 'guest bytes': 9723337, 'indirect calls': 18719, 'indirect jumps': 1560, 'explicit traps': 204} regions 39896 helpers 73995 sources 550
+elapsed=29.21 peak_KiB=231472
+native compile units 552 seconds 110.30535630099985
+native link seconds 1.9322067760003847 bytes 103255644
+wasm compile units 552 seconds 57.965495083997666
+wasm link seconds 0.8246654409995244 bytes 59249435
+elapsed=171.14 peak_KiB=467892
+tree peak KiB 482316
+roots with switch arm 61644 of 61644
+switch arms 2893806 largest region arms 125 verified sites {'calls': 18719, 'jumps': 1560, 'traps': 204}
+trap classes {'cpuid': 22, 'int3': 2, 'fnclex': 3, 'stmxcsr': 27, 'wait': 60, 'fnsave': 2, 'frstor': 2, 'repz ret': 1, 'ldmxcsr': 8, 'int': 16, 'fnstenv': 2, 'fldenv': 2, 'psubq': 1, 'unpcklpd': 17, 'shufpd': 3, 'emms': 8, 'rdtsc': 3, 'hlt': 1, 'mov': 1, 'pop': 1, 'pmuludq': 22}
+native objects 552 warnings 0
+wasm objects 552 warnings 0
+emitted masks checked 427761 zero 117713 partial 109279 all 200769 call barriers 206100 trap manifest unchanged
+native 552 objects -O2 checked, poll helper ops0000.c op229
+  %9 = load volatile i32, ptr %8, align 1
+  br i1 %10, label %4, label %11, !llvm.loop !4
+wasm 552 objects -O2 checked, poll helper ops0000.c op229
+  %6 = load volatile i32, ptr %4, align 1
+  br i1 %7, label %5, label %8, !llvm.loop !2
+native startup through tests and exit ms 2.9428050002024975 peak KiB 20656 probe=1 unwind=321
+native negative 0 -4 trap source=0040810c target=00000000 reason=1
+native negative 1 -4 trap source=0040810c target=00401002 reason=1
+native negative 2 -4 trap source=004b586a target=004b586a reason=2
+native negative 3 -4 trap source=00401054 target=00404e30 reason=3
+Google Chrome 159.0.8154.112
+Chrome process tree sampled peak RSS KiB 1500944
+{"bytes":59249435,"isolated":true,"shared":134217728,"fetch_ms":90.14999999850988,"compile_ms":124.37000000104308,"instantiate_ms":5.675000000745058,"startup_ms":221.14000000059605,"unwind":321,"probe":1,"traps":[[4227340,0,1],[4227340,4198402,1],[4937834,4937834,2],[4198484,4214320,3]]}
+6d79ba6f578a4a0340629799040d4026a807a26421fcc706db4772950d03a0ed  .bench/4b/opt1/probe32
+1fd8212b51c37e0fe83d3112d68d71683a09aca4f8b2690fc65d9c6a451876c3  .bench/4b/opt1/probe.wasm
+```

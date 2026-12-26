@@ -2,7 +2,7 @@
 Share identical expressions across sites by parameterizing large constants."""
 import collections,hashlib,re,sys
 from pathlib import Path
-import lift,pefile
+import lift,pefile,liveness
 from iced_x86 import Decoder, FlowControl as F
 
 out=Path(sys.argv[1])
@@ -17,6 +17,9 @@ lo=L.TVA
 marks=(a/'map.bin').read_bytes()
 assert len(marks)==L.TSZ and not lo%256
 data=L.TDATA
+assert lift.F_ALL==liveness.ALL
+live=liveness.analyze(data,marks,lo)
+(out/"live.bin").write_bytes(live)
 traps=(out/'traps.tsv').open('w')
 print('pc\tbytes\tassembly\treason',file=traps)
 stats=collections.Counter()
@@ -45,7 +48,7 @@ def atomic(i):
         if(!c->zf){c->eax=old;c->edx=old>>32;}"""
     if o[0].type!=lift.X86_OP_MEM or o[0].size!=4:raise lift.Unsupported(m)
     addr=L.ea(o[0].mem)
-    pre=f'uint32_t *ptr=(uint32_t*)(g_mem+{addr});'
+    pre=f'uint32_t *ptr=(uint32_t*)(g_mem+{addr});if((unsigned)ptr&3)fault(c->eip,(unsigned)ptr,UNSUPPORTED);'
     value=L.rd(o[1]) if len(o)>1 else '1'
     v=f'uint32_t v={value};'
     if m=='xchg':
@@ -119,8 +122,12 @@ def emit(p,n,used):
         if target==nextpc:return f'PUSH32({nextpc}u);',False
         return f'if(invoke(t,{pc}u,{target}u,{nextpc}u))return UNWIND;',False
     try:
-        if raw not in cache:cache[raw]=translate(pc,raw)
-        op,code,control=cache[raw]
+        # The same bytes can require different flags at different PCs.
+        key=(raw,live[p])
+        if key not in cache:
+            L.cur_fmask=live[p]
+            cache[key]=translate(pc,raw)
+        op,code,control=cache[key]
         if control:
             if f==F.INDIRECT_CALL:
                 stats['indirect calls']+=1
@@ -133,7 +140,7 @@ def emit(p,n,used):
             raise lift.Unsupported('control transfer')
         if f!=F.NEXT:raise lift.Unsupported('unhandled control')
         if op is not None:used.add(op)
-        if raw.startswith(b"\xf0"):code=f"c->eip={pc}u;"+code
+        if i.has_lock_prefix or i.mnemonic in (liveness.M.XCHG,liveness.M.CMPXCHG8B):code=f"c->eip={pc}u;"+code
         return code,False
     except (lift.Unsupported,KeyError,IndexError,ValueError,AssertionError) as e:
         print(f'{pc:08x}',raw.hex(),str(i),str(e),file=traps,sep='\t')

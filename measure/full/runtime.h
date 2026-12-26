@@ -1,5 +1,26 @@
 #pragma once
 #include "cpu.h"
+// Guest scalar memory may be unaligned and externally changed between
+// instructions. Preserve polling reads at -O2. LOCK uses separate atomics.
+#define GUEST_SCALAR(type, name) typedef type name __attribute__((aligned(1),may_alias))
+GUEST_SCALAR(uint16_t, guest16);
+GUEST_SCALAR(uint32_t, guest32);
+GUEST_SCALAR(uint64_t, guest64);
+GUEST_SCALAR(float, guestf32);
+GUEST_SCALAR(double, guestf64);
+#define GUEST_AT(type,a) (*(volatile type *)((uintptr_t)g_mem+(uint32_t)(a)))
+#undef MR8
+#undef MR16
+#undef MR32
+#undef MR64
+#undef MRF32
+#undef MRF64
+#define MR8(a) GUEST_AT(uint8_t,a)
+#define MR16(a) GUEST_AT(guest16,a)
+#define MR32(a) GUEST_AT(guest32,a)
+#define MR64(a) GUEST_AT(guest64,a)
+#define MRF32(a) GUEST_AT(guestf32,a)
+#define MRF64(a) GUEST_AT(guestf64,a)
 typedef unsigned U;
 typedef struct Scope Scope;
 typedef struct {

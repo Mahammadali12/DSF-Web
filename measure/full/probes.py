@@ -21,5 +21,8 @@ bad=int(next(csv.DictReader(open(out/'traps.tsv'),delimiter='\t'))['pc'],16)
 tests=dict(LEAF=lo+leaf,RESULT=int.from_bytes(data[leaf+1:leaf+5],'little'),INDIRECT=lo+ind,
     INTERIOR=lo+interior,ADJUST=int.from_bytes(data[interior+1:interior+3],'little'),
     CALLER=lo+caller,GAP=lo+gap,BAD=bad)
+if not out.name.startswith('sample'):
+    # ADD EAX,ECX followed by RET, called via the real register caller.
+    tests['SUM_LEAF']=lo+pick(b'\x03\xc1\xc3',lambda k:m[k]==2 and m[k+2]==1)
 print('fixtures',tests)
 (out/'probe.h').write_text(''.join(f'#define {k} {v}u\n' for k,v in tests.items()))
