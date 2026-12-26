@@ -278,3 +278,24 @@ worker releases {30845: 96, 30846: 25, 30847: 28}
 The recurring chain starts with Present (30851) returning from the renderer, releasing the leader (30844) on 0x1001, waiting for the leader on 0x1000, then waiting on 0x1017. The latter has a single observed releasing worker per blocking call, identified in the CSV. Other contacts with the leader are sporadic. The 0x1001 wait overlaps rendering. Adding it to the Present waits would double count. The last snapshot deliberately stalls the reply so it is omitted from reply-to-reply measurements.
 
 For the observed frame interval use a conservative ceiling on serial guest work. Charge the entire elapsed time up to return from the last dependency, then charge Present thread CPU up to the next reply excluding clocked socket operations. This includes scheduling during the prefix, native D3D code and probe overhead. It bounds exposed work between replies only. Jobs already running before the reply can overlap a previous frame, and removing renderer backpressure can expose different work. Neither the bound nor the process total is an exact PE-only CPU measurement. No conversion of sampled IP proportions to milliseconds.
+
+### C. WebGPU buffer upload audit
+
+```sh
+setsid --fork --wait prlimit --as=3221225472 bash -ec 'g++ -I.bench/web-src/native-port measure/replay/layout.cpp -o .bench/layout; .bench/layout > .bench/layout.json'
+node measure/replay/audit.mjs >.bench/uploads.log
+cat .bench/uploads.log
+```
+
+```text
+matched frames 300 5101 5400
+draws total 492049 mean 1640.1633333333334 min 1475 max 1956
+indexed total 492049 mean 1640.1633333333334 min 1475 max 1956
+reused total 370364 mean 1234.5466666666666 min 1095 max 1533
+vertices total 2318511304 mean 7728371.013333334 min 6676664 max 12147560
+indices total 488591190 mean 1628637.3 min 1445094 max 2552388
+arena total 3274886864 mean 10916289.546666667 min 9418972 max 16506076
+textures total 7 mean 0.023333333333333334 min 0 max 2
+```
+
+Replayed the same built commands.wasm with a comparison sink. An independent parser compared each recorded vertex stream and index payload byte for byte at its draw offset in flush, including dictionary hits. Each measured frame had both. See .bench/uploads.tsv for counts and bytes by frame. The actual gpu.mjs flush stages this entire arena (also contains constants and alignment padding) and encodes copyBufferToBuffer before the render commands. The texture counter is separate. This verifies the inputs to the timed run, without a new timing trial or GPU readback. Indexed counts refer to captured packets, including geometry uploaded for special passes. Stage 1 remains FAIL and waived. Only WebGPU continues.
