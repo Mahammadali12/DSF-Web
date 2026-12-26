@@ -60,3 +60,9 @@ With direct compare branches, dead flag removal, and the larger branch radius, D
 The next Chrome run used 960×540 color and depth targets for the 720p display, confirmed by gpu.worldSize. Between checkpoints 11 and 16, 182 distinct samples took 40.875 s. This is 4.43 FPS, p95 333.87 ms and p99 434.22 ms. Wasm time per interval was about 169.6 ms and API time 36.0 ms. Every interval still exceeded 100 ms. The scene is visibly grainy and overexposed.
 
 After checkpoint 16, node tests/sample-worker.mjs collected 20,697 CPU samples from the disposable Chrome game worker over 12 seconds including the transition to movie 4. The central Wasm dispatcher had 2,961 direct samples and JS execute had 2,542. The single most common named guest block had 381. This profile includes profiler overhead, and the samples must not be read as exact frame times. It points to the costs shared by many blocks and Windows calls.
+
+## Direct calls and the 540p drive
+
+Using the direct-call build with another guest test active gave 4.33 FPS for the early driving window. The repeat below ran after the other process finished. The two runs are unsuitable for isolating a compiler speed ratio. The Node test itself executed 5,966,927,608 guest blocks but stayed in movie 2.
+
+`DSF_STEER=1 node tests/navigate.mjs` on the isolated Chrome profile, 960×540 world target. From block 1,450,010,334 to 2,201,360,822, 181 distinct sampled images took 39.212 s. The 180 intervals gave 4.590 FPS, p95 323.91 ms, p99 382.05 ms, max 390.82 ms. All 180 intervals exceeded 100 ms. Roughly 164.8 ms per interval went to Wasm and 33.8 ms to host APIs, with 4.17 million guest blocks, 16,942 host calls and 1,396 draws. The frame counts exclude movie and startup traffic. This is a short sample before the scheduled steering pulses, after which the game may take a different route. No five-minute claim.

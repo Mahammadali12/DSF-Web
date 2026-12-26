@@ -4,6 +4,14 @@ Updated 2026-12-26. Keep this file current after each verified change. The goal 
 
 ## Current state
 
+### Dec 26 direct calls and lazy Wasm linking
+
+* The main module uses direct Wasm tail calls on statically known exits, with the original guest stack and precise fuel accounting. Direct-call regressions cover the 0x67a1f1 stop. A typed array index and fixed argument paths reduce JavaScript dispatch work for Windows and D3D9. Both Chrome startup checks passed. Use `make test` in driver-wasm-port to rebuild the entire set, then `.venv/bin/python server.py` and [open the local game](http://127.0.0.1:5192/).
+* The main module contains 281,093 entries. An additional 221,507 entries are in 20 locally built Wasm modules fetched on demand, including 0x77e9c4 where the main image alone stopped after 2.78 billion blocks. Tests verified all modules, out-of-order loading, integrity failure and execution of an original guest return. Restart older servers so their allowlist recognizes these modules.
+* Chrome on Intel Vulkan with the offline test finished reached 181 distinct frames in 39.212 s over checkpoints 11–16, **4.59 FPS**, p95 323.91 ms and p99 382.05 ms. Every interval still exceeded 100 ms. This is a short Story measurement. There is no 30 FPS qualification. Continue with the [measurement log](../driver-wasm-port/PERFORMANCE.md).
+* A separate six-billion-operation Node test looped movie 2. The harness now retries Enter at that stage and waits for movie 3 to close before applying throttle. A budget stop alone is never a driving result.
+
+
 ### Dec 26 physical 540p and script callbacks
 
 * 87d2754 reached a new indirect call at 0x5fba50, the script math floor callback. The offline build now picks up 2,023 extra named callbacks, tests four math entries, and groups more direct branches. The worker vector routines are covered by new Unicorn fixtures. All 257 reference executions passed.

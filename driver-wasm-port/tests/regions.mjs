@@ -24,6 +24,35 @@ function init({word,e,byte},address=dst){
     byte.fill(0,dst,dst+32768);
 }
 const current=load('build'),{e,byte}=current;
+// A real script call, its callee, then the formerly missing return address.
+// Check exact fuel boundaries and the observable state on a fault in callee.
+const sp=0x2f0000,ret=0x310000;
+for(const fuel of [1,2,3,4]){
+    init(current);
+    e.esp.value=sp;e.eax.value=obj;
+    const w=current.word;
+    w[sp/4]=ret;w[sp/4+1]=obj;
+    w[(obj+0x36c)/4]=meta;
+    w[(meta+0x25f0)/4]=123;
+    w[(obj+8)/4]=fuel===4?ret:dst;
+    if(fuel===4){
+        assert.throws(()=>e.run(0x67a1d3,fuel),WebAssembly.RuntimeError);
+        assert.equal(e.ip.value,0x5e962d);
+        assert.equal(e.steps.value,1);
+        assert.equal(e.esp.value,sp-12);
+        assert.equal(e.bad.value,ret);
+        continue;
+    }
+    assert.equal(e.run(0x67a1d3,fuel),[0,0x5e9620,0x67a1f1,ret][fuel]);
+    assert.equal(e.steps.value,fuel);
+    if(fuel===1)assert.equal(w[(sp-12)/4],0x67a1f1);
+    if(fuel>=2){
+        assert.equal(new Float32Array(byte.buffer,dst,1)[0],123);
+        assert.equal(w[dst/4+1],3);
+        assert.equal(w[(obj+8)/4],dst+8);
+    }
+    if(fuel===3)assert.equal(e.esp.value,sp+4);
+}
 // Script math callbacks, including the floor call observed in Story.
 for(const va of [0x5fba50,0x5fba80,0x5fb890,0x5fbe10]){
     assert(current.word[(layout.limit>>>2)+va-layout.lo]);
@@ -60,7 +89,7 @@ for(const n of [0,1,7,39]){
     assert.equal(e.eax.value,n);
     assert.equal(e.edx.value,0x300000-n);
 }
-console.log('79 loop, fuel and mid-region memory fault cases passed');
+console.log('79 loop and fault cases, 4 direct-call cases and switch and callback checks passed');
 if(process.env.DSF_BASELINE){
     const variants=[load(process.env.DSF_BASELINE),current];
     for(const [entry,fuel,times] of [[fill,32768,80],[scan,68,40000]]){

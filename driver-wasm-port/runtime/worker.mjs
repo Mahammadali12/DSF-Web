@@ -20,7 +20,7 @@ async function main(canvas){
         WebAssembly.compileStreaming(fetch('/build/driver.wasm'))]);
     stage('Reading Driver.exe');
     const file=await assets.read('Driver.exe',0,assets.stat('Driver.exe').size);
-    cpu=await createProcess(module,layout,new Uint32Array(targets),file,assets,()=>download('/build/video-decoder.wasm'));
+    cpu=await createProcess(module,layout,new Uint32Array(targets),file,assets,()=>download('/build/video-decoder.wasm'),download);
     if(port)cpu.sound.attach(m=>port.postMessage(m));
     gpu=await createRenderer(canvas,cpu);
     cpu.video.attach(cpu.d3d9.video);

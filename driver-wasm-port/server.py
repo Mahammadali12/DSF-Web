@@ -40,6 +40,8 @@ class Handler(BaseHTTPRequestHandler):
             a,b=map(int,r.groups())
             size=rows[name][0]
             if a>b or b>=size or b-a>=1048576:return self.send_error(416)
+        elif re.fullmatch(r'/build/cold(?:[.]bin|-[0-9]{1,3}[.]wasm)',uri):
+            path=BUILD/uri.rsplit('/',1)[1]
         elif uri in public:
             path=HERE/public[uri]
         else:return self.send_error(404)

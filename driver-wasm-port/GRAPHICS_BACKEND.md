@@ -17,3 +17,7 @@ With a running server and a dedicated Chrome CDP profile on localhost port 9232,
 ## Limits
 
 The worldPresents diagnostic requires a depth-writing large float color target. The game also does this work under loading screens and in cinematics. This count is unsuitable for gameplay FPS. Check delivered and dropped counters and visible content. First-pass selection, volumes, special surface formats, extra render targets, mipmaps, subrect clears, nonindexed draws, occlusion queries, CPU readbacks and sampler fallbacks remain incomplete. The graphics API table includes no-op methods.
+
+## Physical render resolution
+
+The menu expects a 1280×720 adapter mode on this install. WebGPU allocates full-screen render targets at 960×540, and builds matching depth surfaces using the actual color size. The translation adjusts draw viewports, scissors and blit rectangles. Source texture uploads, movie planes, cube maps and smaller auxiliary surfaces retain their original size. Compare with ?fullSize to allocate the original 720p targets. The visible canvas remains 960×540 in either mode. Inspect gpu.worldSize for actual scene target dimensions and graphics.backbuffer for the guest request. The opening road is visibly overexposed and grainy. A zero skipped count does not establish correct lighting.

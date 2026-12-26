@@ -5,10 +5,10 @@ See [build instructions](ARCHITECTURE.md). The last shared status across approac
 | Stage | Evidence and next gate |
 | --- | --- |
 | Audit | PE inventory and installation fingerprints available. Function boundaries and inferred signatures remain provisional. |
-| Translation | Real x86 code runs as Wasm from the PE entry. Expand the direct image from measured transfers and extend the differential suite. |
-| Runtime | Guest threads, file reads, effects, audio buffers and two movies reached. Test navigation using real input. |
+| Translation | 281,093 main blocks and 221,507 optional entries in 20 Wasm modules. Execute previously unobserved paths and extend the 257 differential comparisons. |
+| Runtime | Guest threads, file reads, effects, audio buffers and four movies reached. Automate offline profile handling and verify audio quality. |
 | Graphics | Original indexed draws and movie textures visible. Validate world composition, shadowing, exposure and repeated scene transfers. |
-| Gameplay | Pending. Verify saves, Story and Free Drive separately. Record steering, collision, camera, traffic and streaming evidence. |
-| Performance | No independent gameplay sample. Qualify the 540p run before raising resolution. |
+| Gameplay | Story starts with throttle and traffic. Verify saves, later Story missions and Free Drive separately. Record steering, collision, camera, traffic and streaming evidence. |
+| Performance | Short independent Story tests at 540p are around 4 FPS. The 30 FPS target is open. |
 
 Run `make build` then `DSF_INPUT=1 .venv/bin/python tools/discover.py` to probe Escape and Enter through guest input. Omit DSF_INPUT for an idle run. Review build/frontier.json and tools/observed.txt. Rebuild the static image after discovery. A budget stop does not establish progression. Use `node tests/browser.mjs` with the server and a disposable Chrome debugging profile running on the configured loopback port.

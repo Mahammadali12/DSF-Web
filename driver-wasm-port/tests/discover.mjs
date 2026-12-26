@@ -33,7 +33,10 @@ async function run(){
             next=count+100000000;continue;
         }
         if(!throttle&&drive&&transition>=16){
-            const active=result.video.opened>=3&&result.video.closed<result.video.opened;
+            // Movie 2 can still be playing when the initial menu presses
+            // end on a slow run. Do not start driving in that loop.
+            const menu=result.video.opened===2&&result.video.closed<2;
+            const active=menu||(result.video.opened>=3&&result.video.closed<result.video.opened);
             if(keyDown&&!active){
                 c.input.input({kind:'key',scan:28,vk:13,down:false});keyDown=false;
                 console.error('release',count);next=count+20000000;continue;
@@ -42,9 +45,9 @@ async function run(){
                 const down=!keyDown;
                 c.input.input({kind:'key',scan:28,vk:13,down});keyDown=down;
                 console.error('skip',down,count,result.video.decoded);
-                next=count+(down?4000000:20000000);continue;
+                next=count+(down?4000000:menu?65000000:20000000);continue;
             }
-            if(!driveKey&&count>=1250000000){
+            if(!driveKey&&result.video.closed>=3&&count>=1250000000){
                 c.input.input({kind:'key',scan:200,vk:38,down:true});driveKey=true;
                 console.error('drive',count);
             }

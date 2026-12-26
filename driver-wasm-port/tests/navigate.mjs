@@ -11,6 +11,9 @@ try{
     await call('Emulation.setDeviceMetricsOverride',{width:1200,height:1000,deviceScaleFactor:1,mobile:false});
     await call('Page.navigate',{url});
     let next=50000000,index=0,capture=0,cinematic=0,driving=false;
+    const steer=process.env.DSF_STEER?[
+        [3000000000,'ArrowLeft',true],[3030000000,'ArrowLeft',false],
+        [3070000000,'ArrowRight',true],[3100000000,'ArrowRight',false]]:[];
     const start=Date.now();
     writeFileSync('build/nav-progress.log','');
     let lastLog=0;
@@ -39,14 +42,19 @@ try{
         if(cinematic%2&&r.video.closed===r.video.opened){
             await key('Enter',false);cinematic++;
         }
-        if(index>=16&&r.video.opened>=3&&r.video.closed<r.video.opened&&cinematic<64&&r.blocks+r.apiCalls>=next){
+        if(index>=16&&r.video.opened>=2&&r.video.closed<r.video.opened&&cinematic<64&&r.blocks+r.apiCalls>=next){
             const down=cinematic%2===0;
             await key('Enter',down);cinematic++;
-            next=r.blocks+r.apiCalls+(down?4000000:20000000);
+            next=r.blocks+r.apiCalls+(down?4000000:r.video.opened===2?65000000:20000000);
         }
         if(index>=16&&!driving&&r.video.closed>=3&&r.video.closed===r.video.opened&&r.blocks+r.apiCalls>=1250000000){
             await key('ArrowUp',true);driving=true;
             console.log('throttle down',r.blocks,await evaluate('performance.now()'));
+        }
+        if(driving&&steer.length&&r.blocks>=steer[0][0]){
+            const [,code,down]=steer.shift();
+            await key(code,down);
+            console.log('steer',code,down,r.blocks);
         }
         if(r.blocks+r.apiCalls>=next&&index<16){
             const down=index%2===0;
@@ -57,6 +65,7 @@ try{
 }finally{
     try{
         await key('ArrowUp',false);await key('Enter',false);await key('Escape',false);
+        await key('ArrowLeft',false);await key('ArrowRight',false);
         const times=await evaluate('window.sceneSamples');
         if(times)writeFileSync('build/scene-samples.json',JSON.stringify(times));
     }finally{socket.close()}

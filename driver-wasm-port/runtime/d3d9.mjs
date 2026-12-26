@@ -68,27 +68,25 @@ export function installD3D9(ctx){
         for(let j=0;j<methods.length;j++){
             const [name,argc]=methods[j];
             const token=register(type,name);
-            services.set(type.toLowerCase()+'!'+name,{n:argc+1,fn:(...all)=>{
-                const self=all[0]>>>0,args=all.slice(1);
+            // Resolve the table once. The common COM calls need no JS
+            // argument array, spread or per-call string classification.
+            const fn=handlers.get(type)?.[name];
+            const counter=name.startsWith('Draw')?'draws':
+                ({Present:'presents',CreateTexture:'textures',CreateVertexShader:'vs',CreatePixelShader:'ps'})[name];
+            if(argc>9)throw Error('D3D arity '+name);
+            services.set(type.toLowerCase()+'!'+name,{n:argc+1,fn:(self,a,b,c,d,e,f,g,h,i)=>{
                 stats.requests++;
-                if(name.startsWith("Draw"))stats.draws++;
-                if(name==="Present")stats.presents++;
-                if(name==="CreateTexture")stats.textures++;
-                if(name==="CreateVertexShader")stats.vs++;
-                if(name==="CreatePixelShader")stats.ps++;
+                if(counter)stats[counter]++;
                 const o=live.get(self);
                 if(!o||o.type!==type)throw Error('Invalid '+type+' 0x'+self.toString(16)+' call '+name);
                 if(j===0){
-                    if(args[1]!==undefined&&args[1])put(check(args[1],4,2),0);
-                    if(!args[1])return E_INVALIDARG;
-                    o.refs++;put(args[1],self);return OK;
+                    if(!b)return E_INVALIDARG;
+                    put(check(b,4,2),self);o.refs++;return OK;
                 }
                 if(j===1){o.refs++;return o.refs;}
                 if(j===2)return unref(self);
-                const impl=handlers.get(type);
-                const fn=impl&&impl[name];
                 if(!fn){stats.unimplemented[type+"."+name]=(stats.unimplemented[type+"."+name]||0)+1;return 0}
-                return fn(self,o,...args);
+                return fn(self,o,a,b,c,d,e,f,g,h,i);
             }});
             put(vt+4*j,token);
         }
@@ -1006,9 +1004,9 @@ export function installD3D9(ctx){
             return OK;
         },
         SetInt:(s,o,handle,v)=>fxWriteScalar(handle,v),
-        GetInt:(s,o,handle,out)=>h('ID3DXEffect').GetBool(s,o,handle,out),
+        GetInt:(s,o,handle,out)=>handlers.get('ID3DXEffect').GetValue(s,o,handle,out,4),
         SetIntArray:(s,o,handle,data,count)=>fxSet(handle,data,count*4),
-        GetIntArray:(s,o,handle,out,count)=>h('ID3DXEffect').GetBoolArray(s,o,handle,out,count),
+        GetIntArray:(s,o,handle,out,count)=>handlers.get('ID3DXEffect').GetValue(s,o,handle,out,count*4),
         SetFloat:(s,o,handle,v)=>fxWriteScalar(handle,v),
         GetFloat:(s,o,handle,out)=>{
             const r=fxParamFromHandle(handle);if(!r||!out)return INVALIDCALL;
@@ -1020,13 +1018,13 @@ export function installD3D9(ctx){
             const n=Math.min(count,Math.floor(r.param.bytes/4));check(out,n*4,2);byte.set(r.param.value.subarray(0,n*4),out);return OK;
         },
         SetVector:(s,o,handle,data)=>fxSet(handle,data,16),
-        GetVector:(s,o,handle,out)=>fxSet ? h('ID3DXEffect').GetValue(s,o,handle,out,16) : OK,
+        GetVector:(s,o,handle,out)=>handlers.get('ID3DXEffect').GetValue(s,o,handle,out,16),
         SetVectorArray:(s,o,handle,data,count)=>fxSet(handle,data,count*16),
-        GetVectorArray:(s,o,handle,out,count)=>h('ID3DXEffect').GetValue(s,o,handle,out,count*16),
+        GetVectorArray:(s,o,handle,out,count)=>handlers.get('ID3DXEffect').GetValue(s,o,handle,out,count*16),
         SetMatrix:(s,o,handle,data)=>fxSetMatrix(handle,data,1,false),
-        GetMatrix:(s,o,handle,out)=>h('ID3DXEffect').GetValue(s,o,handle,out,64),
+        GetMatrix:(s,o,handle,out)=>handlers.get('ID3DXEffect').GetValue(s,o,handle,out,64),
         SetMatrixArray:(s,o,handle,data,count)=>fxSetMatrix(handle,data,count,false),
-        GetMatrixArray:(s,o,handle,out,count)=>h('ID3DXEffect').GetValue(s,o,handle,out,count*64),
+        GetMatrixArray:(s,o,handle,out,count)=>handlers.get('ID3DXEffect').GetValue(s,o,handle,out,count*64),
         SetMatrixPointerArray:()=>OK,GetMatrixPointerArray:()=>INVALIDCALL,
         SetMatrixTranspose:(s,o,handle,data)=>fxSetMatrix(handle,data,1,true),
         GetMatrixTranspose:()=>INVALIDCALL,

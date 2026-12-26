@@ -5,19 +5,20 @@ import {virtualMemory} from './virtual.mjs';
 import {installInput} from './input.mjs';
 import {installFiles} from './files.mjs';
 import {installD3D9} from './d3d9.mjs';
-import {bind} from './core.mjs';
+import {bind,coldLoader} from './core.mjs';
 // Fixed addresses for this PE. Kernel entry tokens lie outside the PE and
 // have no bytecode. Unimplemented services always stop the guest.
 const TEB=0x300000, PEB=0x310000, TLS=0x320000, KERNEL=0x48000000;
 const HEAP=0x2000000, STACK=0x200000;
 const align=(n,a)=>Math.ceil(n/a)*a;
-export async function createProcess(module,layout,targets,file,assets,codec) {
+export async function createProcess(module,layout,targets,file,assets,codec,download) {
     const LIMIT=layout.limit;
     const hash=await crypto.subtle.digest('SHA-256',file);
     if(Array.from(new Uint8Array(hash),x=>x.toString(16).padStart(2,'0')).join('')!==layout.hash)
         throw Error('Unsupported Driver.exe');
     const cpu=bind(module,layout,targets);
     cpu.mapPE(file);
+    const extra=download&&layout.cold?coldLoader(cpu,download):null;
     const {e,byte,word,protect,pages}=cpu;
     const u32=a=>word[a>>>2], put=(a,v)=>word[a>>>2]=v;
     const ns=performance.now();
@@ -30,13 +31,13 @@ export async function createProcess(module,layout,targets,file,assets,codec) {
     put(tls.index,0);put(TLS,TLS+4096);
     byte.copyWithin(TLS+4096,tls.start,tls.end);
     e.fs.value=TEB;e.esp.value=STACK-0x100;
-    const imports=new Map(), names=new Map(), services=new Map();
+    const imports=[], names=new Map(), services=new Map();
     const traceName=new Array(128),traceRet=new Array(128);let traceCount=0;
     function register(dll,name) {
         const key=dll.toLowerCase()+'!'+name;
         if(names.has(key))return names.get(key);
-        const pc=KERNEL+0x1000+imports.size*16;
-        names.set(key,pc);imports.set(pc,{dll,name,key});return pc;
+        const pc=KERNEL+0x1000+imports.length*16;
+        names.set(key,pc);imports.push({dll,name,key,impl:null});return pc;
     }
     for(const {dll,slot,name} of layout.imports)put(slot,register(dll,name));
     function api(name,n,fn) {services.set('kernel32.dll!'+name,{n,fn});}
@@ -646,7 +647,7 @@ export async function createProcess(module,layout,targets,file,assets,codec) {
     function report(reason) {
         const n=Math.min(traceCount,128),start=(traceCount-n)&127,trace=[];
         for(let i=Math.max(0,n-12);i<n;i++){const j=(start+i)&127;trace.push([traceName[j],traceRet[j].toString(16)])}
-        return {pc:'0x'+pc.toString(16),reason,blocks,apiCalls,apiMs,wasmMs,scheduler:tasks.stats(),sound:{...sound.stats},video:{...video.stats},graphics:{...d3d9.stats},city:{...city},trace,heapBytes:next-HEAP,
+        return {pc:'0x'+pc.toString(16),reason,blocks,apiCalls,apiMs,wasmMs,cold:extra?.stats,scheduler:tasks.stats(),sound:{...sound.stats},video:{...video.stats},graphics:{...d3d9.stats},city:{...city},trace,heapBytes:next-HEAP,
                 sp:'0x'+(e.esp.value>>>0).toString(16),fault:e.fault.value,bad:e.bad.value>>>0};
     }
     async function execute(budget=100000){
@@ -662,10 +663,13 @@ export async function createProcess(module,layout,targets,file,assets,codec) {
                 try{pc=packageReader(pc)}catch(error){return report(error.message)}
                 continue;
             }
-            const imp=imports.get(pc);
+            // Only aligned import tokens are valid. Ordinary block exits
+            // avoid both a negative Map lookup and a string-key lookup.
+            const slot=(pc-KERNEL-0x1000)>>>0;
+            const imp=!(slot&15)&&slot<imports.length*16?imports[slot>>>4]:undefined;
             const t=performance.now();
             if(imp){
-                const impl=services.get(imp.key);
+                const impl=imp.impl??=services.get(imp.key);
                 if(!impl)return report('Missing API '+imp.key);
                 const sp=e.esp.value>>>0;
                 check(sp,4+4*impl.n);
@@ -679,6 +683,11 @@ export async function createProcess(module,layout,targets,file,assets,codec) {
                         case 3:out=impl.fn(u32(sp+4),u32(sp+8),u32(sp+12));break;
                         case 4:out=impl.fn(u32(sp+4),u32(sp+8),u32(sp+12),u32(sp+16));break;
                         case 5:out=impl.fn(u32(sp+4),u32(sp+8),u32(sp+12),u32(sp+16),u32(sp+20));break;
+                        case 6:out=impl.fn(u32(sp+4),u32(sp+8),u32(sp+12),u32(sp+16),u32(sp+20),u32(sp+24));break;
+                        case 7:out=impl.fn(u32(sp+4),u32(sp+8),u32(sp+12),u32(sp+16),u32(sp+20),u32(sp+24),u32(sp+28));break;
+                        case 8:out=impl.fn(u32(sp+4),u32(sp+8),u32(sp+12),u32(sp+16),u32(sp+20),u32(sp+24),u32(sp+28),u32(sp+32));break;
+                        case 9:out=impl.fn(u32(sp+4),u32(sp+8),u32(sp+12),u32(sp+16),u32(sp+20),u32(sp+24),u32(sp+28),u32(sp+32),u32(sp+36));break;
+                        case 10:out=impl.fn(u32(sp+4),u32(sp+8),u32(sp+12),u32(sp+16),u32(sp+20),u32(sp+24),u32(sp+28),u32(sp+32),u32(sp+36),u32(sp+40));break;
                         default:out=impl.fn(...Array.from({length:impl.n},(_,i)=>u32(sp+4+4*i)));
                     }
                     if(out instanceof Promise)out=await out;
@@ -692,7 +701,10 @@ export async function createProcess(module,layout,targets,file,assets,codec) {
                 wasmMs+=performance.now()-t;
                 blocks+=e.steps.value;tasks.current.blocks+=e.steps.value;
                 if(e.fault.value)return report('Unsupported instruction');
-                if(!e.steps.value)return report('Untranslated target');
+                if(!e.steps.value){
+                    if(extra&&await extra.link(pc))continue;
+                    return report('Untranslated target');
+                }
             }
         }
         return report('Budget');

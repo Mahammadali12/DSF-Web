@@ -1,6 +1,6 @@
 """Lower reachable 32-bit PE basic blocks to typed WebAssembly, ahead of time."""
 from image import *
-from fusion import LOCALS, regions, emit_region
+from fusion import LOCALS, regions, emit_region, chain
 from status import discard_overwritten, compare_branch
 from iced_x86 import OpKind as K, Register as R, RegisterExt as Reg, MemorySizeExt, Mnemonic, FlowControl as F
 from collections import deque,Counter
@@ -493,6 +493,9 @@ import os
 FAST=os.environ.get('GENERIC')!='1'
 FUSE=os.environ.get('FUSE','1')!='0'
 STATUS=os.environ.get('STATUS','1')!='0'
+CHAIN=os.environ.get('CHAIN','1')!='0'
+CALLS={}
+LOCAL=set()
 EDGES={}
 TABLES=set()
 ROOTS=[0x5b7dbf,0xbc72d0,0xbc6fa0,0xbc6ec0,0xbc79e0,0x408860,0x4088e0,0x408a30,0x408b80,entry]
@@ -528,6 +531,13 @@ def block(start):
         prev=i
         lines.append(s)
         if i.flow_control!=F.NEXT:
+            if i.flow_control==F.CALL:
+                LOCAL.add(i.next_ip)
+                if i.ip!=0x8579a3:CALLS[start]=i.near_branch_target
+            elif i.flow_control==F.INDIRECT_CALL:LOCAL.add(i.next_ip)
+            elif i.flow_control in (F.CONDITIONAL_BRANCH,F.UNCONDITIONAL_BRANCH):
+                if abs(i.near_branch_target-i.ip)<0x1000:LOCAL.add(i.near_branch_target)
+                if i.flow_control==F.CONDITIONAL_BRANCH:LOCAL.add(i.next_ip)
             if (i.mnemonic==Mnemonic.JMP and i.op0_kind==K.MEMORY and
                 not i.memory_base and i.memory_index and i.memory_index_scale==4 and
                 lo<=i.memory_displacement<hi):
@@ -603,6 +613,14 @@ def compile_image(extra=(),limit=55000):
     extra_blocks=expand(sorted(callbacks),known,max(6000,len(callbacks)),failures)
     compiled.update(extra_blocks)
     print(f'Added {len(callbacks)} callbacks, {len(extra_blocks)} blocks including successors')
+    # Prioritize short continuations at the end of each frontier. In
+    # particular a CALL may already be known but its return site is missing.
+    n=len(compiled)
+    for _ in range(8):
+        local=sorted(LOCAL-known)
+        if not local:break
+        compiled.update(expand(local,known,min(len(local),18000+n-len(compiled)),failures))
+    print(f'Added {len(compiled)-n} local continuations')
     emit(compiled,failures)
 
 CACHE='eax ecx edx ebx esp ebp esi edi flags'.split()
@@ -647,15 +665,25 @@ def emit(compiled,failures,offset=None):
         params='f64 f64' if fn=='atan2' else 'f64'
         code.insert(1,f'(import "math" "{fn}" (func ${fn} (param {params}) (result f64)))')
     grouped=set()
+    entries={}
     if offset is None:
         code.append('(global $budget (mut i32) (i32.const 0))')
+        groups=list(regions(compiled,EDGES)) if FUSE else []
+        if CHAIN:
+            entries={a:f'$b{a:x}' for a in compiled}
+            for members in groups:
+                for k,a in enumerate(members):entries[a]=f'$g{members[0]:x} (i32.const {k})'
         if FUSE:
-            for members in regions(compiled,EDGES):
-                code.append(emit_region(members,compiled,EDGES))
+            for members in groups:
+                code.append(emit_region(members,compiled,EDGES,entries,CALLS))
                 grouped.update(members)
     for va,(text,n) in compiled.items():
         if va in grouped:continue
         body=optimize_block(text)
+        if CALLS.get(va) in entries:body+=chain(CALLS[va],entries)
+        elif va in EDGES:
+            _,targets,_=EDGES[va]
+            if len(targets)==1 and targets[0] in entries:body+=chain(targets[0],entries)
         code.append(f'(func $b{va:x} (type $block) {LOCALS} {body})')
     code.append(f'(elem (i32.const {offset or 1}) '+ ' '.join(f'$b{va:x}' for va in compiled)+')')
     if offset is not None:return wasmtime.wat2wasm('\n'.join(code)+')')
@@ -674,12 +702,21 @@ def emit(compiled,failures,offset=None):
           global.get $steps i32.const 1 i32.add global.set $steps
           global.get $fault i32.eqz br_if $dispatch))
         global.get $ip))''')
-    blob=wasmtime.wat2wasm('\n'.join(code))
+    # Keep only the address order and counters while Wasmtime assembles
+    # the full image. It needs its own copy of the text during parsing.
+    instructions=sum(t[1] for t in compiled.values())
+    addresses=list(compiled)
+    compiled.clear()
+    EDGES.clear()
+    entries.clear()
+    wat='\n'.join(code).encode()
+    code.clear()
+    blob=wasmtime.wat2wasm(wat)
     (OUT/'driver.wasm').write_bytes(blob)
-    (OUT/'dispatch.bin').write_bytes(struct.pack(f'<{len(compiled)}I',*compiled))
+    (OUT/'dispatch.bin').write_bytes(struct.pack(f'<{len(addresses)}I',*addresses))
     (OUT/'missing.json').write_text(json.dumps({hex(k):v for k,v in failures.items()},indent=1))
     (OUT/'layout.json').write_text(json.dumps(dict(metadata(),lo=lo,hi=hi,limit=LIMIT,pageMap=LIMIT+0x3000000,roots=ROOTS)))
-    stats=dict(blocks=len(compiled),grouped=len(grouped),instructionsWithOverlap=sum(t[1] for t in compiled.values()),
+    stats=dict(blocks=len(addresses),grouped=len(grouped),instructionsWithOverlap=instructions,
         bytes=len(blob),stops=len(failures),reasons=dict(Counter(k for _,k in failures.values()).most_common()))
     (OUT/'coverage.json').write_text(json.dumps(stats,indent=2))
     print(str(stats)[:420])

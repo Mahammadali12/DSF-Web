@@ -46,15 +46,25 @@ def localize(text):
     return ''.join(loads),text.replace('@@FLUSH@@',''),''.join(stores)
 
 
-def emit_region(members,compiled,edges):
+def chain(target,entries,steps='(global.get $steps)',stores=''):
+    # A static exit can transfer control without revalidating a guest PC
+    # through the central dispatch table. Charge only if fuel permits it.
+    advance=f'(i32.add {steps} (i32.const 1))'
+    return f'(if (i32.lt_u {advance} (global.get $budget)) (then {stores}(global.set $steps {advance})(return_call {entries[target]})))'
+
+
+def emit_region(members,compiled,edges,entries,calls):
     name=f'$g{members[0]:x}'
     slots={a:i for i,a in enumerate(members)}
     wrappers=[];parts=[]
     for k,a in enumerate(members):
-        wrappers.append(f'(func $b{a:x} (type $block) (call {name} (i32.const {k})))')
+        invoke='return_call' if entries else 'call'
+        wrappers.append(f'(func $b{a:x} (type $block) ({invoke} {name} (i32.const {k})))')
         text=compiled[a][0]
         def transfer(target):
-            if target not in slots:return f'(br $exit (i32.const {target}))'
+            if target not in slots:
+                jump=chain(target,entries,'(local.get $completed)','@@SAVE@@') if target in entries else ''
+                return jump+f'(br $exit (i32.const {target}))'
             # The outer dispatcher counts the final block on normal return.
             guard=f'(br_if $exit (i32.const {target}) (i32.ge_u (i32.add (local.get $completed) (i32.const 1)) (global.get $budget))) drop'
             step='(local.set $completed (i32.add (local.get $completed) (i32.const 1)))'
@@ -69,7 +79,10 @@ def emit_region(members,compiled,edges):
             if len(targets)==2:
                 text+=f'(if {condition} (then {transfer(targets[0])}))'+transfer(targets[1])
             else:text+=transfer(targets[0])
-        else:text+=' br $exit'
+        else:
+            if calls.get(a) in entries:
+                text+=chain(calls[a],entries,'(local.get $completed)','@@SAVE@@')
+            text+=' br $exit'
         # Only explicit guest traps contain unreachable. Retain the fault VA
         # and write back all partially advanced registers before rethrowing.
         text=text.replace('unreachable','(br $trap)')
@@ -78,6 +91,7 @@ def emit_region(members,compiled,edges):
     nested=''.join(f'(block $entry{k} ' for k in reversed(range(len(members))))
     body=nested+f'(br_table {labels} $trap (local.get $which))'+''.join(parts)
     loads,body,stores=localize(body)
+    body=body.replace('@@SAVE@@',stores)
     save=stores+'(global.set $steps (local.get $completed))'
     func=f'''(func {name} (param $which i32)(result i32) {LOCALS} (local $completed i32)
       (local.set $completed (global.get $steps)) {loads}
