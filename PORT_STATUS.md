@@ -243,3 +243,38 @@ process minus leader ms/f 13.890444653333333
 ```
 
 The hot worker IPs are inside a four-component x87 square-root, divide and store sequence. Leader samples include a conditional over records, a fixed-size exchange and a linked-list lookup. Present includes a vtable tail jump. Sleep callers include an atomic counter retry on the leader and worker loops that poll for jobs with sleep. The sampled top PCs do not establish that the remaining code has no spins. The earlier 2.968 ms was only the leader in a different run. CPU across tasks overlaps on separate cores.
+
+### B. Frame dependencies
+
+`python3 measure/path/critical.py all2 | tee .bench/all2/critical.log` generates `.bench/all2/dependencies.csv` in ns. Pair wait entry and return by TID and handle, then look for release calls on other threads inside that interval. Empty tuples mean no observed release inside, including timeouts and already available objects. Durations below are clipped at the end snapshot for waits entered inside the window.
+
+```text
+waiter/handle/releasers (30851, '0x1000', (30844,)) count 150 wall ms/frame 0.018394786666666666
+waiter/handle/releasers (30851, '0x1017', (30845,)) count 97 wall ms/frame 0.4388854466666667
+waiter/handle/releasers (30851, '0x1017', (30846,)) count 25 wall ms/frame 0.06538429333333333
+waiter/handle/releasers (30851, '0x1017', (30847,)) count 28 wall ms/frame 0.059162106666666665
+waiter/handle/releasers (30869, '0x1030', ()) count 156 wall ms/frame 10.406918486666667
+waiter/handle/releasers (30869, '0x1030', (30844,)) count 97 wall ms/frame 3.24712314
+waiter/handle/releasers (30844, '0x1001', (30851,)) count 150 wall ms/frame 9.426411173333333
+waiter/handle/releasers (30844, '0x1037', ()) count 20 wall ms/frame 0.00034400666666666664
+waiter/handle/releasers (30844, '0x102e', ()) count 11 wall ms/frame 8.51e-05
+waiter/handle/releasers (30987, '0x1036', (30844,)) count 20 wall ms/frame 14.043843433333333
+Present 30851 reply-to-reply frames 2651 2799 count 149
+wall ms/f 14.155605080536914
+presentCPU ms/f 5.526170523489933
+leaderWall ms/f 0.0184195033557047
+workerWall ms/f 0.5650575570469799
+writeWall ms/f 9.067231140939597
+replyWall ms/f 0.6538041006711409
+pollWall ms/f 0.0013172013422818793
+apiCPU ms/f 1.7506416107382552
+producerWindow ms/f 0.6040735503355704
+activeCPU ms/f 3.775528912751678
+tailCPU ms/f 3.7565852751677853
+pathCeiling ms/f 4.360658825503356
+worker releases {30845: 96, 30846: 25, 30847: 28}
+```
+
+The recurring chain starts with Present (30851) returning from the renderer, releasing the leader (30844) on 0x1001, waiting for the leader on 0x1000, then waiting on 0x1017. The latter has a single observed releasing worker per blocking call, identified in the CSV. Other contacts with the leader are sporadic. The 0x1001 wait overlaps rendering. Adding it to the Present waits would double count. The last snapshot deliberately stalls the reply so it is omitted from reply-to-reply measurements.
+
+For the observed frame interval use a conservative ceiling on serial guest work. Charge the entire elapsed time up to return from the last dependency, then charge Present thread CPU up to the next reply excluding clocked socket operations. This includes scheduling during the prefix, native D3D code and probe overhead. It bounds exposed work between replies only. Jobs already running before the reply can overlap a previous frame, and removing renderer backpressure can expose different work. Neither the bound nor the process total is an exact PE-only CPU measurement. No conversion of sampled IP proportions to milliseconds.
