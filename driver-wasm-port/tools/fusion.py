@@ -6,7 +6,7 @@ never follows a dynamic edge. Fuel counts guest blocks, even on a back-edge.
 from collections import deque
 from status import SAVES
 
-LOCALS='(local $a i32)(local $b i32)(local $d i32)(local $v i32)(local $m i32)(local $q i64)(local $wide i64)'+''.join(f'(local $r{i} i32)' for i in range(9))
+LOCALS='(local $a i32)(local $b i32)(local $d i32)(local $v i32)(local $m i32)(local $page i32)(local $q i64)(local $wide i64)'+''.join(f'(local $r{i} i32)' for i in range(9))
 CACHE='eax ecx edx ebx esp ebp esi edi flags'.split()
 LOCALS+=SAVES
 NO_CACHE=('(call $prefix)','(call $st ','(call $fpPush','(call $fpPop','(call $fpSet')

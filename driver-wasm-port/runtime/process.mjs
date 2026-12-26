@@ -696,7 +696,7 @@ export async function createProcess(module,layout,targets,file,assets,codec,down
                 pc=u32(sp);e.esp.value=sp+4+impl.n*4;
                 apiCalls++;apiMs+=performance.now()-t;
             }else{
-                try{pc=e.run(pc,Math.min(10000,stop-blocks-apiCalls))>>>0}
+                try{pc=e.run(pc,Math.min(100000,stop-blocks-apiCalls))>>>0}
                 catch(x){pc=e.ip.value>>>0;return report(x.message)}
                 wasmMs+=performance.now()-t;
                 blocks+=e.steps.value;tasks.current.blocks+=e.steps.value;

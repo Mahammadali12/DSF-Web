@@ -41,6 +41,7 @@ export async function createRenderer(canvas,cpu){
         finally{staging.push(buffer)}
     }
     const stats={adapter:adapter.info.vendor+' '+adapter.info.architecture,submissions:0,
+        bindCreates:0,bindReuses:0,uniformBytes:0,
         submitMs:0,completed:0,moviePresents:0,indexed:0,programs:0,skipped:0,uploaded:0,worldDraws:0,worldPresents:0,delivered:0,dropped:0,blits:0,missingTextures:0,missingReasons:{},unsupported:{}};
     device.onuncapturederror=e=>{stats.error??=e.error.message};
     device.lost.then(info=>{stats.error=info.message||'Device lost'});
@@ -228,6 +229,19 @@ export async function createRenderer(canvas,cpu){
         'dst-alpha','one-minus-dst-alpha','dst','one-minus-dst','src-alpha-saturated'];
     const compare=['always','never','less','equal','less-equal','greater','not-equal','greater-equal','always'];
     const stencilOp=['keep','keep','zero','replace','increment-clamp','decrement-clamp','invert','increment-wrap','decrement-wrap'];
+    function pipelineLayout(s){
+        const entries=[];
+        for(const {slot,binding,dim} of s.samplers){
+            const visibility=slot>=257?GPUShaderStage.VERTEX:GPUShaderStage.FRAGMENT;
+            const viewDimension=dim===3?'cube':dim===4?'3d':'2d';
+            entries.push({binding,visibility,texture:{viewDimension}},
+                {binding:binding+1,visibility,sampler:{}});
+        }
+        for(const [binding,visibility,n] of [[40,GPUShaderStage.VERTEX,s.vcCount],[41,GPUShaderStage.FRAGMENT,s.pcCount]]){
+            if(n)entries.push({binding,visibility,buffer:{type:'uniform',hasDynamicOffset:true,minBindingSize:n*16}});
+        }
+        return device.createPipelineLayout({bindGroupLayouts:[device.createBindGroupLayout({entries})]});
+    }
     function program(fx,decl,d,format,hasDepth){
         let cache=programs.get(fx);
         if(!cache)programs.set(fx,cache=new Map());
@@ -250,7 +264,7 @@ export async function createRenderer(canvas,cpu){
                 if(!color.srcFactor||!color.dstFactor||!color.operation)throw Error('blend '+mode);
                 target.blend={color,alpha:{srcFactor:'one',dstFactor:'one-minus-src-alpha'}};
             }
-            const descriptor={label:'FX '+fx.length,layout:'auto',
+            const descriptor={label:'FX '+fx.length,layout:pipelineLayout(s),
                 primitive:{frontFace:'cw',cullMode:rs[22]===2?'front':rs[22]===3?'back':'none'},
                 vertex:{module,entryPoint:'vs',buffers:s.buffers},
                 fragment:{module,entryPoint:'fs',targets:[target]}};
@@ -267,9 +281,11 @@ export async function createRenderer(canvas,cpu){
             stats.programs++;pipelines.set(signature,pipeline);
         }
         const bindings=[];
-        if(s.vc.size)bindings.push([40,uniforms(vs,fx.byName)]);
-        if(s.pc.size)bindings.push([41,uniforms(ps,fx.byName)]);
-        const entry={pipeline,samplers:s.samplers,bindings,streams:s.streams};
+        if(s.vcCount)bindings.push([40,uniforms(vs,fx.byName),s.vcCount*16]);
+        if(s.pcCount)bindings.push([41,uniforms(ps,fx.byName),s.pcCount*16]);
+        const entry={pipeline,samplers:s.samplers,bindings,streams:s.streams,
+            layout:pipeline.getBindGroupLayout(0),groups:new WeakMap(),resources:[],
+            offsets:new Uint32Array(bindings.length)};
         cache.set(key,entry);return entry;
     }
     // Upload once per frame per buffer. Offset-aligned slices remain immutable
@@ -278,11 +294,11 @@ export async function createRenderer(canvas,cpu){
         const buffer=device.createBuffer({size:capacity,usage:usage|GPUBufferUsage.COPY_DST});
         const data=new Uint8Array(capacity);
         let cursor=0;
-        function write(view,alignment=4){
+        function write(view,alignment=4,length=view.byteLength){
             const start=Math.ceil(cursor/alignment)*alignment;
-            cursor=start+Math.ceil(view.byteLength/4)*4;
+            cursor=start+Math.ceil(length/4)*4;
             if(cursor>capacity)throw Error('Frame upload budget exceeded');
-            data.set(new Uint8Array(view.buffer,view.byteOffset,view.byteLength),start);
+            data.set(new Uint8Array(view.buffer,view.byteOffset,length),start);
             return start;
         }
         function flush(){
@@ -340,7 +356,11 @@ export async function createRenderer(canvas,cpu){
             vb.push(geometry(v,start,end,vertices));
         }
         const index=geometry(ib,first*size,(first+count)*size,indices);
-        const entries=[];
+        // The texture view and sampler identities determine the group.
+        // Dynamic uniform offsets are new for each draw. Weak keys let old
+        // materials disappear when the guest streams out a district.
+        const resources=prog.resources;
+        let cache=prog.groups;
         for(const {slot,dim,binding} of prog.samplers){
             const raw=obj(d.textures[slot]),t=texture(raw);
             let view;
@@ -350,13 +370,26 @@ export async function createRenderer(canvas,cpu){
                 stats.missingReasons[reason]=(stats.missingReasons[reason]||0)+1;
                 view=missing(dim);
             }
-            entries.push({binding,resource:view},{binding:binding+1,resource:getSampler(d,slot,!!t?.unfilterable)});
+            const sampler=getSampler(d,slot,!!t?.unfilterable);
+            resources[binding]=view;resources[binding+1]=sampler;
+            let next=cache.get(view);
+            if(!next)cache.set(view,next=new WeakMap());
+            cache=next.get(sampler);
+            if(!cache)next.set(sampler,cache=new WeakMap());
         }
-        for(const [binding,read] of prog.bindings){
-            const view=read(),offset=params.write(view,device.limits.minUniformBufferOffsetAlignment);
-            entries.push({binding,resource:{buffer:params.buffer,offset,size:view.byteLength}});
+        let group=cache.group;
+        if(!group){
+            const entries=resources.map((resource,binding)=>({binding,resource}));
+            for(const [binding,,size] of prog.bindings)
+                entries.push({binding,resource:{buffer:params.buffer,offset:0,size}});
+            group=cache.group=device.createBindGroup({label:'FX '+fx.length,layout:prog.layout,entries});
+            stats.bindCreates++;
+        }else stats.bindReuses++;
+        for(let i=0;i<prog.bindings.length;i++){
+            const [,read,size]=prog.bindings[i];
+            prog.offsets[i]=params.write(read(),device.limits.minUniformBufferOffsetAlignment,size);
+            stats.uniformBytes+=size;
         }
-        const group=device.createBindGroup({label:'FX '+fx.length,layout:prog.pipeline.getBindGroupLayout(0),entries});
         begin(color,ds);
         const {width:w,height:h}=color.image,v=d.viewport,scale=color.scale||1;
         if(v&&v.w&&v.h&&(v.x+v.w)*scale<=w&&(v.y+v.h)*scale<=h)
@@ -368,7 +401,7 @@ export async function createRenderer(canvas,cpu){
             pass.setScissorRect(x,y,Math.max(0,Math.min(Math.ceil(r*scale),w)-x),Math.max(0,Math.min(Math.ceil(b*scale),h)-y));
         }else pass.setScissorRect(0,0,w,h);
         if(ds)pass.setStencilReference(d.rs[57]&255);
-        pass.setPipeline(prog.pipeline);pass.setBindGroup(0,group);
+        pass.setPipeline(prog.pipeline);pass.setBindGroup(0,group,prog.offsets,0,prog.offsets.length);
         for(let k=0;k<vb.length;k++)pass.setVertexBuffer(k,...vb[k]);
         pass.setIndexBuffer(index[0],size===4?'uint32':'uint16',index[1]);
         pass.drawIndexed(count,1,0,-low);draws++;stats.indexed++;

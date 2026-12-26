@@ -43,9 +43,20 @@ PAGEMAP=1124073472
 def check(i,a,n,write=False):
     mode=2 if write else 1
     page=f'(i32.load8_u offset={PAGEMAP} (i32.shr_u (local.get $m) (i32.const 12)))'
-    perm=page if n==8 else f'(i32.and {page} (i32.load8_u offset={PAGEMAP} (i32.shr_u (i32.add (local.get $m) (i32.const {n//8-1})) (i32.const 12))))'
+    if n==8:
+        fail=f'@@FLUSH@@ (global.set $bad (local.get $m)) (global.set $ip {c(i.ip)}) (global.set $fault (i32.const {mode})) unreachable'
+        return f'(block (result i32) (local.set $m {a}) (local.set $page {page}) (if (i32.eqz (i32.and (local.get $page) (i32.const {mode}))) (then {fail})) (local.get $m))'
+    # Single-page fast path: only load the end-page byte when the access
+    # might cross a page boundary.
+    end_page=f'(i32.load8_u offset={PAGEMAP} (i32.shr_u (i32.add (local.get $m) (i32.const {n//8-1})) (i32.const 12)))'
+    near=f'(i32.gt_u (i32.and (local.get $m) (i32.const 4095)) (i32.const {4096-n}))'
     fail=f'@@FLUSH@@ (global.set $bad (local.get $m)) (global.set $ip {c(i.ip)}) (global.set $fault (i32.const {mode})) unreachable'
-    return f'(block (result i32) (local.set $m {a}) (if (i32.eqz (i32.and {perm} (i32.const {mode}))) (then {fail})) (local.get $m))'
+    return f'''(block (result i32)
+  (local.set $m {a})
+  (local.set $page {page})
+  (if {near} (then (local.set $page (i32.and (local.get $page) {end_page}))))
+  (if (i32.eqz (i32.and (local.get $page) (i32.const {mode}))) (then {fail}))
+  (local.get $m))'''
 def load(i,a,n=32):
     k={8:'i32.load8_u',16:'i32.load16_u',32:'i32.load',64:'i64.load',128:'v128.load'}.get(n)
     if not k:raise Unsupported('load width')

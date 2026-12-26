@@ -66,3 +66,13 @@ After checkpoint 16, node tests/sample-worker.mjs collected 20,697 CPU samples f
 Using the direct-call build with another guest test active gave 4.33 FPS for the early driving window. The repeat below ran after the other process finished. The two runs are unsuitable for isolating a compiler speed ratio. The Node test itself executed 5,966,927,608 guest blocks but stayed in movie 2.
 
 `DSF_STEER=1 node tests/navigate.mjs` on the isolated Chrome profile, 960×540 world target. From block 1,450,010,334 to 2,201,360,822, 181 distinct sampled images took 39.212 s. The 180 intervals gave 4.590 FPS, p95 323.91 ms, p99 382.05 ms, max 390.82 ms. All 180 intervals exceeded 100 ms. Roughly 164.8 ms per interval went to Wasm and 33.8 ms to host APIs, with 4.17 million guest blocks, 16,942 host calls and 1,396 draws. The frame counts exclude movie and startup traffic. This is a short sample before the scheduled steering pulses, after which the game may take a different route. No five-minute claim.
+
+## December 26 page-check and fuel changes
+
+The page-permission check now loads the end-page byte conditionally (only when the access might cross a page boundary), and `e.run` fuel rose from 10,000 to 100,000 blocks per JS/Wasm transition. A stack fast path was attempted but fails Wasm validation in fused regions.
+
+A Chrome navigation run on the resulting build (driver.wasm 163 MB main module plus 21 cold modules) reached Story and held ArrowUp from about block 1.25 billion. Between checkpoints 10 and 16, 181 distinct samples over 75 s gave about 7 FPS world presents. Per interval: roughly 4.1 million guest blocks, 17,000 host calls, 1,400 draws. Wasm dominated at about 160 ms per interval versus 34 ms of API time. All intervals still exceeded 100 ms; the 30 FPS gate (≤33.3 ms per frame) remains open.
+
+The block-level microbenchmark on 0x6bc800 measured about 15.8 ns per block. Real-world mixed guest code measures about 25 ns per block including dispatch, permission checks and register save/restore. Block fusion already groups about 65% of blocks into regions, but dynamic calls and returns still go through the table dispatcher.
+
+Remaining gaps to 30 FPS: per-block `call_indirect` dispatch, page-permission loads on every memory access, and global register save/restore at every block boundary. Each is addressable but none alone reaches the required ~4-6× speedup.

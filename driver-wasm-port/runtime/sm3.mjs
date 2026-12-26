@@ -29,7 +29,8 @@ function decode(words,vertex){
         if(w&8192){
             require(type(w)===2&&vertex&&relative!==undefined&&type(relative)===3,'relative constant');
             name='vc[clamp('+number(w)+' + i32('+reg(relative)+'.'+components[(relative>>>16)&3]+'),0,255)]';
-            constants.add(number(w));
+            // The runtime address can select any register up to 255.
+            constants.add(255);
         }
         const s=name+'.'+sw,mod=w>>>24&15;
         switch(mod){
@@ -70,7 +71,7 @@ function decode(words,vertex){
         }
         if(op===40){
             require(n===1&&type(dst)===14&&id<16,'IF');
-            constants.add(256);depth++;
+            constants.add(256+(id>>2));depth++;
             body.push('if('+(vertex?'vc':'pc')+'['+(256+(id>>2))+'].'+components[id&3]+' != 0.){');
             continue;
         }
@@ -194,17 +195,19 @@ export function translate(vs,ps,decl,strides,options={}){
     const test=options.alphaFunc||8;
     const reject=['','true','>=','!=','>','<=','==','<',''][test];
     const alpha=reject?'if('+(test===1?'true':'o0.a '+reject+' '+((options.alphaRef||0)/255).toFixed(8))+'){discard;}':'';
+    const vcCount=v.constants.size?Math.max(...v.constants)+1:0;
+    const pcCount=p.constants.size?Math.max(...p.constants)+1:0;
     const code=[
         'diagnostic(off, derivative_uniformity);',...declarations,
-        v.constants.size?'@group(0) @binding(40) var<uniform> vc:array<vec4f,260>;':'',
-        p.constants.size?'@group(0) @binding(41) var<uniform> pc:array<vec4f,260>;':'',
+        vcCount?'@group(0) @binding(40) var<uniform> vc:array<vec4f,'+vcCount+'>;':'',
+        pcCount?'@group(0) @binding(41) var<uniform> pc:array<vec4f,'+pcCount+'>;':'',
         'struct Output { @builtin(position) pos: vec4f, '+links.join(',')+' };',
         '@vertex fn vs('+input.join(',')+')->Output {',...assign,v.code,
         'return Output('+['o'+position[0],...output].join(',')+');}',
         '@fragment fn fs(input:Output)->@location(0) vec4f {',
         ...Array.from(p.inputs.keys(),j=>'let v'+j+' = input.v'+j+';'),p.code,alpha,'return o0;}'
     ].join('\n');
-    return {code,samplers,buffers,streams,vc:v.constants,pc:p.constants};
+    return {code,samplers,buffers,streams,vc:v.constants,pc:p.constants,vcCount,pcCount};
 }
 
 // Compile CTAB and FXLC once per effect. Parameter values change between draws.
