@@ -574,3 +574,114 @@ pointer_status {'root': 26527, 'instruction': 1020, 'interior': 2163, 'unknown':
 - indirect_jumps.tsv includes all decoded indirect jumps. The final unresolved count includes seven alternate-entry sites with a bounded path. switches.tsv records guard sites, table ranges and ordered labels. The earlier jump classes line groups every recognized switch before the alternate-entry audit. Import thunks identify an IAT slot. indirect_calls.tsv is separate. Every decoded indirect site was independently checked at the selected instruction boundaries. Table payloads were compared with the PE and every bounded case destination had to start an instruction.
 - exception_map.tsv records validated MSVC FuncInfo structures, actions and metadata loads. This does not validate runtime unwinding. pointer_candidates.tsv and pointer_status.tsv preserve raw references, including interior or data values. issues.tsv retains ambiguous stops, rejected roots, breakpoint entries and other exceptional cases. An explicit breakpoint and possible resume edge must retain trap behavior.
 - residual_ranges.tsv separates probable CC padding, alignment and unclassified ranges. residual_ff.tsv also lists potential indirect opcode bytes in these ranges. Six occur in unclassified spans. There is insufficient evidence to count them as instructions. Static decoding cannot rule out further callbacks, unobserved indirect targets, embedded data that decodes as instructions or runtime-generated code. observation_misses.tsv compares instruction starts with the native profile and prior address lists.
+
+## Stage 4b designs recorded before generation
+
+4a accepted as provisional. The whole-image build will use the instruction map as the boundary authority for this experiment. No requirement that a provisional root have a unique tail or a contiguous body.
+
+### Indirect transfers
+
+Use one runtime router per guest thread context. Generate bounded C regions with a switch on guest PC, including an alternate entry at each selected instruction. Index the regions by guest address. Keep the guest return stack distinct from the host call stack. Evaluate indirect operands before pushing a return PC. A guest call enters a nested host invocation. Branches and tail jumps return a destination to the current invocation's dispatch loop, without pushing or popping a guest return address. A near RET pops exactly one guest return address, applies the encoded immediate stack adjustment once and checks the continuation. Call-to-next-instruction idioms push a guest PC without creating an extra host activation. A transfer into the middle of a routine enters the exact decoded instruction. It never restarts the prologue. Every indirect call and jump, including a table lookup, uses the destination actually read at runtime. Missing regions, switch holes, unsupported operations and invalid returns must log source and target and trap. With no port bindings in 4b, unbound external destinations also trap. No guessing at missing targets or silently skipping instructions.
+
+### Per-thread non-local transfers
+
+Use explicit unwind propagation through real C and Wasm calls, with thread-owned CPU, exception record and linked scope records. Each scope records a saved guest context, continuation, handler selection and cleanup action. Search for the destination before destroying any scope. SEH filters select a registration on the guest thread's exception chain. A C++ personality selects a catch using the throw type and active try state. A longjmp selects a still-live saved environment on the same thread. Nested host calls return an unwind status until the selected activation is reached. No intervening caller executes normal post-call code or RET cleanup. Run pending termination handlers and C++ unwind actions in reverse order exactly once as each scope exits. A jump uses the cleanup policy of the guest CRT. Restore the selected context including guest ESP, EBP, saved registers, handler chain and continuation, with the prescribed return value. Unknown personalities, stale destinations and unhandled exceptions fail closed. The 4b proof uses small explicit registrations and typed handler tokens on both targets. Decoding and invoking the game's actual OS and CRT personalities requires later integration and validation in 4c.
+
+### Stage 4b pre-build projection
+
+Systematic sampling takes one in every ten 256-byte regions across the entire section. The sample linked and passed its probes on both targets. Linear extrapolation by emitted guest bytes is a planning estimate. It scales even fixed overheads and helper code shared across multiple regions. Peak RSS is particularly unlikely to scale linearly with only two compiler jobs.
+
+```text
+guest byte sample 972398 of 9723337 percent 10.000661295602528 scale 9.999338748125767
+ELF bytes sample 16189872 linear projection 161888014.417
+Wasm bytes sample 9908272 linear projection 99076168.137
+emit seconds sample 2.48 linear projection 24.798
+dual compile+link seconds sample 9.55 linear projection 95.494
+build tree peak KiB sample 218232 linear projection 2182175.694
+```
+
+### Stage 4b result — built and instantiated, stopped before 4c
+
+Both targets compiled and linked all 527 units without warnings. Generation took 14.97 s. Combined compilation and linking took 73.59 s with a sampled process tree peak of 501,192 KiB. The full builds were smaller and faster than the linear projections. Helper reuse and bounded compiler concurrency limit how well the sample projects to the whole image.
+
+| Full target | File bytes | Compile s | Link s | Startup through probes ms | Peak RSS KiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Static i686 ELF | 114,955,492 | 35.542 | 1.661 | 14.841 | 20,972 |
+| Wasm in Chrome | 81,258,291 | 35.684 | 0.663 | 254.830 | 1,567,580 |
+
+Native startup includes process creation, positive tests and exit. Its child high-water RSS can include launch overhead. Chrome used a fresh headless profile and a cross-origin isolated worker. Worker timing starts at localhost fetch and excludes browser launch. Fetch took 117.620 ms, V8 compilation 133.195 ms and instantiation 3.565 ms with 128 MiB shared linear memory. V8 may compile additional functions lazily. Chrome RSS includes the whole browser tree. RSS sums can count shared pages more than once and miss brief peaks. Sampling intervals were 10 ms for Chrome and 20 ms for the build. The time utility reports the largest individual process separately. These single launches measure probe startup only. The game entry point was never started.
+
+**Coverage.** The byte partition in `.bench/4b/uncovered.tsv` covers every byte outside the provisional decoded map exactly once. Of 529,320 bytes, 442,242 are padding candidates, 70,278 are switch or remap data and 16,800 remain unknown. A transfer into any of these ranges traps. The generator uses the pinned nfsu2-web MIT lifter and CPU header with its license checked against `measure/replay/LICENSE.nfsu2-web`. It emits static C operations shared across identical expressions, with 256-byte regions to bound switch sizes. The build uses eager flags, generated units at -O0 and runtime units at -O1. Optimized lazy flags and throughput remain untested here.
+
+The audit compared the emitted cases to the 4a map and indirect transfer manifests. Every provisional root and decoded instruction has an entry. All indirect calls and jumps, including unresolved jumps, use runtime dispatch. The largest switch has 125 instruction entries. The 204 explicit unsupported sites are listed with PC, bytes, disassembly and reason in `.bench/4b/full/traps.tsv`. No execution coverage is inferred from this audit.
+
+**Runtime tests.** Machine-derived probes exercised a register call, tail jump, alternate entry and RET with stack adjustment. Negative tests logged source, destination and reason before trapping on a null target, a byte inside an instruction, an unsupported instruction and an unexpected return. Both targets propagated modeled SEH, C++ and longjmp transfers up three non-inlined host frames. They skipped a mismatched handler, checked cleanup order 3 → 2 → 1, restored guest ESP, EBP, EBX, EIP and the scope chain, and checked EAX including longjmp with zero. The scope test uses explicit tokens and cleanup records. Actual Windows filters, C++ personality routines, CRT environments and game callbacks remain unbound. Differential execution against the original is pending 4c.
+
+**Reproduction.** Use the 4a outputs, pinned local MIT checkout and toolchain from earlier stages. Preparation extracts local i686 RPM files if necessary. The initial i686 link lacked an atomic helper. The measured clean builds use aligned CMPXCHG8B on i686 with an explicit fault for misalignment. Each build requires a fresh output directory under `.bench/4b`. Preserve existing results separately before repeating. Per-unit and link command lines are recorded in each target's log directory. The build runs in a separate session with two compiler jobs and a 3 GiB per-process address-space limit. Run the probes separately with local Chrome and 32-bit execution enabled.
+
+```sh
+bash measure/full/prepare.sh
+driver-wasm-port/.venv/bin/python measure/full/account.py | tee .bench/4b/account.log
+setsid --fork --wait prlimit --as=3221225472 bash measure/full/all.sh sample-10pct
+python3 measure/full/run.py sample-10pct | tee .bench/4b/sample-10pct/test.log
+python3 measure/full/project.py sample-10pct | tee .bench/4b/projection.log
+setsid --fork --wait prlimit --as=3221225472 bash measure/full/all.sh full
+python3 measure/full/run.py full | tee .bench/4b/full/test.log
+for k in sample-10pct full; do
+  driver-wasm-port/.venv/bin/python measure/full/audit.py "$k" | tee .bench/4b/$k/audit.log
+done
+sha256sum .bench/4b/full/probe{32,.wasm}
+```
+
+Raw summaries follow in sample and full order. Complete generation logs and generated artifacts stay local.
+
+```text
+uncovered 529320 bytes {'padding-candidate': 442242, 'data': 70278, 'unknown': 16800} ranges 60633
+decoded 9723337 text 10252657
+sample-10pct
+TOTAL {'instructions': 288982, 'guest bytes': 972398, 'indirect calls': 1905, 'indirect jumps': 143, 'explicit traps': 17} regions 3992 helpers 19809 sources 82
+elapsed=2.48 peak_KiB=89648
+native compile units 84 seconds 4.706758553998952
+native link seconds 0.25199509899903205 bytes 16189872
+wasm compile units 84 seconds 4.435345096000674
+wasm link seconds 0.10761969099985436 bytes 9908272
+elapsed=9.55 peak_KiB=100284
+tree peak KiB 218232
+native startup through tests and exit ms 0.7884179976826999 peak KiB 20988 probe=1 unwind=321
+native negative 0 -4 trap source=0046a06f target=00000000 reason=1
+native negative 1 -4 trap source=0046a06f target=00401002 reason=1
+native negative 2 -4 trap source=004b5a3e target=004b5a3e reason=2
+native negative 3 -4 trap source=00401054 target=0048e490 reason=3
+Google Chrome 159.0.8154.112
+Chrome process tree sampled peak RSS KiB 1434992
+{"bytes":9908272,"isolated":true,"shared":134217728,"fetch_ms":17.16000000014901,"compile_ms":20.594999998807907,"instantiate_ms":1.5900000035762787,"startup_ms":39.900000002235174,"unwind":321,"probe":1,"traps":[[4628591,0,1],[4628591,4198402,1],[4938302,4938302,2],[4198484,4777104,3]]}
+roots with switch arm 6131 of 61644
+switch arms 288982 largest region arms 125 verified sites {'calls': 1905, 'jumps': 143, 'traps': 17}
+trap classes {'cpuid': 4, 'int3': 1, 'stmxcsr': 4, 'wait': 4, 'int': 2, 'emms': 2}
+native objects 84 warnings 0
+wasm objects 84 warnings 0
+full
+TOTAL {'instructions': 2893806, 'guest bytes': 9723337, 'indirect calls': 18719, 'indirect jumps': 1560, 'explicit traps': 204} regions 39896 helpers 61495 sources 525
+elapsed=14.97 peak_KiB=152384
+native compile units 527 seconds 35.5416033649999
+native link seconds 1.6611630020015582 bytes 114955492
+wasm compile units 527 seconds 35.68432829399899
+wasm link seconds 0.6628698919994349 bytes 81258291
+elapsed=73.59 peak_KiB=490132
+tree peak KiB 501192
+native startup through tests and exit ms 14.840746996924281 peak KiB 20972 probe=1 unwind=321
+native negative 0 -4 trap source=0040810c target=00000000 reason=1
+native negative 1 -4 trap source=0040810c target=00401002 reason=1
+native negative 2 -4 trap source=004b586a target=004b586a reason=2
+native negative 3 -4 trap source=00401054 target=00404e30 reason=3
+Google Chrome 159.0.8154.112
+Chrome process tree sampled peak RSS KiB 1567580
+{"bytes":81258291,"isolated":true,"shared":134217728,"fetch_ms":117.61999999731779,"compile_ms":133.19500000029802,"instantiate_ms":3.5650000013411045,"startup_ms":254.82999999821186,"unwind":321,"probe":1,"traps":[[4227340,0,1],[4227340,4198402,1],[4937834,4937834,2],[4198484,4214320,3]]}
+roots with switch arm 61644 of 61644
+switch arms 2893806 largest region arms 125 verified sites {'calls': 18719, 'jumps': 1560, 'traps': 204}
+trap classes {'cpuid': 22, 'int3': 2, 'fnclex': 3, 'stmxcsr': 27, 'wait': 60, 'fnsave': 2, 'frstor': 2, 'repz ret': 1, 'ldmxcsr': 8, 'int': 16, 'fnstenv': 2, 'fldenv': 2, 'psubq': 1, 'unpcklpd': 17, 'shufpd': 3, 'emms': 8, 'rdtsc': 3, 'hlt': 1, 'mov': 1, 'pop': 1, 'pmuludq': 22}
+native objects 527 warnings 0
+wasm objects 527 warnings 0
+67b014d91fc0c0ee5103c5978d19cf7e886f007c3b437991a4f967beb126523c  .bench/4b/full/probe32
+cc26ad77eefcbf7a62c97316a8085d87392f2b77f0d8defb64f0c28bad2b7d1d  .bench/4b/full/probe.wasm
+```
