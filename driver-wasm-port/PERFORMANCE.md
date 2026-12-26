@@ -31,3 +31,14 @@ An idle discovery run in Node stopped at its budget with 1,792,457,015 guest blo
 The first long Chrome trace from the handoff stopped at 0x76b186 with 128,419 skipped calls among 150,900 draw requests. After expanding the shader translator, Chrome reported zero skips at a 90,000-draw startup checkpoint, with 105 programs. This includes loading and hidden scene work. Direct canvas compositing failed visibly in this profile. A subsequent run using the local RGBA pool displayed the intro and loading screens. Measuring actual presentation remains necessary.
 
 The offline 2.6-billion-operation discovery run reached the budget with 2,589,086,230 blocks and 337,673 draw calls. It includes movies and no GPU. Its guest presents are unsuitable for estimating driving FPS. Use the browser to validate those scenes.
+
+## December 26 loop tests
+
+Single-process Node test, alternating the previous Dec 25 module and the first grouped build. Medians of seven warm timings with the same input and block budget. `DSF_BASELINE=build/baseline node tests/regions.mjs` uses the ignored local snapshot.
+
+| Guest VA | Work per sample | Previous | Grouped | Ratio |
+| --- | ---: | ---: | ---: | ---: |
+| 0x6bc800 | 2,621,440 blocks | 54.91 ms | 22.66 ms | 2.42× |
+| 0xbc2221 | 2,720,000 blocks | 53.89 ms | 50.44 ms | 1.07× |
+
+These loop measurements exclude graphics and Windows calls. The browser now records timestamps and sparse pixel fingerprints at canvas uploads for scene candidates outside movies after the third movie closes. build/scene-samples.json is overwritten by the navigation test. A scene candidate can still include an overlay or loading screen. Inspect consecutive screenshots before choosing measurement windows. The direct canvas switch does not provide this instrumentation.

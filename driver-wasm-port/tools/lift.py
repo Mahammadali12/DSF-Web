@@ -1,5 +1,6 @@
 """Lower reachable 32-bit PE basic blocks to typed WebAssembly, ahead of time."""
 from image import *
+from fusion import LOCALS, regions, emit_region
 from iced_x86 import OpKind as K, Register as R, RegisterExt as Reg, MemorySizeExt, Mnemonic, FlowControl as F
 from collections import deque,Counter
 import wasmtime
@@ -489,6 +490,8 @@ def lower(i,flags=True):
 
 import os
 FAST=os.environ.get('GENERIC')!='1'
+FUSE=os.environ.get('FUSE','1')!='0'
+EDGES={}
 ROOTS=[0x5b7dbf,0xbc72d0,0xbc6fa0,0xbc6ec0,0xbc79e0,0x408860,0x4088e0,0x408a30,0x408b80,entry]
 # Initializer arrays in this build. Only original guest control flow invokes them.
 ROOTS += [word(p) for a,b in ((0xdd63a0,0xdd63bc),(0xdc9664,0xdd6398)) for p in range(a,b,4) if lo<=word(p)<hi]
@@ -513,6 +516,11 @@ def block(start):
         if i.ip==0xbc7314 and FAST:lines.append('(call $prefix)')
         lines.append(s)
         if i.flow_control!=F.NEXT:
+            if FUSE and i.op0_kind==K.NEAR_BRANCH32:
+                if i.flow_control==F.UNCONDITIONAL_BRANCH:
+                    EDGES[start]=(s,(i.near_branch_target,),None)
+                elif i.flow_control==F.CONDITIONAL_BRANCH and s.startswith('(select '):
+                    EDGES[start]=(s,(i.near_branch_target,i.next_ip),condition(NAMES[i.mnemonic][1:]))
             if i.flow_control in (F.CALL,F.UNCONDITIONAL_BRANCH,F.CONDITIONAL_BRANCH):
                 follow.append(i.near_branch_target)
             if i.flow_control in (F.CALL,F.INDIRECT_CALL,F.CONDITIONAL_BRANCH):
@@ -586,13 +594,22 @@ def emit(compiled,failures,offset=None):
     for fn in ('sin','cos','tan','atan2'):
         params='f64 f64' if fn=='atan2' else 'f64'
         code.insert(1,f'(import "math" "{fn}" (func ${fn} (param {params}) (result f64)))')
+    grouped=set()
+    if offset is None:
+        code.append('(global $budget (mut i32) (i32.const 0))')
+        if FUSE:
+            for members in regions(compiled,EDGES):
+                code.append(emit_region(members,compiled,EDGES))
+                grouped.update(members)
     for va,(text,n) in compiled.items():
+        if va in grouped:continue
         body=optimize_block(text)
         code.append(f'(func $b{va:x} (type $block) (local $a i32)(local $b i32)(local $d i32)(local $v i32)(local $m i32)(local $q i64)(local $wide i64)'+''.join(f'(local $r{i} i32)' for i in range(9))+f' {body})')
     code.append(f'(elem (i32.const {offset or 1}) '+ ' '.join(f'$b{va:x}' for va in compiled)+')')
     if offset is not None:return wasmtime.wat2wasm('\n'.join(code)+')')
     code.append(f'''(func (export "run") (param $start i32)(param $fuel i32)(result i32)
         (local $slot i32)
+        local.get $fuel global.set $budget
         local.get $start global.set $ip
         i32.const 0 global.set $fault
         i32.const 0 global.set $steps
@@ -610,7 +627,7 @@ def emit(compiled,failures,offset=None):
     (OUT/'dispatch.bin').write_bytes(struct.pack(f'<{len(compiled)}I',*compiled))
     (OUT/'missing.json').write_text(json.dumps({hex(k):v for k,v in failures.items()},indent=1))
     (OUT/'layout.json').write_text(json.dumps(dict(metadata(),lo=lo,hi=hi,limit=LIMIT,pageMap=LIMIT+0x3000000,roots=ROOTS)))
-    stats=dict(blocks=len(compiled),instructionsWithOverlap=sum(t[1] for t in compiled.values()),
+    stats=dict(blocks=len(compiled),grouped=len(grouped),instructionsWithOverlap=sum(t[1] for t in compiled.values()),
         bytes=len(blob),stops=len(failures),reasons=dict(Counter(k for _,k in failures.values()).most_common()))
     (OUT/'coverage.json').write_text(json.dumps(stats,indent=2))
     print(str(stats)[:420])

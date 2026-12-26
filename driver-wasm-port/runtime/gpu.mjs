@@ -28,14 +28,14 @@ export async function createRenderer(canvas,cpu){
         staging.push(device.createBuffer({size:stride*height,usage:GPUBufferUsage.COPY_DST|GPUBufferUsage.MAP_READ}));
     }
     function recycle(bytes){free.push(bytes)}
-    async function display(buffer,pixels){
+    async function display(buffer,pixels,scene){
         try{
             await buffer.mapAsync(GPUMapMode.READ);
             const bytes=new Uint8Array(buffer.getMappedRange()),dest=new Uint8Array(pixels);
             if(stride===4*width)dest.set(bytes);
             else for(let y=0;y<height;y++)dest.set(bytes.subarray(y*stride,y*stride+4*width),4*width*y);
             buffer.unmap();
-            postMessage({pixels},[pixels]);stats.delivered++;
+            postMessage({pixels,scene},[pixels]);stats.delivered++;
         }catch(e){stats.error??=String(e)}
         finally{staging.push(buffer)}
     }
@@ -385,7 +385,7 @@ export async function createRenderer(canvas,cpu){
         endPass();
         submit();
         if(download){
-            const job=display(download,free.pop());pending.add(job);job.finally(()=>pending.delete(job));
+            const job=display(download,free.pop(),world&&!movie&&cpu.video.stats.opened>=3&&cpu.video.stats.opened===cpu.video.stats.closed);pending.add(job);job.finally(()=>pending.delete(job));
         }
         const scene=world;
         stats.submissions++;stats.moviePresents+=+movie;

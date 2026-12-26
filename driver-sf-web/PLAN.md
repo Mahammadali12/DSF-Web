@@ -1,8 +1,15 @@
 # Driver San Francisco browser handoff
 
-Updated 2026-12-25. Keep this file current after each verified change. The goal is playable offline Story missions, entirely client-side. Leave the separate native-port bridge alone.
+Updated 2026-12-26. Keep this file current after each verified change. The goal is playable offline Story missions, entirely client-side. Leave the separate native-port bridge alone.
 
 ## Current state
+
+### Dec 26 CPU and browser measurement
+
+The city, vehicle, HUD and freeway objective are visible on the independent port in the Dec 25 isolated Chrome trace. That run later stopped at 0xb4cc34. The previous handoff included 6 billion offline operations and a separate browser trace. The local checkpoint for that code is 1f7fc16.
+
+* Added the missing target and grouped 162,558 of 245,092 guest blocks into direct-branch regions. Run `make test` in driver-wasm-port. The new tests passed 203 differential executions and 79 fuel and fault cases. The measured speed ratios for two isolated loops were 2.42× and 1.07×. See [performance](../driver-wasm-port/PERFORMANCE.md).
+* `node tests/browser.mjs` passed two Chrome startup runs. `node tests/navigate.mjs` now records pixel fingerprints and timestamps for completed 3D canvas uploads outside movies, saves screenshots at checkpoints and releases throttle and Enter at the end. Keep generated images and traces in ignored build/. No verified five-minute 30 FPS run.
 
 ### Dec 25 Wasm and WebGPU
 

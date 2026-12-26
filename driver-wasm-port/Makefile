@@ -13,6 +13,7 @@ build:
 test: build
 	$(PY) tests/oracle.py
 	node tests/diff.mjs
+	node tests/regions.mjs
 	node tests/runtime.mjs
 compare: test
 	node tests/compare.mjs

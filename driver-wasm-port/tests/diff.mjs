@@ -12,7 +12,10 @@ mapPE(file);
 protect(0x200000,0x100000,3);
 const cases=JSON.parse(read('build/cases.json'));
 let passed=0;
-for(const t of cases) {
+// Check exact single-step flow first, then allow direct branches within a
+// slice. A mid-function oracle stop must still use one-block stepping.
+for(const budget of [1,17,10000])for(const t of cases) {
+    if(budget!==1 && t.fn===0x5b7dbf)continue;
     const mem=byte.subarray(0x200000,0x300000);
     mem.fill(0);
     for(const [a,h] of t.init)mem.set(Buffer.from(h,'hex'),a);
@@ -24,7 +27,8 @@ for(const t of cases) {
     try {
         for(let i=0;i<100000 && (t.fault.length || ip!==t.stop);i++){
             trace.push(ip);
-            ip=e.run(ip,1)>>>0;
+            ip=e.run(ip,budget)>>>0;
+            assert(e.steps.value<=budget);
             if(e.fault.value||!e.steps.value)throw Error('No translation at '+ip.toString(16));
         }
     } catch(err) {

@@ -22,6 +22,8 @@ try{
         const {r,gpu,done}=data;
         if(done||r.blocks>=checkpoints[capture]){
             await evaluate('document.getElementById("screen").scrollIntoView({block:"center"})');
+            const times=await evaluate('window.sceneSamples');
+            if(times)writeFileSync('build/scene-samples.json',JSON.stringify(times));
             const image=await call('Page.captureScreenshot');
             writeFileSync('build/navigation-'+capture+'.png',Buffer.from(image.data,'base64'));
             writeFileSync('build/navigation-'+capture+'.json',JSON.stringify(data,null,2));
@@ -33,6 +35,9 @@ try{
             lastLog=Date.now();
             appendFileSync('build/nav-progress.log',JSON.stringify({t:Date.now()-start,blocks:r.blocks,apiCalls:r.apiCalls,wasmMs:Math.round(r.wasmMs),apiMs:Math.round(r.apiMs),presents:r.graphics.presents,draws:r.graphics.draws,movie:r.video.decoded,opened:r.video.opened,closed:r.video.closed,gpu:gpu&&{sub:gpu.submissions,present:gpu.worldPresents,submitMs:Math.round(gpu.submitMs),programs:gpu.programs,skipped:gpu.skipped,missing:gpu.missingTextures,reasons:gpu.missingReasons,unsupported:gpu.unsupported,uploadedMB:Math.round(gpu.uploaded/1048576)}})+'\n');
         }
+        if(cinematic%2&&r.video.closed===r.video.opened){
+            await key('Enter',false);cinematic++;
+        }
         if(index>=16&&r.video.opened>=3&&r.video.closed<r.video.opened&&cinematic<64&&r.blocks+r.apiCalls>=next){
             const down=cinematic%2===0;
             await key('Enter',down);cinematic++;
@@ -40,6 +45,7 @@ try{
         }
         if(index>=16&&!driving&&r.video.closed>=3&&r.video.closed===r.video.opened&&r.blocks+r.apiCalls>=1250000000){
             await key('ArrowUp',true);driving=true;
+            console.log('throttle down',r.blocks,await evaluate('performance.now()'));
         }
         if(r.blocks+r.apiCalls>=next&&index<16){
             const down=index%2===0;
@@ -47,4 +53,10 @@ try{
             next=r.blocks+r.apiCalls+(down?4000000:65000000);index++;
         }
     }
-}finally{socket.close()}
+}finally{
+    try{
+        await key('ArrowUp',false);await key('Enter',false);await key('Escape',false);
+        const times=await evaluate('window.sceneSamples');
+        if(times)writeFileSync('build/scene-samples.json',JSON.stringify(times));
+    }finally{socket.close()}
+}
