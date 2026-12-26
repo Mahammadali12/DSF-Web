@@ -4,9 +4,11 @@ Each original VA keeps its own entry, including jump-table destinations. A regio
 never follows a dynamic edge. Fuel counts guest blocks, even on a back-edge.
 """
 from collections import deque
+from status import SAVES
 
 LOCALS='(local $a i32)(local $b i32)(local $d i32)(local $v i32)(local $m i32)(local $q i64)(local $wide i64)'+''.join(f'(local $r{i} i32)' for i in range(9))
 CACHE='eax ecx edx ebx esp ebp esi edi flags'.split()
+LOCALS+=SAVES
 NO_CACHE=('(call $prefix)','(call $st ','(call $fpPush','(call $fpPop','(call $fpSet')
 
 
@@ -22,7 +24,7 @@ def regions(compiled,edges):
         count=0
         while q and len(group)<12 and count<80:
             a=q.popleft()
-            if a not in available or abs(a-head)>768:continue
+            if a not in available or abs(a-head)>4096:continue
             group.add(a)
             available.remove(a)
             count+=compiled[a][1]

@@ -16,6 +16,7 @@ export async function createRenderer(canvas,cpu){
     const context=canvas.getContext?.('webgpu'),format=context?navigator.gpu.getPreferredCanvasFormat():'rgba8unorm';
     context?.configure({device,format,alphaMode:'opaque'});
     const {width,height}=canvas;
+    const fullSize=new URL(location.href).searchParams.has('fullSize');
     const stride=Math.ceil(width*4/256)*256;
     // The hybrid GPU compositor can accept a submission but leave a transferred
     // canvas transparent. Keep rendering on WebGPU and copy the finished image
@@ -94,10 +95,15 @@ export async function createRenderer(canvas,cpu){
         let record=textures.get(t);
         if(!record){
             if(bc&&(t.w%4||t.h%4))return;
-            const image=device.createTexture({format:fmt,dimension:volume?'3d':'2d',size:[t.w,t.h,volume?depth:cube?6:1],
+            // The guest requires a 720p display mode. Scale only full-screen
+            // render targets. Uploaded assets and movie textures stay native.
+            const scaled=!fullSize&&!cube&&!volume&&!bc&&!t.dds&&!t.buffers?.size&&
+                (t.kind==='backbuffer'||(t.usage&1))&&t.w===1280&&t.h===720;
+            const scale=scaled?0.75:1;
+            const image=device.createTexture({format:fmt,dimension:volume?'3d':'2d',size:[t.w*scale,t.h*scale,volume?depth:cube?6:1],
                 usage:GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.COPY_DST|
                     (bc?0:GPUTextureUsage.RENDER_ATTACHMENT|GPUTextureUsage.COPY_SRC)});
-            record={image,format:fmt,unfilterable:!float32&&/32float$/.test(fmt),
+            record={image,scale,format:fmt,unfilterable:!float32&&/32float$/.test(fmt),
                 view:image.createView({dimension:cube?'cube':volume?'3d':'2d'}),dim:cube?3:volume?4:2,versions:[],faces:[]};
             textures.set(t,record);
         }
@@ -131,6 +137,7 @@ export async function createRenderer(canvas,cpu){
                 bytes=dds.subarray(start,start+pitch*Math.ceil(t.h/block));
                 if(bytes.length!==pitch*Math.ceil(t.h/block))continue;
             }
+            if(record.scale!==1)throw Error('Unexpected upload to a scaled render target');
             device.queue.writeTexture({texture:record.image,origin:[0,0,layer]},bytes,{bytesPerRow:pitch},[t.w,t.h]);
             stats.uploaded+=bytes.byteLength;record.versions[layer]=revision;
         }
@@ -199,7 +206,7 @@ export async function createRenderer(canvas,cpu){
                 fragment:{module:copyModule,entryPoint:'fs',targets:[{format:to.format}]}});
             blitters.set(to.format,pipeline);
         }
-        const {width:w,height:h}=from.image;
+        const w=from.image.width/(from.scale||1),h=from.image.height/(from.scale||1);
         const crop=new Float32Array(src?[src[0]/w,src[1]/h,(src[2]-src[0])/w,(src[3]-src[1])/h]:[0,0,1,1]);
         if(!params.fits(256))submit();
         const offset=params.write(crop,256);
@@ -207,7 +214,8 @@ export async function createRenderer(canvas,cpu){
             {binding:0,resource:from.view},{binding:1,resource:sampler},{binding:2,resource:{buffer:params.buffer,offset,size:16}}]});
         begin(to,null,dst?0:1);
         const rect=dst||[0,0,to.image.width,to.image.height];
-        pass.setViewport(rect[0],rect[1],rect[2]-rect[0],rect[3]-rect[1],0,1);
+        const s=dst&&to.scale||1;
+        pass.setViewport(rect[0]*s,rect[1]*s,(rect[2]-rect[0])*s,(rect[3]-rect[1])*s,0,1);
         pass.setScissorRect(0,0,to.image.width,to.image.height);
         pass.setPipeline(pipeline);pass.setBindGroup(0,group);pass.draw(3);stats.blits++;
     }
@@ -350,13 +358,14 @@ export async function createRenderer(canvas,cpu){
         }
         const group=device.createBindGroup({label:'FX '+fx.length,layout:prog.pipeline.getBindGroupLayout(0),entries});
         begin(color,ds);
-        const {width:w,height:h}=color.image,v=d.viewport;
-        if(v&&v.w&&v.h&&v.x+v.w<=w&&v.y+v.h<=h)pass.setViewport(v.x,v.y,v.w,v.h,v.minz,v.maxz);
+        const {width:w,height:h}=color.image,v=d.viewport,scale=color.scale||1;
+        if(v&&v.w&&v.h&&(v.x+v.w)*scale<=w&&(v.y+v.h)*scale<=h)
+            pass.setViewport(v.x*scale,v.y*scale,v.w*scale,v.h*scale,v.minz,v.maxz);
         else pass.setViewport(0,0,w,h,0,1);
         if(d.rs[174]&&d.scissor){
             const [l,t,r,b]=new Int32Array(d.scissor.buffer,d.scissor.byteOffset,4);
-            const x=Math.max(0,Math.min(l,w)),y=Math.max(0,Math.min(t,h));
-            pass.setScissorRect(x,y,Math.max(0,Math.min(r,w)-x),Math.max(0,Math.min(b,h)-y));
+            const x=Math.max(0,Math.min(Math.floor(l*scale),w)),y=Math.max(0,Math.min(Math.floor(t*scale),h));
+            pass.setScissorRect(x,y,Math.max(0,Math.min(Math.ceil(r*scale),w)-x),Math.max(0,Math.min(Math.ceil(b*scale),h)-y));
         }else pass.setScissorRect(0,0,w,h);
         if(ds)pass.setStencilReference(d.rs[57]&255);
         pass.setPipeline(prog.pipeline);pass.setBindGroup(0,group);
@@ -366,6 +375,7 @@ export async function createRenderer(canvas,cpu){
         finalTarget=color;
         if(fx.length===4604)movie=true;
         if(color.format==='rgba16float'&&ds&&color.image.width>=800&&d.rs[14]){
+            if(stats.worldSize?.[0]!==w||stats.worldSize?.[1]!==h)stats.worldSize=[w,h];
             stats.worldDraws++;world=true;
         }
     }

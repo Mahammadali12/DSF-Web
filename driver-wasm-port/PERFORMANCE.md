@@ -50,3 +50,13 @@ In isolated Chrome the first grouped build passed 0xb4cc34. Escape and Enter adv
 Endpoint differences per interval are approximate because progress snapshots arrive about every 100 ms. They give 4.19 million translated blocks (187.0 ms), 17,012 API calls (36.4 ms), and 1,406 draw requests. Main, two job threads and render thread contributed about 1.83, 0.77, 0.52 and 1.03 million blocks respectively. Sampling those threads in an offline run identified vector operations at 0x4085d0 and 0x417500 and parameter processing around 0xbc6ef0, 0xbc7430 and 0xbc2221. There is no evidence that all those cycles are idle waits.
 
 The first run later ended on an untranslated switch at 0x439321. This motivated offline switch recovery. Run `DSF_LOW_DETAIL=1 node tests/navigate.mjs` for the optional reduced moving-model profile. The browser test requires the isolated Chrome profile on port 9232. Save each run separately before repeating.
+
+### Switch and status tests
+
+On 87d2754 the next 180 distinct frames over checkpoints 11–16 took 42.31 seconds (4.23 FPS, p95 353.2 ms). The guest requested a 1280×720 backbuffer. Passing lowDetail did not apply the moving-model change. The first expected threshold 0.026697 was 0.26697 in this environment. The 0x5fba50 script callback subsequently ended that run at 2,536,478,793 blocks.
+
+With direct compare branches, dead flag removal, and the larger branch radius, DSF_BASELINE=build/switches node tests/regions.mjs gave 23.49 → 22.93 ms on 0x6bc800 and 40.94 → 18.02 ms on 0xbc2221. The second loop now executes inside a region. Neither result measures a game frame.
+
+The next Chrome run used 960×540 color and depth targets for the 720p display, confirmed by gpu.worldSize. Between checkpoints 11 and 16, 182 distinct samples took 40.875 s. This is 4.43 FPS, p95 333.87 ms and p99 434.22 ms. Wasm time per interval was about 169.6 ms and API time 36.0 ms. Every interval still exceeded 100 ms. The scene is visibly grainy and overexposed.
+
+After checkpoint 16, node tests/sample-worker.mjs collected 20,697 CPU samples from the disposable Chrome game worker over 12 seconds including the transition to movie 4. The central Wasm dispatcher had 2,961 direct samples and JS execute had 2,542. The single most common named guest block had 381. This profile includes profiler overhead, and the samples must not be read as exact frame times. It points to the costs shared by many blocks and Windows calls.

@@ -4,6 +4,13 @@ Updated 2026-12-26. Keep this file current after each verified change. The goal 
 
 ## Current state
 
+### Dec 26 physical 540p and script callbacks
+
+* 87d2754 reached a new indirect call at 0x5fba50, the script math floor callback. The offline build now picks up 2,023 extra named callbacks, tests four math entries, and groups more direct branches. The worker vector routines are covered by new Unicorn fixtures. All 257 reference executions passed.
+* WebGPU now uses 960×540 for full-size 1280×720 scene targets and scales the viewport, scissor and blits. The guest still sees a 720p adapter. Chrome reported gpu.worldSize of 960×540, and the car, traffic and minimap remained visible. Use `?fullSize` to compare the original rendering size. The optional detail guard correctly declined the older profile because the first threshold was already ten times larger on this install.
+* Checkpoints 11–16 after these changes gave 182 different images over 40.875 s, **4.43 FPS**, p95 333.9 ms and p99 434.2 ms. Still far below 30. The measured window ends before the separate CPU profiling test.
+
+
 ### Dec 26 independent driving measurements and switch coverage
 
 * Chrome with Intel Vulkan on the 6b82e49 build reached the freeway objective. Holding Up produced 180 distinct canvas uploads in 43.62 seconds, **4.10 FPS**, p95 381.2 ms, p99 417.7 ms. The car, traffic and HUD are visible. This short window misses every pacing target. The run later stopped at 0x439321 after 2,874,926,791 translated blocks.

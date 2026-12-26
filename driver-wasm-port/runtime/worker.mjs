@@ -41,7 +41,7 @@ async function main(canvas){
         if(testing&&report.video.decoded>=36&&gpu.stats.moviePresents>=24){report.reason='Test checkpoint';break}
         const now=performance.now();
         if(now-last>=100){
-            if(compact&&lowerModelDetail(cpu))gpu.stats.lowDetail=true;
+            if(compact&&lowerModelDetail(cpu,gpu.stats))gpu.stats.lowDetail=true;
             postMessage({progress:report,gpu:gpu.stats});
             last=now;
         }

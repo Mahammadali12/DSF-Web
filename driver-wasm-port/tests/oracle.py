@@ -48,6 +48,13 @@ def fixture(fn,n=4,dirty=False,seed=1,invalid=False):
         write(STACK+4,DESC)
         write(OBJ+0x1d0d0+4,0x228000)
         write(0x228000,1,0x01000000,0)
+    if fn in (0x4085d0,0x417500):
+        write(STACK+12,VEC,META)
+        for a in (SRC,VEC,META):
+            write(a,*[rng.getrandbits(32) for _ in range(4)])
+        if invalid:
+            # Trigger a fault after SUB ESP but before the next status write.
+            write(STACK+12,0x310000)
     args=[rng.getrandbits(32) for _ in range(8)]+[0x202]
     args[4]=STACK;args[1]=0 if invalid else OBJ
     u=Uc(UC_ARCH_X86,UC_MODE_32)
@@ -79,6 +86,9 @@ if __name__=='__main__':
         for n in (0,1,3,4,5,17,64,127):
             fixture(fn,n,False,n+1)
             if fn==0xbc72d0:fixture(fn,n,True,n+1)
+    for fn in (0x4085d0,0x417500):
+        for seed in range(8):fixture(fn,seed=seed)
+        fixture(fn,invalid=True)
     for seed in range(24):fixture(0x408860,seed=seed+1)
     for n in (5,17,127):
         for seed in (501,502,503):fixture(0xbc72d0,n,seed=seed)

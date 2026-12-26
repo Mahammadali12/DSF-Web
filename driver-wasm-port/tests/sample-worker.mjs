@@ -1,0 +1,41 @@
+// Run on the disposable local CDP page while driving, outside pacing tests.
+// Use a separate connection so profiler events don't enter the navigation log.
+import {socket,call,origin} from './cdp.mjs';
+import {writeFileSync} from 'node:fs';
+import {setTimeout as wait} from 'node:timers/promises';
+let id=1000;
+const pending=new Map();
+let sessionId;
+socket.addEventListener('message',({data})=>{
+    const msg=JSON.parse(data);
+    if(msg.method==='Target.attachedToTarget'&&msg.params.targetInfo.type==='worker'&&
+        msg.params.targetInfo.url.startsWith(origin+'/runtime/worker.mjs'))sessionId=msg.params.sessionId;
+    if(msg.sessionId!==sessionId||!pending.has(msg.id))return;
+    const {resolve,reject}=pending.get(msg.id);
+    pending.delete(msg.id);
+    if(msg.error)reject(Error(msg.error.message));else resolve(msg.result);
+});
+function command(method,params={}){
+    return new Promise((resolve,reject)=>{
+        pending.set(++id,{resolve,reject});
+        socket.send(JSON.stringify({id,method,params,sessionId}));
+    });
+}
+try{
+    await call('Target.setAutoAttach',{autoAttach:true,waitForDebuggerOnStart:false,flatten:true,
+        filter:[{type:'worker',exclude:false},{exclude:true}]});
+    for(let i=0;!sessionId&&i<20;i++)await wait(100);
+    if(!sessionId)throw Error('No local game worker found');
+    await command('Profiler.enable');
+    await command('Profiler.setSamplingInterval',{interval:500});
+    await command('Profiler.start');
+    await wait(12000);
+    const {profile}=await command('Profiler.stop');
+    writeFileSync('build/worker.cpuprofile',JSON.stringify(profile));
+    const totals=new Map();
+    for(const {callFrame:f,hitCount:h} of profile.nodes){
+        const k=f.functionName||f.url;
+        if(h)totals.set(k,(totals.get(k)||0)+h);
+    }
+    console.log(profile.samples.length,'samples',Array.from(totals).sort((a,b)=>b[1]-a[1]).slice(0,18));
+}finally{socket.close()}

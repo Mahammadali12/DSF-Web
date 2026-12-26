@@ -24,6 +24,10 @@ function init({word,e,byte},address=dst){
     byte.fill(0,dst,dst+32768);
 }
 const current=load('build'),{e,byte}=current;
+// Script math callbacks, including the floor call observed in Story.
+for(const va of [0x5fba50,0x5fba80,0x5fb890,0x5fbe10]){
+    assert(current.word[(layout.limit>>>2)+va-layout.lo]);
+}
 // Exercise every valid EBX through the original indexed jump. Each arm
 // must itself have a compiled entry even if no previous trace used it.
 for(let i=0;i<=12;i++){

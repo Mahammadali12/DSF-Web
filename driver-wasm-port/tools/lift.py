@@ -1,6 +1,7 @@
 """Lower reachable 32-bit PE basic blocks to typed WebAssembly, ahead of time."""
 from image import *
 from fusion import LOCALS, regions, emit_region
+from status import discard_overwritten, compare_branch
 from iced_x86 import OpKind as K, Register as R, RegisterExt as Reg, MemorySizeExt, Mnemonic, FlowControl as F
 from collections import deque,Counter
 import wasmtime
@@ -491,6 +492,7 @@ def lower(i,flags=True):
 import os
 FAST=os.environ.get('GENERIC')!='1'
 FUSE=os.environ.get('FUSE','1')!='0'
+STATUS=os.environ.get('STATUS','1')!='0'
 EDGES={}
 TABLES=set()
 ROOTS=[0x5b7dbf,0xbc72d0,0xbc6fa0,0xbc6ec0,0xbc79e0,0x408860,0x4088e0,0x408a30,0x408b80,entry]
@@ -499,7 +501,7 @@ ROOTS += [word(p) for a,b in ((0xdd63a0,0xdd63bc),(0xdc9664,0xdd6398)) for p in 
 # A block always hands back an original guest address. Direct calls leave
 # the real return PC on the guest stack, including for indirect returns.
 def block(start):
-    lines=[];follow=[];n=0
+    lines=[];follow=[];n=0;ops=[];prev=None
     for i in decode(start,4096):
         if i.ip>=start+2048:
             follow.append(i.ip);lines.append(c(i.ip));break
@@ -514,7 +516,16 @@ def block(start):
             assert i.near_branch_target==0x8fb340
             s=push(i,c(i.next_ip))+c(0x48000040)
             follow.append(0xbb9700)
-        if i.ip==0xbc7314 and FAST:lines.append('(call $prefix)')
+        if i.ip==0xbc7314 and FAST:
+            lines.append('(call $prefix)')
+            ops.append(None)
+        ops.append(NAMES[i.mnemonic])
+        branch=None
+        if STATUS and prev and i.flow_control==F.CONDITIONAL_BRANCH and s.startswith('(select '):
+            cc=ops[-1][1:]
+            branch=compare_branch(ops[-2],size(prev,0),cc)
+            if branch:s=f'(select {c(i.near_branch_target)} {c(i.next_ip)} {branch})'
+        prev=i
         lines.append(s)
         if i.flow_control!=F.NEXT:
             if (i.mnemonic==Mnemonic.JMP and i.op0_kind==K.MEMORY and
@@ -525,13 +536,14 @@ def block(start):
                 if i.flow_control==F.UNCONDITIONAL_BRANCH:
                     EDGES[start]=(s,(i.near_branch_target,),None)
                 elif i.flow_control==F.CONDITIONAL_BRANCH and s.startswith('(select '):
-                    EDGES[start]=(s,(i.near_branch_target,i.next_ip),condition(NAMES[i.mnemonic][1:]))
+                    EDGES[start]=(s,(i.near_branch_target,i.next_ip),branch or condition(NAMES[i.mnemonic][1:]))
             if i.flow_control in (F.CALL,F.UNCONDITIONAL_BRANCH,F.CONDITIONAL_BRANCH):
                 follow.append(i.near_branch_target)
             if i.flow_control in (F.CALL,F.INDIRECT_CALL,F.CONDITIONAL_BRANCH):
                 follow.append(i.next_ip)
             break
     else:lines.append(c(hi))
+    if STATUS:discard_overwritten(lines,ops)
     return ''.join(lines),follow,n,None
 
 OBSERVED=Path(__file__).with_name('observed.txt')
@@ -562,6 +574,19 @@ def switch_roots():
         if len(run)>=2:targets.update(run)
     return targets
 
+def callback_roots():
+    # The embedded script VM registers libraries using pairs of a name
+    # pointer and a function pointer in .rdata. Require terminated identifiers.
+    section=next(s for s in pe.sections if s.Name.rstrip(b'\0')==b'.rdata')
+    a=base+section.VirtualAddress
+    end=a+section.Misc_VirtualSize
+    for p in range(a,end-7,4):
+        fn=word(p+4)
+        if not lo<=fn<hi or fn%16:continue
+        name=word(p)
+        if a<=name<end and re.match(rb'[a-zA-Z_][a-zA-Z0-9_.]{0,63}\0',read(name,min(65,end-name))):
+            yield fn
+
 def compile_image(extra=(),limit=55000):
     known=set()
     failures={}
@@ -574,6 +599,10 @@ def compile_image(extra=(),limit=55000):
     extra_blocks=expand(sorted(switches),known,max(12000,len(switches)),failures)
     compiled.update(extra_blocks)
     print(f'Added {len(switches)} switch targets, {len(extra_blocks)} blocks including successors')
+    callbacks=set(callback_roots())-known
+    extra_blocks=expand(sorted(callbacks),known,max(6000,len(callbacks)),failures)
+    compiled.update(extra_blocks)
+    print(f'Added {len(callbacks)} callbacks, {len(extra_blocks)} blocks including successors')
     emit(compiled,failures)
 
 CACHE='eax ecx edx ebx esp ebp esi edi flags'.split()
@@ -627,7 +656,7 @@ def emit(compiled,failures,offset=None):
     for va,(text,n) in compiled.items():
         if va in grouped:continue
         body=optimize_block(text)
-        code.append(f'(func $b{va:x} (type $block) (local $a i32)(local $b i32)(local $d i32)(local $v i32)(local $m i32)(local $q i64)(local $wide i64)'+''.join(f'(local $r{i} i32)' for i in range(9))+f' {body})')
+        code.append(f'(func $b{va:x} (type $block) {LOCALS} {body})')
     code.append(f'(elem (i32.const {offset or 1}) '+ ' '.join(f'$b{va:x}' for va in compiled)+')')
     if offset is not None:return wasmtime.wat2wasm('\n'.join(code)+')')
     code.append(f'''(func (export "run") (param $start i32)(param $fuel i32)(result i32)
