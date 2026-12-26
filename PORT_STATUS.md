@@ -823,3 +823,94 @@ same Stage 2 chain and fixture snapshots verified
 428cb244c73ffc43cb4b64d67e098abce501b93e8320f4a790b93a433c66d3a0  .bench/4b/opt1/bench/native.bin
 428cb244c73ffc43cb4b64d67e098abce501b93e8320f4a790b93a433c66d3a0  .bench/4b/opt1/bench/wasm.bin
 ```
+
+## 4b.2 — corrected 4b.1 result and diagnosis
+
+**4b.1 remains FAILED.** The controlling input is the Stage 2 ceiling rounded as requested to 4.360659 ms. The previously reported 57.04 ms used the shorter observed chain. The corrected projection for lookup is **65.21 ms**. Use the highest median Wasm / median original ratio and the unchanged 25 ms gate for both permitted repairs. No 4c, trap matching or SEH/CRT integration.
+
+| Case | PC | Original ns | Native ns | Wasm ns | Wasm / original | Ceiling ms |
+|---|---|---:|---:|---:|---:|---:|
+| root | 0040b1c0 | 14.6114 | 51.0171 | 40.6933 | 2.785036 | 12.1446 |
+| vector | 00408f70 | 12.1994 | 97.3823 | 72.3791 | 5.933023 | 25.8719 |
+| matrix | 0040a5d0 | 41.3717 | 620.9527 | 337.4004 | 8.155341 | 35.5627 |
+| mask | 004085d0 | 6.2863 | 71.3092 | 65.8846 | 10.480584 | 45.7023 |
+| lookup | 00baee00 | 3.3758 | 47.2004 | 50.4827 | 14.954150 | 65.2099 |
+| scatter | 00bc6ec0 | 16.5249 | 172.8272 | 161.2377 | 9.757265 | 42.5481 |
+
+### Where the kernels came from
+
+Root, vector, matrix, mask, lookup and scatter were all generated. The handwritten selector in `measure/cpu/generate.py` chose sampled entries by decoded shape and called the pinned MIT lifter on each original entry. The fixture setup, wrappers and timing loops are handwritten. All six C bodies were regenerated from the PE and compared byte for byte with the original Stage 2 shards. The old standalone build used -O3. The image, diagnostic variants and round builds use the full -O2 flags.
+
+### Lookup and mask
+
+The Stage 2 C uses one function with a restricted CPU pointer, inline memory macros and direct labels. Its linked Wasm places both bodies inside run with zero calls in those two arms. The 4b.1 C uses the same arithmetic flag masks, but splits each body into page switches and separately compiled operations on the CPU context. The memory macros themselves are inline. The surrounding operations are calls. The full Wasm page objects show branch tables and relocations to those operations. Lookup has four static conditional transfers through tail. Mask crosses a page. The timed harness calls invoke, with no probe call in either body.
+
+The diagnostic link kept all image objects. It added automatically derived variants and switched the page entries outside timing. Each Chrome sample measured 1,048,576 calls after warm-up. Fifteen interleaved rounds rotated order and direction. Every variant checked its complete fixture snapshot against Stage 2 before timing. Values are median ns per call saved versus the preceding variant. The explicit locals row is a separate comparison to the restricted context variant. Negative numbers are slowdowns. Effects depend on ordering and should not be summed across the two branches.
+
+| Change | Lookup saved ns | Mask saved ns |
+| --- | ---: | ---: |
+| Inline operations accessing memory or stack | -0.83 | 8.86 |
+| Inline remaining operations | 10.51 | 5.56 |
+| Replace internal page routing with local branches | 9.67 | 16.44 |
+| Add restrict to the context | -0.48 | -1.14 |
+| Elide intermediate dead flag work | 4.03 | -0.14 |
+| Inline guest return and stack cleanup | 3.87 | 10.06 |
+| Bypass initial invoke and page lookup in diagnostic caller | 7.22 | 11.49 |
+| Explicit general register and flag locals vs restricted context | 7.62 | 9.16 |
+
+The paired interquartile intervals below cross zero for lookup memory inlining alone, both restrict tests and mask flag pruning. Treat those effects as unresolved. Mask already has dead intermediate flags masked off. The diagnostic flag variant preserves complete result flags on exit. The direct-entry diagnostic also permits compiler inlining across the call and measures that combined effect. No diagnostic caller, kernel variant or alternate flags enter the gate measurement.
+
+```sh
+mkdir -p .bench/4b2
+python3 measure/full/ceiling.py opt1 | tee .bench/4b2/corrected.log
+setsid --fork --wait prlimit --as=3221225472 driver-wasm-port/.venv/bin/python measure/full/isolate.py lookup mask >.bench/4b2/diag.log 2>&1
+taskset -c 3 python3 measure/full/isolate_run.py | tee .bench/4b2/isolate.log
+PYTHONPATH=.bench/deps:.bench/mit/tools:measure/path:measure/cpu X87PC=1 driver-wasm-port/.venv/bin/python measure/full/compare.py all2 | tee .bench/4b2/compare.log
+```
+
+Raw output follows. Page relocation counts for entire pages include neighboring code. The per-case C counts below cover only the selected instructions. See local `.bench/4b2` for the C cases, expanded operations, disassemblies, generated diagnostic source and individual timings.
+
+```text
+fixture SHA256 428cb244c73ffc43cb4b64d67e098abce501b93e8320f4a790b93a433c66d3a0
+slowest lookup ratio 14.95415021102768 every ratio <= 5.73 False ceiling 4.360659 projected ms 65.20994970506975 limit 25 FAIL
+root 0040b1c0 regenerated identical C ad9c9bc9e8f446e319d9f6c97d89515f157118f40bf3b013ebd8ff53f49a130e
+vector 00408f70 regenerated identical C 6153efe18f536d5ca6a7781cac8c35439b7c5f8dc75ac56d39d5448896d5c9d7
+matrix 0040a5d0 regenerated identical C 692f2418e446d2bbcfa1c3c61c4b65b22fb571dad1032e15eea0c28b119f8de5
+mask 004085d0 regenerated identical C 8224b77a1c19e641e0d22f474e1e5a3ac223ba34474ea5539c46139ecd97f8e4
+lookup 00baee00 regenerated identical C 9c70030ebe4ded7a18cedcfe8020aa4466d79089778b78d2901ce41ff3f8cb9d
+scatter 00bc6ec0 regenerated identical C 5cad58bb66ce8e94875af7537544f4640c9109eb2313d0b029f3521ce86281bc
+lookup Stage 2 Wasm run arm c3c e53 {'call': 0, 'call_indirect': 0, 'br_table': 0, 'local.set': 2, 'local.tee': 15, 'i32.load': 15, 'i32.store': 24}
+C flag masks lookup ['0x04u', '0x04u', '0x04u', '0x04u', '0x0cu', '0x0cu', '0x0cu', '0x0cu', '0x3fu', '0x3fu'] identical to full True
+lookup full Wasm page object helper relocations cover 24 C operation sites
+mask Stage 2 Wasm run arm e56 110e {'call': 0, 'call_indirect': 0, 'br_table': 0, 'local.set': 10, 'local.tee': 20, 'i32.load': 27, 'i32.store': 34}
+C flag masks mask ['0x00u', '0x00u', '0x00u', '0x00u', '0x00u', '0x00u', '0x00u', '0x00u', '0x00u', '0x00u', '0x00u', '0x00u', '0x00u', '0x3fu'] identical to full True
+mask full Wasm page object helper relocations cover 54 C operation sites
+lookup instructions 30 pages 1 static op calls 24 memory/stack 12 tail 4 popret 2 probe 0
+mask instructions 55 pages 2 static op calls 54 memory/stack 36 tail 0 popret 1 probe 0
+page 31454 br_table 1 relocated calls 94
+page 117 br_table 1 relocated calls 75
+page 118 br_table 1 relocated calls 77
+driver-sf-web/boxedwine/runtime/emsdk/upstream/bin/clang --target=wasm32-unknown-emscripten --sysroot=driver-sf-web/boxedwine/runtime/emsdk/upstream/emscripten/cache/sysroot -pthread -matomics -mbulk-memory -msimd128 -ffp-contract=off -fno-strict-aliasing -fno-delete-null-pointer-checks -fno-math-errno -fwrapv -I.bench/mit/runtime -Imeasure/full -I.bench/4b/opt1 -O2 -DFULL_IMAGE -Imeasure/cpu -I.bench/4b/opt1/bench -c .bench/4b2/diag.c -o .bench/4b2/diag.o
+Google Chrome 159.0.8154.112 {3}
+verified every fixture, elapsed ns per 1048576 calls {"lookup":[[44855000,53315000,44530000,23465000,23960000,19100000,15425000,8155000,15685000],[41250000,41910000,38890000,21395000,21525000,17615000,17300000,7340000,13940000],[67005000,43910000,32180000,27115000,23910000,34250000,18910000,9410000,22780000],[41530000,48605000,32075000,21835000,21815000,17175000,14185000,7235000,13810000],[40725000,41170000,32210000,21420000,23250000,20485000,13850000,6925000,13780000],[41535000,44735000,33720000,27180000,21680000,17715000,13555000,7615000,14185000],[40325000,41335000,31870000,21845000,21690000,17805000,13345000,6835000,14565000],[40645000,43600000,31920000,21830000,22365000,17090000,13265000,7150000,13820000],[41155000,45795000,31800000,21720000,21315000,17375000,13210000,7175000,13950000],[48945000,45910000,39470000,29145000,26520000,22490000,15825000,7930000,16425000],[67715000,56525000,35980000,22750000,23380000,21915000,14965000,7390000,15275000],[47145000,41895000,32890000,23055000,24325000,19020000,14390000,7360000,15255000],[46285000,43855000,34900000,28320000,26645000,21575000,14980000,8370000,15400000],[78465000,72795000,42605000,29125000,24235000,19415000,14965000,8770000,20525000],[43040000,40730000,31700000,22490000,23040000,19005000,15080000,8240000,16480000]],"mask":[[66495000,61310000,68680000,37035000,40900000,38560000,30500000,17150000,28960000],[77125000,56055000,62425000,34105000,34925000,34435000,27335000,16670000,29550000],[66390000,60010000,53100000,35745000,34585000,34940000,31255000,18450000,36255000],[73205000,64535000,59060000,36390000,35130000,35145000,28355000,17260000,25740000],[70845000,63870000,51120000,34785000,39115000,39850000,27185000,17385000,25670000],[62985000,62465000,49320000,40360000,37650000,41050000,26780000,26650000,40555000],[75795000,73350000,62415000,48840000,45595000,44005000,35390000,28290000,39560000],[72055000,72470000,60375000,48325000,49765000,54165000,58240000,32195000,35055000],[79340000,80935000,53645000,39700000,37285000,36740000,32820000,16940000,29300000],[69680000,57080000,52285000,44930000,41495000,38170000,27255000,16755000,27110000],[61535000,61145000,52735000,40540000,43570000,45325000,27405000,16970000,25375000],[88415000,74935000,61745000,39260000,49410000,41715000,38705000,28375000,39335000],[78375000,66980000,56935000,42065000,42530000,42165000,33270000,21475000,32365000],[74110000,58685000,48090000,35710000,37975000,45180000,27625000,20970000,31290000],[70880000,62760000,70320000,62955000,43395000,48290000,37120000,23890000,32635000]]}
+lookup median ns/call, saved vs preceding step, paired median saving [quartiles]
+original image 41.0461
+memory and stack inline 41.8758 -0.8297 [-3.0518, -0.4244, 5.0068]
+other operations inline 31.3663 10.5095 [8.5402, 9.0265, 13.3467]
+local CFG 21.6961 9.6703 [8.7833, 9.6226, 12.6171]
+restrict context 22.1729 -0.4768 [-0.5245, 0.0191, 2.5034]
+dead flags 18.1389 4.034 [3.705, 3.8433, 4.6349]
+inline RET 14.2717 3.8671 [3.6478, 4.2439, 6.3276]
+direct entry 7.0477 7.2241 [5.908, 6.6042, 7.2241]
+explicit locals vs restrict 14.5483 7.6246 [6.7949, 7.6342, 8.6498]
+mask median ns/call, saved vs preceding step, paired median saving [quartiles]
+original image 68.717
+memory and stack inline 59.8526 8.8644 [0.4959, 6.6519, 12.0163]
+other operations inline 54.2974 5.5552 [4.5729, 9.5797, 12.1593]
+local CFG 37.8609 16.4366 [11.4918, 13.299, 21.4434]
+restrict context 39.0053 -1.1444 [-2.8896, -0.4435, 2.5845]
+dead flags 39.1483 -0.1431 [-3.2425, -0.0143, 1.5163]
+inline RET 29.0871 10.0613 [3.7384, 8.2159, 12.0783]
+direct entry 17.5953 11.4918 [9.346, 10.1709, 12.6171]
+explicit locals vs restrict 29.8405 9.1648 [5.7554, 9.6083, 12.8222]
+```
