@@ -43,3 +43,6 @@ with (d/'image.h').open('w') as f:
 # Omit executable bytes entirely in the module's memory initialization.
 (d/'memory.bin').write_bytes(bytes(text.VirtualAddress+len(body))+image[text.VirtualAddress+len(body):])
 (d/'base').write_text(str(base))
+with (d/'image.h').open('a') as f:
+    for a,name in exports.items():
+        if name in ('integrate','raster'):print('#define PE_'+name.upper(),a,file=f)

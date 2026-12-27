@@ -2739,3 +2739,83 @@ entry	bytes	unit
 native 48 worker checksums matched, 8/8 entries and 8/8 switch targets per worker
 wasm 48 worker checksums matched, 8/8 entries and 8/8 switch targets per worker
 ```
+
+## Standalone PE 3 — source-built Wasm ceiling
+
+The same scene.c compiles directly with Real=float or double. The PE uses double storage and FLDCW to select the precision of each operation. Inputs stay in binary32 range and all constants are exact at both precisions. Both source modules use Wasm arithmetic and sqrt instructions including compiler vectorization, with FP contraction disabled. Their sole import is memory. No library math routines. The direct and lifted modules use the same two persistent Node workers and shared memory layout. The lifted path includes its normal coverage and return checks. Every measured pair of checksums agreed with hardware, including the 128-step benchmark.
+
+Elapsed wall time includes dispatch and join, excludes compilation and worker startup, and covers two 128-step scenes. Each target first runs the four verification inputs three times and then three full-length warm-ups. The next nine samples are retained. The workers and controller share affinity to CPUs 1–3. Host scheduling affects these ratios, especially for the short direct runs.
+
+| CW | Original ms | Lifted i386 ms | Lifted Wasm ms | Direct Wasm ms | Wasm ratio |
+|---|---:|---:|---:|---:|---:|
+| 007F | 2.934 | 120.120 | 86.421 | 0.859 | 100.553× |
+| 027F | 1.120 | 51.613 | 46.376 | 0.967 | 47.975× |
+
+A separate Wasm build timestamps the entry of integrate and the next raster for every step. For each of seven post-warm-up samples the larger worker sum divided by the observed wall interval gives the inclusive share of integration. The single-precision median is 95.72%. This includes address calculation and loop overhead. The single-precision FDIVR and FSQRT probes alone take 166.65 and 287.82 ns/op in Wasm. Each worker executes both 73,728 times per trial. The full workload and isolated costs justify testing the restricted fast path. The profiling run uses an extra clock import and is excluded from the main timing table.
+
+Reproduce with the following command. Each workload row gives two checksums then nine raw elapsed ns and the median. The separate 007F rows use the same standalone modes.S arithmetic chains, PE seeded, on CPU 3. Each contains five elapsed ns for 131,072 operations and median ns/op. Profile lines contain lane, decimal CW, steps, seed and summed elapsed ns. The original profiling harness compared the step count to the seed. The recorded run checks it against the step argument.
+
+```sh
+bash measure/pe/speed.sh
+```
+
+```text
+single original 498fe9bc c2df8cd3 3024660 3008016 2912339 2934087 2905213 2902654 2951572 2949777 2750077 median 2934087
+single native 498fe9bc c2df8cd3 120120255 122042747 122086250 119313174 117648380 120085703 121620156 119748066 121171782 median 120120255
+single lift 498fe9bc c2df8cd3 81978365 83140253 86421090 83402840 95826269 97385867 92209782 90342657 85784902 median 86421090
+single direct 498fe9bc c2df8cd3 969669 847323 878641 855756 859461 859301 870388 883906 841101 median 859461
+single translated/source 100.553x
+single profile wall ns 101180944 88734902 89141921 88377332 87861884 83601629 81607304 81186916
+double original df74258c a7d8e99d 1329271 1103930 1103627 1113787 1114988 1121598 1150101 1119771 1137228 median 1119771
+double native df74258c a7d8e99d 46647161 47924569 53304489 54596159 52764622 50525067 53285011 50292791 51613226 median 51613226
+double lift df74258c a7d8e99d 49885308 53006241 46375709 46379537 45220984 45205808 45264096 46471868 44832372 median 46375709
+double direct df74258c a7d8e99d 895007 970353 1015442 986285 993014 962527 958301 946578 966660 median 966660
+double translated/source 47.975x
+double profile wall ns 54254468 48695798 49357517 47678871 48716789 49061041 49527750 48295988
+007f native bench_add 6375703 6408203 5953391 5773906 6516288 ns/op 48.6428
+007f native bench_sub 7336422 6999117 6377996 7014635 6326710 ns/op 53.3990
+007f native bench_mul 5817764 5557442 5839349 5709625 5491255 ns/op 43.5610
+007f native chain_div 22299168 22092826 22214533 21207437 21328183 ns/op 168.5549
+007f native chain_rev 22358229 21200674 21167600 21577905 21143464 ns/op 161.7483
+007f native chain_root 50590133 48262718 48710491 48241137 48230988 ns/op 368.2153
+007f wasm bench_add 8252653 6284017 6281347 6582481 6212900 ns/op 47.9432
+007f wasm bench_sub 7280205 6826446 6663403 6672077 6714853 ns/op 51.2303
+007f wasm bench_mul 5954792 6070927 6237159 5915475 6163271 ns/op 46.3175
+007f wasm chain_div 22061332 22008149 22034176 22283600 22101387 ns/op 168.3146
+007f wasm chain_rev 21842752 21843146 21956674 21838352 21844332 ns/op 166.6500
+007f wasm chain_root 37725058 38629615 37661663 38098878 37650881 ns/op 287.8194
+integrate 0 127 128 1234 94286809
+integrate 1 127 128 1234 95920493
+integrate 0 127 128 1234 84310237
+integrate 1 127 128 1234 84715337
+integrate 1 127 128 1234 84485310
+integrate 0 127 128 1234 85327723
+integrate 1 127 128 1234 84189487
+integrate 0 127 128 1234 84535813
+integrate 1 127 128 1234 83333957
+integrate 0 127 128 1234 83249677
+integrate 1 127 128 1234 80254030
+integrate 0 127 128 1234 80081764
+integrate 1 127 128 1234 78483434
+integrate 0 127 128 1234 78294803
+integrate 0 127 128 1234 77853888
+integrate 1 127 128 1234 78030528
+integrate 0 639 128 1234 47493818
+integrate 1 639 128 1234 49199395
+integrate 0 639 128 1234 44393045
+integrate 1 639 128 1234 45066987
+integrate 0 639 128 1234 45378822
+integrate 1 639 128 1234 45607500
+integrate 1 639 128 1234 44245222
+integrate 0 639 128 1234 44145218
+integrate 0 639 128 1234 44624157
+integrate 1 639 128 1234 45063523
+integrate 0 639 128 1234 44624376
+integrate 1 639 128 1234 45710825
+integrate 0 639 128 1234 45383551
+integrate 1 639 128 1234 46212070
+integrate 0 639 128 1234 44496260
+integrate 1 639 128 1234 44905640
+single integration median share 95.72%
+double integration median share 92.80%
+```

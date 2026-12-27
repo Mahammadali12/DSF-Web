@@ -23,5 +23,26 @@ def translated():
             call([*cc,*common,'-I'+str(d),*trace,'-DTRANSLATED','-c',unit,'-o',obj])
             objects.append(obj)
         if arch=='native':call([*link,*objects,'-pthread','-lm','-o',d/'native'])
-        else:module(objects,d/'lift.wasm','run')
-if __name__=='__main__':translated()
+        else:
+            module(objects,d/'lift.wasm','run')
+            profiled=[]
+            for unit,obj in zip(files,objects,strict=True):
+                if unit.name.startswith('code'):
+                    obj=d/('profile'+unit.stem+'.o')
+                    call([*cc,*common,'-I'+str(d),'-include',str(src/'trace.h'),'-DPROFILE',
+                          '-DTRANSLATED','-c',unit,'-o',obj])
+                profiled.append(obj)
+            module(profiled,d/'profile.wasm','run')
+def source():
+    for name,mode in [('single',['-DSOURCE_SINGLE']),('double',[])]:
+        obj=d/(name+'.o')
+        call([*wasm,*common,*mode,'-ffreestanding','-fno-builtin','-c',src/'scene.c','-o',obj])
+        module([obj],d/(name+'.wasm'),'scene')
+        asm=sp.check_output([sdk/'bin/llvm-objdump','-d',d/(name+'.wasm')],text=True)
+        (d/(name+'.asm')).write_text(asm)
+        fp='f32' if name=='single' else 'f64'
+        for op in ['add','sub','mul','div','sqrt']:assert fp+'.'+op in asm or fp+('x4' if fp=='f32' else 'x2')+'.'+op in asm
+        print(name,'Wasm',fp,'arithmetic and sqrt confirmed')
+if __name__=='__main__':
+    if '--source' in sys.argv:source()
+    else:translated()

@@ -3,20 +3,40 @@ const fs = require('node:fs');
 const path = '.bench/pe/';
 if (!isMainThread) {
     const { module, memory, lane, entry } = workerData;
-    const e = new WebAssembly.Instance(module, { env: { memory } }).exports;
+    let begin, total, count;
+    function mark(start){
+        const now=process.hrtime.bigint();
+        if(start) begin=now;
+        else {total+=now-begin; count++;}
+    }
+    const e = new WebAssembly.Instance(module, { env: { memory, mark } }).exports;
     // Each instance has its own mutable globals and private downward stack.
     e.__stack_pointer.value = (28 + 2 * lane) << 20;
-    parentPort.on('message', args => parentPort.postMessage(e[entry](lane, ...args) >>> 0));
+    parentPort.on('message', args => {
+        total=0n;
+        count=0;
+        const value=e[entry](lane, ...args) >>> 0;
+        if(workerData.profile){
+            if(count!==args[1]) throw Error('missing timestamps');
+            console.error('integrate',lane,...args,String(total));
+        }
+        parentPort.postMessage(value);
+    });
     parentPort.postMessage('ready');
 } else {
     main().catch(err => { console.error(err); process.exit(1); });
 }
 async function main() {
     const memory = new WebAssembly.Memory({initial:512, maximum:512, shared:true});
-    const module = new WebAssembly.Module(fs.readFileSync(path+'lift.wasm'));
+    const variant = process.argv[2] || 'lift';
+    const module = new WebAssembly.Module(fs.readFileSync(path+variant+'.wasm'));
+    const imports = WebAssembly.Module.imports(module);
+    const profile=variant==='profile';
+    if (imports.map(i=>i.name).sort().join(',')!==(profile?'mark,memory':'memory')) throw Error('unexpected import');
+    const entry = variant==='lift'||profile?'run':'scene';
     const bytes = new Uint8Array(memory.buffer);
-    bytes.set(fs.readFileSync(path+'memory.bin'), Number(fs.readFileSync(path+'base')));
-    const workers = [0,1].map(lane=>new Worker(__filename,{workerData:{module,memory,lane,entry:'run'}}));
+    if (entry==='run') bytes.set(fs.readFileSync(path+'memory.bin'), Number(fs.readFileSync(path+'base')));
+    const workers = [0,1].map(lane=>new Worker(__filename,{workerData:{module,memory,lane,entry,profile}}));
     function next(w) {
         return new Promise(resolve=>w.once('message',resolve));
     }
@@ -25,6 +45,7 @@ async function main() {
     for (const row of fs.readFileSync(0,'utf8').trim().split('\n')) {
         const [cw,n,s] = row.split(' ');
         const args = [parseInt(cw,16),Number(n),Number(s)];
+        if (entry==='scene' && args[0] !== (variant==='single'?0x7f:0x27f)) throw Error('precision');
         const replies = workers.map(next);
         const start = process.hrtime.bigint();
         for (const w of workers) w.postMessage(args);
