@@ -2671,3 +2671,30 @@ wasm 0f7f bench_int 1691294 1793335 1609649 1583439 1667294
 ```
 
 </details>
+
+## Standalone PE 1 — original
+
+The freestanding i686 Windows PE exposes a cdecl worker entry. The small static Linux i386 harness supplies thread creation, start and finish barriers, the fixed image mapping and clock. Two pthreads enter the PE concurrently with separate x87 state, scenes, stacks and framebuffers. There are no OS calls in the PE. This is a harness ABI, not a Windows desktop program. Each worker advances a 24-body system by direct summation with softened gravity and rasterizes shaded triangles into 64 × 48 pixels. Each frame hashes every position, velocity and pixel. The switch, indirect shader call, casts and square root survive compilation.
+
+Reproduce at the repository root with the standalone multilib sysroot, Clang, LLD and LLVM tools. The build rejects imports, undefined object symbols and vector registers, checks direct calls against exports and disassembles the linked PE. The second command prints CW, steps, seed and the two worker checksums after asserting three identical rounds and distinct inputs and modes. Only locally compiled test code was run.
+
+```sh
+bash measure/pe/makepe.sh
+python3 measure/pe/trials.py
+```
+
+```text
+c0586c9f019213d429cdbd9f8c67c9c4a25153747fbdb17aa477b8cf0bc7ba44  .bench/pe/scene.exe
+PE32 imports 0 undefined 0 SIMD registers 0 functions 8 instructions 499
+x87 [('fadd', 5), ('faddp', 3), ('fdivr', 1), ('fild', 3), ('fistp', 3), ('fld', 12), ('fldcw', 7), ('fldz', 1), ('fmul', 7), ('fmulp', 2), ('fninit', 1), ('fnstcw', 3), ('fsqrt', 1), ('fst', 4), ('fstp', 8), ('fsubr', 2), ('fxch', 6)]
+call 010013b8 switch 0100116b 01001172 01001197 01001183 01001190 0100117a 010011a1 010011ac 01001194
+007f 1 42 4310355b 54822aae
+027f 1 42 d60c300d 0235e7bf
+007f 32 42 904532c7 e90fe363
+027f 32 42 97d407b6 ff0a5fee
+007f 32 43 c79689d3 af20778e
+027f 32 43 f701a9ed f03906c4
+007f 96 1234 95673a9b a9dffd2e
+027f 96 1234 e84971af 1dd39f1d
+original identical across 3 rounds, 2 threads
+```
