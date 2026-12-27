@@ -23,9 +23,16 @@ GUEST_SCALAR(double, guestf64);
 #define MRF64(a) GUEST_AT(guestf64,a)
 typedef unsigned U;
 typedef struct Scope Scope;
+// No pointer into guest memory or a host activation survives a deferred C1.
+typedef struct {
+    uint64_t a,b,q;
+    U kind;
+} PendingC1;
 typedef struct {
     CPU cpu;
     int x87_exp[8];
+    PendingC1 rounding;
+    U x87_busy;
     U source;
     Scope *chain,*destination;
     U reason,value,cleaned,mxcsr_delta;

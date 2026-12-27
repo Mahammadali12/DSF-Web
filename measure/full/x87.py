@@ -13,6 +13,11 @@ def lower(lifter,ins):
         if op.type!=lift.X86_OP_MEM or op.size not in (4,8):raise lift.Unsupported(m)
         w=op.size*8
         return f'fx_unpack(MR{w}{lifter.ea(op.mem)},{w})'
+    if m in ('fnstenv','fstenv','fnsave','fsave'):
+        if 0x66 in ins.prefix:raise lift.Unsupported('16-bit x87 environment')
+        return f'fx_save(c,{lifter.ea(args[0].mem)},{int(m.endswith("save"))});'
+    if m in ('fnstsw','fstsw'):
+        return ' '.join(lifter.insn(ins,set())).replace('fsw_get(c)','fx_status(c)')
     if m in ('finit','fninit'):
         return 'FX_INIT();'
     if m in ('fld','fldl') and (args[0].type==lift.X86_OP_REG or args[0].size in (4,8)):

@@ -61,7 +61,7 @@ def verify(name,cmd):
     print('transferred hardware FSW %04x'%initial,'then zero/negative',transfer[2:])
     if mode=='before':assert [x.split()[-1] for x in transfer[2:]]==['0020','0020']
     else:assert [x.split() for x in transfer[2:]]==expected
-    bench(cmd,d/mode/(name+'.timing'))
+    if '--verify-only' not in sys.argv:bench(cmd,d/mode/(name+'.timing'))
     return not mismatches
 if mode=='hardware':verify('oracle',[d/mode/'test'])
 else:

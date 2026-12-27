@@ -5,6 +5,10 @@ d=Path('.bench/x87')
 d.mkdir(exist_ok=True,parents=True)
 src=Path('measure/x87')
 mode=sys.argv[1]
+extra='--extra' in sys.argv
+if extra:
+    d=d/'extended'
+    d.mkdir(exist_ok=True)
 out=d/mode
 out.mkdir(exist_ok=True)
 obj=d/'probes.o'
@@ -12,7 +16,7 @@ raw=d/'probes.bin'
 def call(*args):
     sp.run(args,check=True)
 def get(*args):return sp.check_output(args,text=True)
-call('as','--32',src/'probes.S','-o',obj)
+call('as','--32',src/'probes.S',*([src/'extra.S'] if extra else []),'-o',obj)
 call('objcopy','-O','binary','-j','.text',obj,raw)
 code=raw.read_bytes()
 assert 'R_386' not in get('readelf','-r',obj)
@@ -23,14 +27,12 @@ sym=[(int(p,16),name) for p,name in re.findall(r'^(\w+) <(\w+)>:',asm,re.M)]
 base=0x10000
 with (d/'entries.h').open('w') as f:
     print('#define STATUS_AFTER',[name for _,name in sym].index('status_after'),file=f)
+    print('#define FAST_END',[name for _,name in sym].index('fast_rev'),file=f)
     print('#define PROBES(X)',*(f'X({name},{base+off}u)' for off,name in sym),file=f)
 (d/'ids').write_text('\n'.join(name for p,name in sym))
 print('text bytes',len(code),'functions',len(sym),'SHA256',hashlib.sha256(code).hexdigest())
-sysroot=Path('.bench/4b/sys/usr')
-common=['-ffp-contract=off','-fno-strict-aliasing','-fno-delete-null-pointer-checks','-fno-math-errno',
-        '-fwrapv','-I.bench/mit/runtime','-Imeasure/full','-I'+str(d),'-O2']
-native=['clang','-m32','-march=i686','-msse2','-mfpmath=sse','-fno-pie','-isystem',str(sysroot/'include')]
-link=['gcc','-m32','-static','-no-pie','-B'+str(sysroot/'lib')+'/','-L'+str(sysroot/'lib')]
+from toolchain import common,native,link,wasm,ws,sdk
+if extra:common[:0]=['-DEXTRA','-I'+str(d)]
 if mode=='hardware':
     call(*native,*common,'-DHARDWARE','-c',src/'harness.c','-o',out/'harness.o')
     call(*link,out/'harness.o',obj,'-o',out/'test')
@@ -54,11 +56,8 @@ call(sys.executable,'measure/full/emit.py',out,'--raw',raw,*options)
 call(sys.executable,'measure/full/fuse.py',out,'--raw',raw)
 assert len((out/'traps.tsv').read_text().splitlines())==1
 fast={int(row.split()[0],16) for row in (out/'fused.tsv').read_text().splitlines()[1:]}
-assert fast=={base+p for p,name in sym if name.startswith('fast_')}
-sdk=Path('driver-sf-web/boxedwine/runtime/emsdk/upstream')
-ws=sdk/'emscripten/cache/sysroot'
-wasm=[sdk/'bin/clang','--target=wasm32-unknown-emscripten','--sysroot='+str(ws),
-      '-pthread','-matomics','-mbulk-memory','-msimd128']
+required={base+p for p,name in sym if name.startswith('fast_')}
+assert required<=fast if extra else required==fast
 for name,cc in [('native',native),('wasm',wasm)]:
     objects=[]
     for unit in [src/'harness.c',*sorted(out.glob('*.c'))]:

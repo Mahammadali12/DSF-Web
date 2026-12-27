@@ -1,0 +1,66 @@
+"""Compare additional status observations and two suspended guest threads."""
+import subprocess as sp
+from cases import patterns
+from toolchain import d
+
+d=d/'extended'
+ids=(d/'ids').read_text().splitlines()
+v=patterns(64)
+def call(name,a=0,b=0,thread=0):
+    return f'{ids.index(name)+(thread<<16)} {a:x} {b:x} 1\n'
+def run(cmd,rows):
+    result=sp.check_output(cmd,text=True,input=''.join(rows)).splitlines()
+    assert len(result)==len(rows)
+    return result
+
+reset=call('reset87',0x27f)
+seed=call('sqrt64',v['inexact'])
+rows=[]
+for name in ('recompute','multiple','discard','clear_pending','env','save','initialize'):
+    for a,b in [('inexact','three'),('three','inexact'),('exact','three'),('one','+0')]:
+        rows.extend([reset,call(name,v[a],v[b])])
+# Include changes of path, exceptional operands and bounded exponents.
+for prefix in ('chain_','fast_'):
+    for op in ('root','div','rev'):
+        for num in ('inexact','three','negative','denormal','+0','+inf','snan'):
+            for den in ('+0','snan','three','next','negative'):
+                rows.extend([reset,seed,call(prefix+op,v[num],v[den])])
+        for exponent in (-25,-24,23,24,25):
+            rows.extend([reset,seed,call(prefix+op,v['three'],(1023+exponent)<<52)])
+# Check both C1 directions in the saved status, including a pending
+# upward round immediately before the implicit initialization.
+ten=0x4024000000000000
+for x in ('inexact','three'):
+    rows.extend([reset,call('save',v[x],ten)])
+oracle=[d/'hardware/test']
+expected=run(oracle,rows)
+assert [expected[i].split()[1] for i in (-3,-1)]==['3a20','3820']
+print('recompute',expected[1])
+print('clear_pending',expected[25])
+print('env',expected[33])
+print('save',expected[41])
+print('initialize',expected[49])
+assert expected[1].split()[1:4]==['3a20','3a00','3a20']
+assert expected[25].split()[1]=='3a00'
+assert expected[33].split()[1:3]==['3a20','3a20']
+assert expected[41].split()[1:]==['3820','037f','0000','0000','0000']
+assert expected[49].split()[1:]==['037f','0000','0000','0000','0000']
+# Two independent hardware traces. Switch between guest contexts inside
+# one process/module before either guest observes its pending direction.
+thread_rows=[]
+for tid,num in enumerate(('inexact','three')):
+    hardware=run(oracle,[reset,call('hold',v[num]),call('observe')])
+    print('thread',tid,hardware[-1])
+    assert hardware[-1].split()[1]==['3a20','3820'][tid]
+    thread_rows.append(list(zip([call('reset87',0x27f,thread=tid),
+        call('hold',v[num],thread=tid),call('observe',thread=tid)],hardware)))
+for j in range(3):
+    for tid in range(2):
+        row,ref=thread_rows[tid][j]
+        rows.append(row)
+        expected.append(ref)
+for target,cmd in [('native',[d/'after/test']),('wasm',['node','measure/x87/node.js',d/'after/test.wasm'])]:
+    data=run(cmd,rows)
+    bad=[(i,ids[int(rows[i].split()[0])&65535],x,y) for i,(x,y) in enumerate(zip(expected,data)) if x!=y]
+    print(target,'checkpoints',len(data),'mismatches',len(bad))
+    assert not bad,bad[:5]

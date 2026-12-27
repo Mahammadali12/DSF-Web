@@ -1969,3 +1969,162 @@ narrow tininess_1_0 380ffffff0000001 0000000000000000 0000000000800000 3800 0000
 narrow tininess_1_1 b80ffffff0000001 0000000000000000 0000000080800000 3800 0000 0000 3800 0220
 clear87 final:after 0000000000000000 0000000000000000 0000000000000000 0000 0000 0000 0000 0000
 ```
+
+## Standalone x87 status optimization
+
+**PASS on the 32-operation standalone chains.** All 12 PE-set medians were within 1.5× the corresponding pre-fix median. The largest ratio was 1.1385× for native generic FDIV. No application image, loader, application-generated code or profile was used. The generator and thread layout changed, so earlier application verification cannot cover this version.
+
+The CW 027F tests compared every result bit and all 16 bits of each observed status word with real i386 hardware. Both lifts matched the 12,322 original records and 786 additional checkpoints per target. The additional checks include reset and seed calls. Two guest threads alternate inside one executable or Wasm instance while both have a pending square root. Each is compared with an independent hardware sequence. This checks isolation across context switches without requiring simultaneous host execution.
+
+The generator keeps pending operands, rounded result and operation in the guest Thread. It skips the exactness check when PE is sticky. Otherwise a trailing-zero test and, when necessary, an integer multiplication check equality. FNSTSW, FNSTENV and FSAVE resolve pending direction via a full significand product. An intervening operation that replaces C1 discards the old record. FNCLEX clears PE but preserves C1 as measured on hardware. FINIT and FSAVE reset the state. The environment tests cover status and reset behavior in the 32-bit format. The flat model writes zeros for untracked pointers, selectors and opcode. No claim of a complete restorable environment, other precision modes or unmasked exception delivery.
+
+Normal operands use direct binary64 operations with a scaled fallback for exceptional values and extended exponents. In straight-line runs of repeated operations on ST(0), a conservative exponent bound permits retaining the intermediate in a local after PE is set. Each memory operand is still read separately. An exceptional operand switches to scalar handling using that read. Interior PCs remain available in the generic switch. Fused leaves containing only a whitelist of x87 operations avoid redundant integer register saves across cold helpers. No benchmark PCs, inputs or names enter the generator.
+
+### Gate medians in ns/op
+
+The reference is the original pre-correction timing recorded at 1277184. The same 962 bytes were lifted for both targets. PE-set runs use the original operands 2 and 3 after a separate inexact square root. PE-clear runs use exact chains throughout, with sqrt(1), repeated division of 2 by 2, and reverse division alternating between 2 and 1.5. Thus the clear column includes a different data-dependent arithmetic cost for FSQRT and FDIV. The harness verifies the final FSW after warm-up and after each timed sample. Generic chains read status before the store and after popping. Fused chains store and pop before observation. These are amortized chain costs. An isolated operation followed by an immediate status read cannot amortize C1 this way.
+
+| Target | Path | Op | Pre-fix | PE set | Ratio | PE clear |
+|---|---|---|---:|---:|---:|---:|
+| native | generic | FSQRT | 6.3625 | 5.3726 | 0.8444 | 8.6443 |
+| native | generic | FDIV | 3.9858 | 4.5378 | 1.1385 | 12.4194 |
+| native | generic | FDIVR | 3.9974 | 4.3500 | 1.0882 | 15.0416 |
+| native | fused | FSQRT | 5.2655 | 2.2924 | 0.4354 | 8.4490 |
+| native | fused | FDIV | 2.0681 | 2.1900 | 1.0589 | 12.1158 |
+| native | fused | FDIVR | 2.0108 | 2.0943 | 1.0415 | 11.9597 |
+| wasm | generic | FSQRT | 5.8148 | 4.0021 | 0.6883 | 6.7418 |
+| wasm | generic | FDIV | 4.5601 | 4.2776 | 0.9381 | 17.3655 |
+| wasm | generic | FDIVR | 5.2093 | 4.2793 | 0.8215 | 17.7164 |
+| wasm | fused | FSQRT | 4.4566 | 2.3271 | 0.5222 | 6.7037 |
+| wasm | fused | FDIV | 2.3706 | 2.5619 | 1.0807 | 17.1334 |
+| wasm | fused | FDIVR | 2.3923 | 2.4614 | 1.0289 | 17.2989 |
+
+### Eager cost breakdown in ns/op
+
+Four independently compiled variants of the eager helpers from 1277184 add one group at a time. The first column includes result classification, extended exponent handling, calls and measurement plumbing. The remaining columns are differences of successive medians. IE/ZE/DE covers exception reporting in arithmetic. Loading a denormal into ST(0) is separate. PE and C1 share the product in the eager code. Negative increments reflect timing variation and changes in generated code, so the small differences cannot establish a positive isolated cost.
+
+| Target | Op | Result | + IE/ZE/DE | + PE | + C1 | All |
+|---|---|---:|---:|---:|---:|---:|
+| native | FSQRT | 7.6925 | -0.3031 | +6.5283 | +1.7233 | 15.6409 |
+| native | FDIV | 18.8571 | -0.2962 | +9.3573 | +0.5075 | 28.4257 |
+| native | FDIVR | 19.3407 | -0.9326 | +9.9595 | -0.0775 | 28.2901 |
+| wasm | FSQRT | 9.0139 | -0.1150 | +2.9530 | +0.1628 | 12.0148 |
+| wasm | FDIV | 25.6730 | +0.3591 | +1.7877 | +0.2293 | 28.0491 |
+| wasm | FDIVR | 25.8894 | -0.0940 | +4.0257 | -0.8549 | 28.9661 |
+
+### Reproduction and raw output
+
+Run from the workspace root with the same multilib sysroot, MIT tools and Wasm SDK as the standalone correction. The cost probes rotate variant order, use 16 operand pairs and consume result bits, exponent and FSW in a checksum. The low 12 bits expose the OR of reported flags. The harness checks each expected flag union and cross-target checksum. Separate object files without LTO keep the arithmetic visible to the caller. Each cost row contains a checksum and seven elapsed ns samples for 524,288 operations each. Each gate row contains the FSW and five elapsed ns samples for 3,200,000 operations each after 20,000 warm-up chains. Timings are pinned to CPU 3. The native generic PE-clear FDIVR samples varied considerably. All were retained.
+
+```sh
+bash measure/x87/status.sh > .bench/x87/status.log 2>&1
+cat .bench/x87/status.log
+```
+
+```text
+native sqrt result c1964000 4208054 3880648 3879962 4033064 4446228 4132963 3895647 ns/op 7.6925 delta +7.6925
+native sqrt IE/ZE/DE a8246001 4500595 3817274 3996784 3874171 4085643 3870577 3847147 ns/op 7.3894 delta -0.3031
+native sqrt PE 52060021 6994545 7423421 7087975 7296864 7398321 6835397 7403308 ns/op 13.9177 delta +6.5283
+native sqrt C1 f8b49221 8568547 7939926 8522507 8200359 7901118 8392530 7984176 ns/op 15.6409 delta +1.7233
+native div result a1ab2000 9160323 9886542 12197267 9920872 9938330 9029036 9698434 ns/op 18.8571 delta +18.8571
+native div IE/ZE/DE 844db007 9830212 9419136 10905922 9731272 9421692 9555997 13650797 ns/op 18.5609 delta -0.2962
+native div PE 77d23027 14443303 14340234 14533495 14679231 14825879 14637189 15791067 ns/op 27.9182 delta +9.3573
+native div C1 a9adb227 14903267 15167778 14539705 14719072 14848919 17263378 15750521 ns/op 28.4257 delta +0.5075
+native rev result 1d061000 10336928 10403299 9523198 9237477 10140090 10643787 9803922 ns/op 19.3407 delta +19.3407
+native rev IE/ZE/DE 96f50007 9651157 9595898 9341126 9887958 9527792 10217092 10832402 ns/op 18.4081 delta -0.9326
+native rev PE e5e23027 14753588 15175592 14429142 14750463 14872790 15520834 15665964 ns/op 28.3676 delta +9.9595
+native rev C1 37f1a227 14922515 14685223 14832144 14529545 15155940 14691221 15041067 ns/op 28.2901 delta -0.0775
+wasm sqrt result c1964000 4774657 6187411 4725859 4709992 4708712 4765157 4705810 ns/op 9.0139 delta +9.0139
+wasm sqrt IE/ZE/DE a8246001 6106830 4809805 4658208 4665589 4663129 4779026 4656660 ns/op 8.8989 delta -0.1150
+wasm sqrt PE 52060021 6540729 6327974 5939898 6021265 5947034 6213833 6611378 ns/op 11.8519 delta +2.9530
+wasm sqrt C1 f8b49221 6913077 7528612 6938890 6243505 6205095 6287885 6299203 ns/op 12.0148 delta +0.1628
+wasm div result a1ab2000 14368858 14220454 13731298 13060787 13002599 13460062 13382909 ns/op 25.6730 delta +25.6730
+wasm div IE/ZE/DE 844db007 14653532 14155219 13648339 13771263 13092167 13259827 13217931 ns/op 26.0321 delta +0.3591
+wasm div PE 77d23027 16327359 15509638 15239139 14585432 14420736 14429652 14585614 ns/op 27.8199 delta +1.7877
+wasm div C1 a9adb227 16503118 15920912 15360343 14615246 14574995 14705808 14556019 ns/op 28.0491 delta +0.2293
+wasm rev result 1d061000 14796404 13873286 13573523 13138006 13078837 13132935 13584968 ns/op 25.8894 delta +25.8894
+wasm rev IE/ZE/DE 96f50007 14883806 13987123 14049908 13246375 13191635 13504647 13524229 ns/op 25.7954 delta -0.0940
+wasm rev PE e5e23027 16814353 16459364 15634829 14896044 14885915 15735568 14941029 ns/op 29.8211 delta +4.0257
+wasm rev C1 37f1a227 16787675 16242406 15186596 14829079 14870796 15563952 14794781 ns/op 28.9661 delta -0.8549
+text bytes 962 functions 28 SHA256 9ce738ee25ba5c73f1c04a146f52acfe07dc5183f9ce3dbbd9312fd79ac8f2e1
+linked ELF32 bytes identical, no SSE in probes
+oracle records 12322
+clear87 clean:clear 0000000000000000 0000000000000000 0000000000000000 0000 0000 0000 0000 0000
+reciprocal64 clean:zero 0000000000000000 0000000000000000 7ff0000000000000 3800 3800 3000 3804 0004
+reciprocal64 clean:negative bff0000000000000 0000000000000000 fff8000000000000 3804 3805 3005 3805 0005
+clear87 sticky:clear 0000000000000000 0000000000000000 0000000000000000 0000 0000 0000 0000 0000
+sqrt64 sticky:seed 4000000000000000 0000000000000000 3ff6a09e667f3bcd 3800 0000 0000 3a20 0020
+reciprocal64 sticky:zero 0000000000000000 0000000000000000 7ff0000000000000 3820 3820 3020 3824 0024
+reciprocal64 sticky:negative bff0000000000000 0000000000000000 fff8000000000000 3824 3825 3025 3825 0025
+text bytes 1136 functions 37 SHA256 cba7896cdcaefff765f4cc175634eed95a2420299941975aab40e5e0cf003717
+linked ELF32 bytes identical, no SSE in probes
+liveness rounds 1 opaque boundaries 28 direct branches 0 arithmetic writers 0 defined bits 0 dead defined bits 0
+shard 0 Counter({'guest bytes': 962, 'instructions': 386})
+TOTAL {'instructions': 386, 'guest bytes': 962} regions 4 helpers 27 sources 3
+fused {'opaque CPU access': 24, 'instructions': 113, 'calls': 0, 'returns': 4, 'xmm locals': 0, 'grouped fused': 96, 'grouped router': 192, 'entries': 4}
+text bytes 962 functions 28 SHA256 9ce738ee25ba5c73f1c04a146f52acfe07dc5183f9ce3dbbd9312fd79ac8f2e1
+native records 12322
+clear87 clean:clear 0000000000000000 0000000000000000 0000000000000000 0000 0000 0000 0000 0000
+reciprocal64 clean:zero 0000000000000000 0000000000000000 7ff0000000000000 3800 3800 3000 3804 0004
+reciprocal64 clean:negative bff0000000000000 0000000000000000 fff8000000000000 3804 3805 3005 3805 0005
+clear87 sticky:clear 0000000000000000 0000000000000000 0000000000000000 0000 0000 0000 0000 0000
+sqrt64 sticky:seed 4000000000000000 0000000000000000 3ff6a09e667f3bcd 3800 0000 0000 3a20 0020
+reciprocal64 sticky:zero 0000000000000000 0000000000000000 7ff0000000000000 3820 3820 3020 3824 0024
+reciprocal64 sticky:negative bff0000000000000 0000000000000000 fff8000000000000 3824 3825 3025 3825 0025
+native mismatches 0 result 0 status 0
+{}
+transferred hardware FSW 0020 then zero/negative ['7ff0000000000000 3820 3820 3020 3824 0024', 'fff8000000000000 3824 3825 3025 3825 0025']
+wasm records 12322
+clear87 clean:clear 0000000000000000 0000000000000000 0000000000000000 0000 0000 0000 0000 0000
+reciprocal64 clean:zero 0000000000000000 0000000000000000 7ff0000000000000 3800 3800 3000 3804 0004
+reciprocal64 clean:negative bff0000000000000 0000000000000000 fff8000000000000 3804 3805 3005 3805 0005
+clear87 sticky:clear 0000000000000000 0000000000000000 0000000000000000 0000 0000 0000 0000 0000
+sqrt64 sticky:seed 4000000000000000 0000000000000000 3ff6a09e667f3bcd 3800 0000 0000 3a20 0020
+reciprocal64 sticky:zero 0000000000000000 0000000000000000 7ff0000000000000 3820 3820 3020 3824 0024
+reciprocal64 sticky:negative bff0000000000000 0000000000000000 fff8000000000000 3824 3825 3025 3825 0025
+wasm mismatches 0 result 0 status 0
+{}
+transferred hardware FSW 0020 then zero/negative ['7ff0000000000000 3820 3820 3020 3824 0024', 'fff8000000000000 3824 3825 3025 3825 0025']
+liveness rounds 1 opaque boundaries 37 direct branches 0 arithmetic writers 0 defined bits 0 dead defined bits 0
+shard 0 Counter({'guest bytes': 1136, 'instructions': 459})
+TOTAL {'instructions': 459, 'guest bytes': 1136} regions 5 helpers 35 sources 3
+fused {'opaque CPU access': 30, 'instructions': 116, 'calls': 0, 'returns': 5, 'xmm locals': 0, 'grouped fused': 96, 'control state': 2, 'grouped router': 192, 'entries': 5}
+text bytes 1136 functions 37 SHA256 cba7896cdcaefff765f4cc175634eed95a2420299941975aab40e5e0cf003717
+c0cf9b13a31104517711fe53715dcc00a3c9df7f275826def4f3db598fcdf07b  .bench/x87/hardware/oracle.txt
+c0cf9b13a31104517711fe53715dcc00a3c9df7f275826def4f3db598fcdf07b  .bench/x87/after/native.txt
+c0cf9b13a31104517711fe53715dcc00a3c9df7f275826def4f3db598fcdf07b  .bench/x87/after/wasm.txt
+recompute 3fe5f889985a339a 3a20 3a00 3a20 3a20 0020
+clear_pending 3fde2b7dddfefa67 3a00 0000 0000 3a20 0020
+env 3ff6a09e667f3bcd 3a20 3a20 0000 3a20 0020
+save 0000000000000000 3820 037f 0000 0000 0000
+initialize 0000000000000000 037f 0000 0000 0000 0000
+thread 0 3ff6a09e667f3bcd 3a20 0000 0000 3a20 0020
+thread 1 3ffbb67ae8584caa 3820 0000 0000 3820 0020
+native checkpoints 786 mismatches 0
+wasm checkpoints 786 mismatches 0
+native chain_root 0020 17744191 17384585 17192451 16922662 17060178 ns/op 5.3726 ref 6.3625 ratio 0.8444 PASS
+native chain_div 0020 14504062 14714425 14520932 14726376 14354778 ns/op 4.5378 ref 3.9858 ratio 1.1385 PASS
+native chain_rev 0020 14007442 14054839 13919995 13754227 13711295 ns/op 4.3500 ref 3.9974 ratio 1.0882 PASS
+native fast_root 0020 7327391 7335622 7374807 7326838 7405809 ns/op 2.2924 ref 5.2655 ratio 0.4354 PASS
+native fast_div 0020 6771532 6827273 7332823 7342936 7007859 ns/op 2.1900 ref 2.0681 ratio 1.0589 PASS
+native fast_rev 0020 7245639 6670915 6830385 6701875 6555196 ns/op 2.0943 ref 2.0108 ratio 1.0415 PASS
+native chain_root 0000 27590105 28479767 27661638 27977092 27130880 ns/op 8.6443
+native chain_div 0000 39742043 39715068 39847005 40150009 39062607 ns/op 12.4194
+native chain_rev 0000 38908241 38825828 54711440 72823165 48133236 ns/op 15.0416
+native fast_root 0000 27577204 27036886 26534543 28202420 26794305 ns/op 8.4490
+native fast_div 0000 45367925 38398504 39002713 38770691 37450703 ns/op 12.1158
+native fast_rev 0000 37367134 39054125 38270982 38185221 38585343 ns/op 11.9597
+wasm chain_root 0020 16812822 13467554 12806730 12445649 12380499 ns/op 4.0021 ref 5.8148 ratio 0.6883 PASS
+wasm chain_div 0020 13656996 13688471 13669658 13749402 13979843 ns/op 4.2776 ref 4.5601 ratio 0.9381 PASS
+wasm chain_rev 0020 14109543 13693743 13772816 13499482 13450368 ns/op 4.2793 ref 5.2093 ratio 0.8215 PASS
+wasm fast_root 0020 8617684 7529205 7433182 7420734 7446723 ns/op 2.3271 ref 4.4566 ratio 0.5222 PASS
+wasm fast_div 0020 8207562 8529191 8197921 8110058 8131892 ns/op 2.5619 ref 2.3706 ratio 1.0807 PASS
+wasm fast_rev 0020 7868887 7882913 7960219 7864368 7876371 ns/op 2.4614 ref 2.3923 ratio 1.0289 PASS
+wasm chain_root 0000 21680013 21709129 21439107 21573824 21422556 ns/op 6.7418
+wasm chain_div 0000 57201433 56778117 55529954 55569709 55340884 ns/op 17.3655
+wasm chain_rev 0000 57613251 56520026 56552331 56692473 57685337 ns/op 17.7164
+wasm fast_root 0000 22755022 21197008 21114234 21530510 21451715 ns/op 6.7037
+wasm fast_div 0000 54826985 55763132 54488126 55155237 54726317 ns/op 17.1334
+wasm fast_rev 0000 55356405 55667026 56425880 55008802 53537484 ns/op 17.2989
+PE set gate PASS
+```

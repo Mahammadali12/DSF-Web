@@ -5,7 +5,7 @@ alternate entry remains available. A rejected body uses the ordinary router.
 """
 import csv, re, sys, collections
 from pathlib import Path
-from iced_x86 import Decoder, FlowControl as F
+from iced_x86 import Decoder, FlowControl as F, Mnemonic as M
 import pefile
 
 out=Path(sys.argv[1])
@@ -42,6 +42,41 @@ opcall=re.compile(r'(op\d+)\(c([^)]*)\);')
 def expand(m):
     values=m[2].split(',')
     return '{'+re.sub(r'\barg(\d+)\b',lambda v:values[int(v[1])],ops[m[1]])+'}'
+# Combine repeated arithmetic only within a fall-through region. Preserve
+# branch labels, every interior case, and the volatile read at each step.
+series_ops={name for name,body in ops.items() if body.startswith(('FX_ROOT','FX_DIV'))}
+def series(stmt,n):
+    if stmt=='{FX_ROOT();}':return f'FX_SERIES(FX_RUN_ROOT,0,{n});'
+    m=re.fullmatch(r'\{FX_DIV\(0,fx_unpack\(MR64\((.+)\),64\),([01])\);\}',stmt)
+    if m:return f'FX_SERIES(FX_RUN_{"REV" if m[2]=="1" else "DIV"},{m[1]},{n});'
+
+def combine(lines,router=False):
+    def expr(s):
+        if not router:return s
+        if not s.startswith('case '):return ''
+        match=opcall.fullmatch(s.split(':',1)[1])
+        return expand(match) if match and match[1] in series_ops else ''
+    j=0
+    while j<len(lines):
+        line=lines[j]
+        stmt=expr(line)
+        if not stmt.startswith(('{FX_DIV','{FX_ROOT')):
+            j+=1
+            continue
+        end=j+1
+        while end<min(j+64,len(lines)) and expr(lines[end])==stmt:
+            end+=1
+        n=end-j
+        run=series(stmt,n) if n>=2 else None
+        if run:
+            if router:
+                lines[j]=line.split(':',1)[0]+f':{run}goto fx_end{j};'
+                lines[end-1]+=f' fx_end{j}:;'
+            else:
+                lines[j:end]=[run]+['']*(n-1)
+            stats['grouped router' if router else 'grouped fused']+=n
+        j=end
+    return '\n'.join(lines)
 regs='eax ebx ecx edx esp ebp esi edi cf pf af zf sf of'.split()
 field=re.compile(r'\bc->('+'|'.join(regs)+r')\b')
 save=''.join(f'c->{r}=_r_{r};' for r in regs)
@@ -53,6 +88,9 @@ def localize(s):return field.sub(r'_r_\1',s)
 class Fallback(Exception):pass
 def require(cond,reason):
     if not cond:raise Fallback(reason)
+# These operations cannot write integer registers or flags. In particular
+# FNSTSW AX is not included. RET still writes ESP and EIP as usual.
+fp_only={M.FLD,M.FST,M.FSTP,M.FLD1,M.FLDZ,M.FXCH,M.FSQRT,M.FDIV,M.FDIVR,M.FDIVP,M.FDIVRP}
 def generate(root,arms):
     spans=blocks[root]
     require(spans and spans[0][0]==root and sum(b-a for a,b in spans)==sizes[root],'ownership')
@@ -70,6 +108,7 @@ def generate(root,arms):
     labels=set()
     lines=[]
     calls=returns=0
+    pure_fp=bool(series_ops)
     for p in pcs:
         stmt=arms[p]
         decoder.position=p-base
@@ -77,6 +116,7 @@ def generate(root,arms):
         i=decoder.decode()
         assert i.len==marks[p-base]
         f=i.flow_control
+        if f!=F.RETURN and i.mnemonic not in fp_only:pure_fp=False
         if f not in (F.UNCONDITIONAL_BRANCH,F.RETURN):
             require(i.next_ip in internal,'external continuation')
         if f==F.RETURN:
@@ -113,7 +153,9 @@ def generate(root,arms):
     # Leaf XMM state, including high lanes and NaN bits, stays in typed
     # locals. No locals cross a call or a fault. Guest pointers may alias
     # each other, but the thread-owned context is separate from guest RAM.
-    body='\n'.join((f'L{p}:;' if p in labels else '')+s for p,s in lines)
+    body=combine([(f'L{p}:;' if p in labels else '')+s for p,s in lines])
+    # Avoid spilling unchanged GPRs across the cold x87 helpers.
+    if pure_fp:body=body.replace(save,'c->esp=_r_esp;')
     init=''
     if not calls:
         xmm=sorted(set(re.findall(r'c->xmm\[([0-7])\]',body)))
@@ -181,6 +223,8 @@ for unit,path in enumerate(files):
     leaves={r for r,b in bodies.items() if 'invoke(' not in b}
     bound=set()
     callers=[direct.sub(bind,b) for r,b in bodies.items() if r not in leaves]
+    if series_ops:
+        text=combine(text.split('\n'),True)
     # Keep the large alternate-entry switches out of the hot entry function.
     def add_guards(m):
         page=int(m[1])

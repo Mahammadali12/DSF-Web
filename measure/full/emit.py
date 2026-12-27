@@ -122,6 +122,9 @@ def translate(pc,raw):
         code=' '.join(L.insn(i,set()))
         if not re.sub(r'/\*.*?\*/','',code).strip() or 'skipped' in code or 'no effect' in code:
             raise lift.Unsupported(m)
+    if not baseline_x87 and m.startswith('f') and fp is None and m not in (
+            'fnop','fldcw','fnstcw','fstcw','fwait','wait'):
+        code='FX_CANCEL();'+code
     return *operation(code),False
 def decl(idx,n):
     return f'void op{idx}(CPU*c'+''.join(f',unsigned arg{k+1}' for k in range(n))+')'

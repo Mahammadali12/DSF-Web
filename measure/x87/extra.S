@@ -1,0 +1,63 @@
+// Appended only for the extended regression test.
+.text
+begin recompute
+    fld qword ptr [eax]
+    fsqrt
+    fnstsw word ptr [edx+8]
+    fnclex
+    fnstsw word ptr [edx+10]
+    fdiv qword ptr [eax+8]
+    fnstsw word ptr [edx+12]
+    fnclex
+    fsqrt
+    finish qword
+begin multiple
+    fld qword ptr [eax]
+    fsqrt
+    fdiv qword ptr [eax+8]
+    fdivr qword ptr [eax+8]
+    finish qword
+begin discard
+    fld qword ptr [eax]
+    fsqrt
+    fabs
+    finish qword
+begin clear_pending
+    fld qword ptr [eax]
+    fsqrt
+    fnclex
+    fnstsw word ptr [edx+8]
+    fdiv qword ptr [eax+8]
+    finish qword
+begin env
+    fld qword ptr [eax]
+    fsqrt
+    fnstenv [edx+32]
+    mov ax,word ptr [edx+36]
+    mov word ptr [edx+8],ax
+    fnstsw ax
+    mov word ptr [edx+10],ax
+    finish qword
+begin save
+    fld qword ptr [eax]
+    fdiv qword ptr [eax+8]
+    fsave [edx+32]
+    mov ax,word ptr [edx+36]
+    mov word ptr [edx+8],ax
+    fnstcw word ptr [edx+10]
+    endprobe
+begin initialize
+    fld qword ptr [eax]
+    fsqrt
+    finit
+    fnstcw word ptr [edx+8]
+    endprobe
+begin hold
+    fld qword ptr [eax]
+    fsqrt
+    ret
+begin observe
+    fnstsw ax
+    mov word ptr [edx+8],ax
+    finish qword
+.section .note.GNU-stack,"",@progbits
