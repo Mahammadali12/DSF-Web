@@ -3360,3 +3360,61 @@ python3 measure/lights/browser.py
 PYTHONPATH=measure/lights python3 -c "from compare import compare;compare('web-strict')"
 python3 measure/lights/diagnose.py
 ```
+
+### Build 1 repair 1 — blind discovery and SetupLight
+
+Original image and inputs unchanged. SetupLight at 0x01001370 follows the indirect tail transfer at 0x01001363 through [0x010031d4] to raylib!EndTextureMode and seven NOPs. The previous reader recognized RET and traps as terminators. It folded this span into DrawLightMask's fusion candidate, which was rejected. The page router still held the out-of-line entry at page3 case 112.
+
+The compiler inlined setup in main. No observed invocation targeted 0x01001370. The generated code in code0000.c page9 starts the first setup at 0x0100194a and page10 handles the loop starting at 0x01001a00. LoadRenderTexture at slot 0x010031ec is called once at 0x01001971 and 16 times at 0x01001a20 (0x01001926 allocates the separate master mask). DrawLightMask at 0x010011e0 is called once at page9 case 213 and 16 times at page10 case 102. The new out-of-line fused body is present but unexecuted. The trace build's full capture matched original.bin byte for byte.
+
+blindpe.py now recognizes absolute JMPs through actual IAT cells, excludes indexed or segment-overridden transfers, and avoids splitting branch continuations through padding. The synthetic regression varies image bases, slots and padding and checks disjoint spans and negative cases. No symbol names or map data in discovery. Froze predictions in the PE-only directory before invoking the independent scorer. The repaired detector recovers 9/9 with no false positives on this PE. This remains heuristic for other images.
+
+```sh
+py=$PWD/driver-wasm-port/.venv/bin/python
+"$py" measure/full/test_blindpe.py
+root=$PWD
+(cd .bench/lights/blind && "$py" "$root/measure/full/blindpe.py" lights.exe >../predictions.json && sha256sum ../predictions.json)
+python3 measure/lights/score.py
+setsid --fork --wait prlimit --as=3221225472 bash measure/lights/generate.sh
+"$py" measure/lights/imports.py
+MODES=fast TRACE_EDGES=1 setsid --fork --wait prlimit --as=3221225472 bash measure/lights/native.sh
+PYTHONPATH=measure/lights python3 -c "from trial import trial;trial('edges',768,17,24,1,exe='fast-edges.exe')"
+cmp .bench/lights/{original,capture}.bin
+```
+
+Selected raw output. Trace fields are hexadecimal source, destination and invocations. Last PATHS row is the aggregate counter record.
+
+```text
+two bases, 6 disjoint span checks and 12 negative cases passed
+prediction SHA256 c08edf8d887a67b01f2f199c40598c789dde6f5e1c9b27bd3671e960e7223f35
+map 9 found 9 missed 0 false 0
+0x1001000 _entry aligned-after-terminator,entry
+0x1001020 _MoveLight aligned-after-terminator
+0x1001060 _ComputeShadowVolumeForEdge aligned-after-terminator,direct
+0x10011e0 _DrawLightMask aligned-after-terminator,direct
+0x1001370 _SetupLight aligned-after-import-tail
+0x1001430 _UpdateLight aligned-after-terminator,direct
+0x10016c0 _SetupBoxes direct
+0x1001810 _main aligned-after-terminator,direct
+0x1001b20 _Frame aligned-after-terminator,code-pointer
+entry	bytes	unit
+01001020	62	code0000.c
+01001060	370	code0000.c
+01001370	182	code0000.c
+010016c0	332	code0000.c
+PATHS 00000000 01001000 00000001
+PATHS 01001000 01001810 00000001
+PATHS 010016ae 010011e0 00000198
+PATHS 01001866 010016c0 00000001
+PATHS 010015bf 01001060 000065a7
+PATHS 01001603 01001060 0000cc59
+PATHS 0100164b 01001060 00006a27
+PATHS 00000000 01001b20 00000018
+PATHS 01001c2f 01001430 00000240
+PATHS 01001a20 010031ec 00000010
+PATHS 01001a66 010011e0 00000010
+PATHS 010019d5 010011e0 00000001
+PATHS 01001926 010031ec 00000001
+PATHS 01001971 010031ec 00000001
+PATHS 0001a02b 00019c27 000c3b72
+```

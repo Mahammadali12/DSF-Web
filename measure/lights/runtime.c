@@ -13,7 +13,6 @@ static void stats(U calls,U fast,U count){
 __declspec(dllimport) __declspec(noreturn) void __stdcall ExitProcess(U);
 __declspec(dllimport) void __stdcall WriteFile(U,const void*,U,U*,void*);
 __declspec(dllimport) U __stdcall GetStdHandle(U);
-static void finish(U status){ExitProcess(status);}
 static void stats(U calls,U fast,U count){
     char text[]="PATHS 00000000 00000000 00000000\n";
     U a[]={calls,fast,count},n;
@@ -21,6 +20,7 @@ static void stats(U calls,U fast,U count){
         text[6+9*j+k]="0123456789abcdef"[(a[j]>>(28-4*k))&15];
     WriteFile(GetStdHandle(-11),text,sizeof text-1,&n,0);
 }
+static void finish(U status){ExitProcess(status);}
 static unsigned char memory[32<<20];
 unsigned char *g_mem=memory;
 #endif
@@ -41,6 +41,29 @@ static void*ptr(U a){
 static Thread thread;
 static U callback,guestCalls,imports;
 U relaxed;
+#ifdef TRACE_EDGES
+static struct { U src,dst,count; } edges[1024];
+static void dump_edges(void){
+    for(U i=0;i<1024;i++)if(edges[i].count)
+        stats(edges[i].src,edges[i].dst,edges[i].count);
+}
+static void edge(U src,U dst){
+    U k=((src>>2)^dst)%1024;
+    for(U i=0;i<1024;i++,k=(k+1)%1024){
+        if(!edges[k].count || (edges[k].src==src && edges[k].dst==dst)){
+            edges[k].src=src;edges[k].dst=dst;edges[k].count++;
+            return;
+        }
+    }
+    fault(src,dst,TEST_FAILURE);
+}
+#endif
+static void report(void){
+#ifdef TRACE_EDGES
+    dump_edges();
+#endif
+    stats(guestCalls,relaxed,imports);
+}
 static void frame(U f){
     Thread*t=&thread;
     CPU*c=&t->cpu;
@@ -62,6 +85,7 @@ static int host(Thread*t,U src,U dest){
     CPU*c=&t->cpu;
     U sp=c->esp;
     imports++;
+
     switch(dest){
 #include "iat.inc"
     default:fault(src,dest,HOLE);
@@ -75,6 +99,9 @@ int tail(Thread*t,U src,U dst){
     return NEXT;
 }
 int invoke(Thread*t,U src,U dst,U resume){
+#ifdef TRACE_EDGES
+    edge(src,dst);
+#endif
     CPU*c=&t->cpu;
     PUSH32(resume);
     int rc=tail(t,src,dst);

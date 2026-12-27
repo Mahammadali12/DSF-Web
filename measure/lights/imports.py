@@ -37,7 +37,7 @@ host={
     ('bench.dll','BenchConfig'):'c->eax=BenchConfig(MR32(sp+4));',
     ('bench.dll','BenchLoop'):'callback=MR32(sp+4);BenchLoop(frame);',
     ('bench.dll','BenchInspect'):'BenchInspect(MR32(sp+4),ptr(MR32(sp+8)),MR32(sp+12),MR32(sp+16),MR32(sp+20),MR32(sp+24));',
-    ('bench.dll','BenchFinish'):'stats(guestCalls,relaxed,imports);c->eax=BenchFinish(MR32(sp+4));'}
+    ('bench.dll','BenchFinish'):'report();c->eax=BenchFinish(MR32(sp+4));'}
 cases=[]
 init=[]
 for lib in pe.DIRECTORY_ENTRY_IMPORT:
