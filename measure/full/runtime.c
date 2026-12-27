@@ -91,3 +91,5 @@ int main(int argc,char**argv){
     printf("probe=%d unwind=%d\n",probe(),unwind_test());return 0;
 }
 #endif
+
+#include "controls.inc"

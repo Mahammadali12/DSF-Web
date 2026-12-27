@@ -93,6 +93,7 @@ def generate(root,arms):
             calls+=1
         else:
             require(f==F.NEXT or stmt.startswith('PUSH32('),'opaque')
+            require(not stmt.startswith(('query_cpu(', 'wait_x87(', 'load_mxcsr(', 'store_mxcsr(')), 'control state')
             stmt=opcall.sub(expand,stmt)
             require('fault(' not in stmt and 'trap(' not in stmt and '__atomic' not in stmt,'fault/atomic')
             require(not re.search(r'\bc\b(?!->)|\bop\d+\(',stmt),'opaque CPU access')

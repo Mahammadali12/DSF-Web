@@ -86,6 +86,14 @@ def translate(pc,raw):
             if mm:return f'c->mm[{o.reg-lift.X86_REG_MM0}]'
             return f'c->xmm[{o.reg-lift.X86_REG_XMM0}].u64[{j}]'
         code=''.join(f'{lane(x,j)}+={lane(y,j)};' for j in range(x.size//8))
+    elif m in ('unpcklpd','psubq'):
+        x,y=i.operands
+        if x.type!=lift.X86_OP_REG or y.type!=lift.X86_OP_REG or x.size!=16 or y.size!=16:
+            raise lift.Unsupported(m)
+        dst=x.reg-lift.X86_REG_XMM0
+        src=y.reg-lift.X86_REG_XMM0
+        if m=='unpcklpd':code=f'c->xmm[{dst}].u64[1]=c->xmm[{src}].u64[0];'
+        else:code=''.join(f'c->xmm[{dst}].u64[{j}]-=c->xmm[{src}].u64[{j}];' for j in range(2))
     elif m=='unpckhpd':
         x,y=i.operands
         dst=x.reg-lift.X86_REG_XMM0
@@ -114,6 +122,16 @@ def emit(p,n,used):
     dec.position=p;dec.ip=pc
     i=dec.decode();f=i.flow_control
     assert i.len==n and not i.is_invalid
+    if raw==b'\xf3\xc3':return f'return popret(t,{pc}u,0);',True
+    if raw==b'\xcc':return f'fault({pc}u,{pc}u,GUEST_BREAKPOINT);',True
+    if raw==b'\x0f\xa2':return f'query_cpu(t,{pc}u);',False
+    if raw==b'\xdb\xe2':return 'c->fsw&=0x7f00u;',False
+    if raw==b'\x9b':return f'wait_x87(t,{pc}u);',False
+    if i.mnemonic in (liveness.M.LDMXCSR,liveness.M.STMXCSR):
+        ins=next(L.md.disasm(raw,pc))
+        ea=L.ea(ins.operands[0].mem)
+        if i.mnemonic==liveness.M.LDMXCSR:return f'load_mxcsr(t,{pc}u,{ea});',False
+        return f'store_mxcsr(t,{ea});',False
     if f==F.RETURN and raw[0] in (194,195):
         return f'return popret(t,{pc}u,{int.from_bytes(raw[1:],"little")});',True
     if f in (F.UNCONDITIONAL_BRANCH,F.CALL) and i.near_branch_target:
