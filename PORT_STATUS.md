@@ -3242,3 +3242,121 @@ exit8 BENCH 20 1 0 90 500000 581139 10000000  exit 0 leftovers 0 ms cpu 0.55556 
 exit9 BENCH 20 1 0 90 400000 683161 10000000  exit 0 leftovers 0 ms cpu 0.44444 wall 0.75907
 forced BENCH 20 1 0 90 400000 645595 10000000  exit 37 leftovers 0 ms cpu 0.44444 wall 0.71733
 ```
+
+### Build 1 — calibrated, discovery scored, native PASS, browser correctness FAIL
+
+The stop-on-failure rule applies. No fast or direct Wasm run, speed trials, p95 result or Build 2. Both performance gates remain unchanged (fast ≤5× original and browser p95 ≤33.3 ms). Capture timings include readback and disk I/O and are excluded from both gates.
+
+After the repaired 20-box, one-light baseline, trial.py scale raised both counts. The first qualifying configuration was 768 boxes, 17 active moving lights. The original thread used 3.50 ms/frame across 120 measured frames after 12 warmups. Wall time was 4.48116 ms. Input seed, motion and capture controls are as in the first attempt. All verification runs used the same 24 frame indices starting at zero with overlays on frames 5 and 17. Window size was 800×450.
+
+```text
+scale128 BENCH 128 5 0 120 1200000 1587820 10000000  exit 0 leftovers 0 ms cpu 1.00000 wall 1.32318
+scale384 BENCH 384 10 0 120 2100000 2961444 10000000  exit 0 leftovers 0 ms cpu 1.75000 wall 2.46787
+scale768 BENCH 768 17 0 120 4200000 5377398 10000000  exit 0 leftovers 0 ms cpu 3.50000 wall 4.48116
+selected 768 17
+```
+
+#### Discovery
+
+The blind working directory contained only lights.exe. The new stripped-image reader rejects exports, COFF symbols, debug directory, TLS, relocations and delay imports. It decodes a fixed pure code section and records evidence from entry, direct calls, immediate code pointers and aligned boundaries after returns or trap padding. The prediction digest was taken before reading the map. Only the separate scorer uses the map. The map has no function flags, so the oracle counts distinct object symbols in CODE including the static callback. The map result was 8 found, 1 missed and 0 false positives. SetupLight follows an indirect jump through the import table, which this heuristic did not consider an end. No map-derived boundary was fed back. All 4736 bytes (1370 decoded instructions including padding) are in the router. A missed start is not evidence of execution or a missing instruction.
+
+```text
+prediction SHA256 485572170b4c9b89334667db6ad389571ab4aa3e4f9439026384f5e1b750a76d
+map 9 found 8 missed 1 false 0
+0x1001000 _entry aligned-after-terminator,entry
+0x1001020 _MoveLight aligned-after-terminator
+0x1001060 _ComputeShadowVolumeForEdge aligned-after-terminator,direct
+0x10011e0 _DrawLightMask aligned-after-terminator,direct
+0x1001370 _SetupLight MISSED
+0x1001430 _UpdateLight aligned-after-terminator,direct
+0x10016c0 _SetupBoxes direct
+0x1001810 _main aligned-after-terminator,direct
+0x1001b20 _Frame aligned-after-terminator,code-pointer
+liveness rounds 3 opaque boundaries 108 direct branches 54 arithmetic writers 158 defined bits 912 dead defined bits 402
+shard 0 Counter({'guest bytes': 4736, 'instructions': 1370, 'indirect calls': 77, 'indirect jumps': 2})
+TOTAL {'instructions': 1370, 'guest bytes': 4736, 'indirect calls': 77, 'indirect jumps': 2} regions 19 helpers 528 sources 4
+pc	bytes	assembly	reason
+PE mode fast status elision allowed True
+fused {'external continuation': 1, 'instructions': 246, 'calls': 6, 'returns': 3, 'relaxed leaves': 2, 'max depth': 7, 'xmm locals': 0, 'predicates': 1, 'entries': 3}
+```
+
+#### Translation and original comparison
+
+The runtime initializes data sections only, using IAT addresses as checked tokens. It generates 35 bindings from the actual PE imports and API declarations, including KERNEL32 ExitProcess, the four bench hooks and 30 raylib functions. Guest calls, the frame callback, IAT tail jumps and return addresses go through the checked router. Unknown targets fault. ExitProcess ends the translated native process or completes the browser test with its status. Both native builds use i386 code in Wine and the same release DLL. The browser host is the official raylib 5.5 prebuilt WebAssembly library (archive SHA256 798b6bea650e78a60fe49f106a15d92ea4e33efd3aa1b3efa34b0438a14bbf2c). No raylib source translation in this build.
+
+The generator can lower FUCOMI to the existing integer-flag comparison on local ST slots. FCHS and FCMOVNE are permitted in strict bodies without disabling other eligible leaves. This assumes host imports do not inspect guest x87 status. Native fast entered relaxed bodies 105511 times in 106539 guest invocations. The other 1028 (0.9649%) include non-specialized functions and guarded fallbacks. That is a call share, not a time share or count of guard failures alone. No direct leaf binding bypasses invoke in this image. PATHS logs hexadecimal guest calls, relaxed entries and host transitions through BenchFinish.
+
+Before comparison the criteria were byte-identical shadow counts and vertices, at most 0.5% of pixels with any RGBA channel difference above 3, and mean absolute channel error ≤0.5 out of 255 in every frame. Native strict and fast passed with identical entire capture hashes. The original and both translated processes exited 0.
+
+```text
+BENCH 768 17 1 24 1800000 3825996 10000000
+FINISH 0
+BENCH 768 17 1 24 6500000 9009126 10000000
+PATHS 0001a02b 00000000 000c3b72
+FINISH 0
+BENCH 768 17 1 24 4400000 6785197 10000000
+PATHS 0001a02b 00019c27 000c3b72
+FINISH 0
+```
+
+#### Strict Wasm failed at frame 0
+
+The fresh Chrome run delivered the complete capture (39,612,000 bytes). Python raised OSError 39 removing a nonempty temporary Chrome profile directory after shutdown, before persisting the result JSON. No device string, final status record or browser path counters were recovered. The runner now saves the JSON on receipt. This logging order change is untested. Comparing the existing capture separately failed on frame 0 with 37,444 of 360,000 pixels above threshold and MAE 1.028055. No rerun. The offline diagnostic below uses only the saved files.
+
+The original draws a 64×64 texture of 32-pixel checks across the whole window. On all 22 non-overlay frames, every pixel above threshold is within the region where repeat and clamp-to-edge addressing predict different checker colors. At (69,12) the original is brown and the WebGL result gray. This suggests texture wrapping. It does not establish the actual GL sampler state. Frames 5 and 17 with debug rectangles and lines also have over 9,000 affected pixels outside that region each. All 24 frames match geometry exactly. No tolerances were changed.
+
+```text
+original d04fc559429cf5b99aab4f37e009a970ac3cc5096e36b4962624cb01fd853f56
+strict d04fc559429cf5b99aab4f37e009a970ac3cc5096e36b4962624cb01fd853f56
+fast d04fc559429cf5b99aab4f37e009a970ac3cc5096e36b4962624cb01fd853f56
+web-strict fc7ba7a4585801d52e833433a4b75311279e9f6f556d0342b8708c76f49fb0c1
+frame vertices exact_geometry bad_pixels bad_pct mae peak outside_predicted_wrap_difference
+0 25316 True 37444 10.40111 1.028055 32 0
+first peak at 69 12 [ 72  60  44 255] [ 76  76  76 255]
+1 25768 True 36980 10.27222 1.025008 32 0
+2 26216 True 36797 10.22139 1.027303 32 0
+3 26944 True 37464 10.40667 1.045085 32 0
+4 26508 True 38050 10.56944 1.057589 32 0
+5 25864 True 48702 13.52833 3.857649 200 9068
+6 26364 True 38631 10.73083 1.086404 32 0
+7 26848 True 38297 10.63806 1.087481 32 0
+8 26248 True 37974 10.54833 1.078358 32 0
+9 25808 True 37236 10.34333 1.053348 32 0
+10 26296 True 36449 10.12472 1.04019 32 0
+11 26780 True 36345 10.09583 1.040703 32 0
+12 26576 True 36883 10.24528 1.033492 32 0
+13 26236 True 37458 10.405 1.045194 32 0
+14 25628 True 37971 10.5475 1.058781 32 0
+15 25888 True 38506 10.69611 1.08344 32 0
+16 26508 True 38838 10.78833 1.092491 32 0
+17 27036 True 47519 13.19972 3.890538 200 9064
+18 26328 True 37769 10.49139 1.074968 32 0
+19 25852 True 36953 10.26472 1.048388 32 0
+20 26324 True 36419 10.11639 1.043051 32 0
+21 26780 True 36682 10.18944 1.050799 32 0
+22 26712 True 37319 10.36639 1.049547 32 0
+23 26468 True 38173 10.60361 1.075068 32 0
+vertices 631296
+strict PATHS 0001a02b 00000000 000c3b72 guest 106539 relaxed 0 other 106539 other % 100.0 import transitions through BenchFinish 801650
+fast PATHS 0001a02b 00019c27 000c3b72 guest 106539 relaxed 105511 other 1028 other % 0.9649 import transitions through BenchFinish 801650
+```
+
+#### Build 1 commands
+
+```sh
+python3 measure/lights/trial.py scale
+root="$PWD"
+(cd .bench/lights/blind && "$root/driver-wasm-port/.venv/bin/python" "$root/measure/full/blindpe.py" lights.exe > ../predictions.json && sha256sum ../predictions.json)
+python3 measure/lights/score.py
+setsid --fork --wait prlimit --as=3221225472 bash measure/lights/generate.sh
+driver-wasm-port/.venv/bin/python measure/lights/imports.py
+PYTHONPATH=measure/lights python3 -c "from trial import trial,d;trial('original-check',768,17,24,1);(d/'capture.bin').replace(d/'original.bin')"
+setsid --fork --wait prlimit --as=3221225472 bash measure/lights/native.sh
+python3 measure/lights/compare.py
+(cd .bench/lights && curl -fsSL https://github.com/raysan5/raylib/releases/download/5.5/raylib-5.5_webassembly.zip -o web.zip && unzip -jo web.zip '*/lib/libraylib.a')
+setsid --fork --wait prlimit --as=6442450944 bash measure/lights/web.sh
+python3 measure/lights/browser.py
+# Offline only, after the browser runner's cleanup exception
+PYTHONPATH=measure/lights python3 -c "from compare import compare;compare('web-strict')"
+python3 measure/lights/diagnose.py
+```

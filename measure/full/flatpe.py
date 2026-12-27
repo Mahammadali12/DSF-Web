@@ -7,6 +7,9 @@ from iced_x86 import Decoder,FlowControl as F,Mnemonic as M
 def read(path):
     pe=pefile.PE(str(path))
     h=pe.OPTIONAL_HEADER
+    if not h.DATA_DIRECTORY[0].Size:
+        from blindpe import discover
+        return discover(pe)[0]
     assert pe.FILE_HEADER.Machine==0x14c and h.Magic==267
     assert not any(h.DATA_DIRECTORY[i].Size for i in (1,5,9,13))
     section,=[s for s in pe.sections if s.Characteristics&0x20000000]

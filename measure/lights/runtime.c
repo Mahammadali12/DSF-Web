@@ -1,0 +1,112 @@
+#include "runtime.h"
+#include "bench.h"
+#include "raylib.h"
+#include "rlgl.h"
+_Static_assert(sizeof(void*)==4 && sizeof(Image)==20 && sizeof(RenderTexture2D)==44,"x86 ABI");
+#ifdef __wasm__
+#include <stdio.h>
+extern void finish(U);
+static void stats(U calls,U fast,U count){
+    printf("PATHS %u %u %u\n",calls,fast,count);
+}
+#else
+__declspec(dllimport) __declspec(noreturn) void __stdcall ExitProcess(U);
+__declspec(dllimport) void __stdcall WriteFile(U,const void*,U,U*,void*);
+__declspec(dllimport) U __stdcall GetStdHandle(U);
+static void finish(U status){ExitProcess(status);}
+static void stats(U calls,U fast,U count){
+    char text[]="PATHS 00000000 00000000 00000000\n";
+    U a[]={calls,fast,count},n;
+    for(U j=0;j<3;j++)for(U k=0;k<8;k++)
+        text[6+9*j+k]="0123456789abcdef"[(a[j]>>(28-4*k))&15];
+    WriteFile(GetStdHandle(-11),text,sizeof text-1,&n,0);
+}
+static unsigned char memory[32<<20];
+unsigned char *g_mem=memory;
+#endif
+_Noreturn void fault(U src,U dst,U why){
+#ifdef __wasm__
+    printf("TRAP %08x %08x %u\n",src,dst,why);
+#else
+    stats(src,dst,why);
+    ExitProcess(79);
+#endif
+    __builtin_trap();
+}
+static void*ptr(U a){
+    if(a>=32u<<20)fault(0,a,HOLE);
+    return (void*)((uintptr_t)g_mem+a);
+}
+#include "image.inc"
+static Thread thread;
+static U callback,guestCalls,imports;
+U relaxed;
+static void frame(U f){
+    Thread*t=&thread;
+    CPU*c=&t->cpu;
+    U sp=c->esp;
+    PUSH32(f);
+    if(invoke(t,0,callback,0)!=0 || c->esp!=sp-4 || t->x87_busy || c->top)
+        fault(t->source,c->eip,TEST_FAILURE);
+    c->esp=sp;
+}
+int popret(Thread*t,U src,U bytes){
+    CPU*c=&t->cpu;
+    t->source=src;
+    POP32(c->eip);
+    c->esp+=bytes;
+    return RETURNED;
+}
+#define ARG(T,n) (*(T*)ptr(sp+(n)))
+static int host(Thread*t,U src,U dest){
+    CPU*c=&t->cpu;
+    U sp=c->esp;
+    imports++;
+    switch(dest){
+#include "iat.inc"
+    default:fault(src,dest,HOLE);
+    }
+    return popret(t,dest,0);
+}
+int tail(Thread*t,U src,U dst){
+    if(dst-first>=count*256u)return host(t,src,dst);
+    t->source=src;
+    t->cpu.eip=dst;
+    return NEXT;
+}
+int invoke(Thread*t,U src,U dst,U resume){
+    CPU*c=&t->cpu;
+    PUSH32(resume);
+    int rc=tail(t,src,dst);
+    if(rc==NEXT)guestCalls++;
+    while(rc==NEXT){
+        U index=(c->eip-first)>>8;
+        if(index>=count || !regions[index])fault(t->source,c->eip,HOLE);
+        rc=regions[index](t);
+    }
+    if(rc==UNWIND)return UNWIND;
+    if(rc!=RETURNED || c->eip!=resume)fault(t->source,c->eip,WRONG_RETURN);
+    return 0;
+}
+#ifdef __wasm__
+int main(void)
+#else
+void entry(void)
+#endif
+{
+    _Static_assert(LIMIT<(30u<<20),"guest data collides with stack");
+    load();
+    thread.cpu.esp=32u<<20;
+    int rc=invoke(&thread,0,START,0);
+#ifdef __wasm__
+    if(rc==UNWIND)return 0; // ExitProcess was handled by the browser host
+#endif
+    fault(0,START,WRONG_RETURN);
+}
+#ifndef __wasm__
+#undef memcpy
+void *memcpy(void*dst,const void*src,U len){
+    for(U i=0;i<len;i++)((unsigned char*)dst)[i]=((const unsigned char*)src)[i];
+    return dst;
+}
+#endif

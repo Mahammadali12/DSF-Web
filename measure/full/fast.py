@@ -1,4 +1,4 @@
-"""Opt-in relaxed arithmetic for closed, import-free PE programs.
+"""Opt-in relaxed arithmetic for closed PE programs with no external x87 observers.
 
 Accept only understood stack operations. Compile each leaf twice and test
 the actual thread's CW and empty tags on entry. Keep strict as fallback.
@@ -8,10 +8,10 @@ from iced_x86 import Decoder,FlowControl as F,Mnemonic as M
 
 modes=('plain','context','slots','fast')
 names={v:k for k,v in vars(M).items() if k.isupper()}
-math=set('FLD FLDZ FLD1 FST FSTP FXCH FADD FADDP FSUB FSUBP FSUBR FSUBRP FMUL FMULP FDIV FDIVP FDIVR FDIVRP FSQRT'.split())
+math=set('FLD FLDZ FLD1 FST FSTP FXCH FADD FADDP FSUB FSUBP FSUBR FSUBRP FMUL FMULP FDIV FDIVP FDIVR FDIVRP FSQRT FUCOMI FUCOMIP'.split())
 # Other permitted instructions can change state in strict functions, but
 # cannot expose accrued status. Unknown observers disable FP elision globally.
-allowed=math|set('FNINIT FLDCW FNSTCW FILD FISTP'.split())
+allowed=math|set('FNINIT FLDCW FNSTCW FILD FISTP FCMOVNE FCHS'.split())
 def safe_image(data):
     for i in Decoder(32,data):
         name=names[i.mnemonic]
@@ -56,6 +56,10 @@ def lower(s,d,typ,local):
         b=slot(m[2])
         if m[1]=='COPY':return finish(f'{b}={a};')
         return finish(f'{typ} tmp={a};{a}={b};{b}=tmp;')
+    # FUCOMI sets integer flags from a quiet comparison. Preserve unordered
+    # behavior and the optional pop using the same FCOMI macro as strict.
+    m=re.fullmatch(r'FX_CANCEL\(\);FCOMI\(ST\(0\), ST\((\d)\)\); *',expr)
+    if m:return finish(f'FCOMI({a},{slot(m[1])});')
     if expr=='FX_ROOT();':
         fn='__builtin_sqrtf' if typ=='float' else '__builtin_sqrt'
         return finish(f'{a}={fn}({a});')
@@ -129,6 +133,7 @@ def versions(root,lines,labels,ins,mode,save,stats):
             body=re.sub(r'\b_r_(\w+)',r'c->\1',body.replace(save,''))
             prefix+='#undef RG_\n#define RG_(x) c->x\n'
         if local:init+=typ+' '+','.join(f's{k}' for k in range(n))+';'
+        init+=f'\n#ifdef TRACE_RELAXED\nTRACE_RELAXED(t,{root}u);\n#endif\n'
         prefix+=f'static inline int {name}(Thread*restrict t){{CPU*c=&t->cpu;{init}\n{body}\n}}\n'
         if mode=='context':prefix+='#undef RG_\n#define RG_(x) _r_##x\n'
         guard+=f'if(c->fcw=={cw}u)return {name}(t);'
