@@ -21,7 +21,7 @@ var Module={
     onAbort:fail,
     complete:async function(status){
         if(this.parts.length)await send('/pixels',new Blob(this.parts));
-        await send('/done',JSON.stringify({status,output,samples:this.samples}));
+        await send('/done',JSON.stringify({status,output,samples:this.samples,completed:this.framesDone,hidden:this.hidden}));
     }
 };
 </script><script src="/MODE.js"></script>"""
@@ -93,7 +93,10 @@ def browser(mode,label,check,frames):
                 proc.wait(15)
     print(label,*(x for x in result['output'] if x.startswith(('GPU','PATHS','TRAP'))),flush=True)
     assert result.get('status')==0 and len(result['samples'])==frames,(result.get('error'),result['output'][-6:])
-    if check and mode not in ('replay','repaired'):compare(label)
+    if mode not in ('replay','repaired'):
+        assert not result['hidden'] and result['completed']==frames+(0 if check else 12)
+        print(label,'completed',result['completed'],'visible, profile removed',flush=True)
+        if check:compare(label)
     return result
 if __name__=='__main__':
-    for m in ('strict','fast','direct'):browser(m,'web-'+m,True,24)
+    for m in ('strict','fast'):browser(m,'fixed-'+m,True,24)

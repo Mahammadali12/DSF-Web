@@ -3533,3 +3533,30 @@ blue pixels 160 rows [(np.int64(-1), 41), (np.int64(39), 41), (np.int64(0), 2)] 
 774 end peak [0 0 0 0] different 0 over3 0
 matched 7768 RGB/alpha check pairs and 14 full readbacks
 ```
+
+### Build 1 repair 3 — ordinary strict and fast browser correctness PASS
+
+All 24 frames in each mode matched the original geometry, ordering and pixels byte for byte. Input is unchanged. The existing ≤0.5% pixels above 3 levels and mean absolute channel error ≤0.5 thresholds are unchanged. The comparison includes both debug overlays. These are standard builds without replay flushing. Strict and fast ran in separate visible Chrome processes with fresh profiles. Each frame verifies the guest frame index, viewport, visible state, drawing buffer size, current framebuffer, context health and GPU readback. Browser profile removal completed in both runs. The raw captures and 96 PNGs per build are local under .bench/lights (images/strict and images/fast). The speed builds use these same modules with capture disabled.
+
+```sh
+setsid --fork --wait prlimit --as=3221225472 bash measure/lights/native.sh
+setsid --fork --wait prlimit --as=6442450944 bash measure/lights/web.sh
+python3 measure/lights/browser.py
+python3 measure/lights/images.py fixed-strict strict
+python3 measure/lights/images.py fixed-fast fast
+sha256sum .bench/lights/{blind/lights.exe,fast.exe,web/{strict,fast,direct}.wasm}
+```
+
+```text
+fixed-strict GPU ANGLE (Intel, Mesa Intel(R) Iris(R) Xe Graphics (TGL GT2), OpenGL 4.6) PATHS 106539 0 801650
+fixed-strict completed 24 visible, profile removed
+fixed-strict 24 frames 631296 identical vertices, worst fraction/MAE/peak 0.0 0.0 0.0 sha256 d04fc559429cf5b99aab4f37e009a970ac3cc5096e36b4962624cb01fd853f56
+fixed-fast GPU ANGLE (Intel, Mesa Intel(R) Iris(R) Xe Graphics (TGL GT2), OpenGL 4.6) PATHS 106539 105511 801650
+fixed-fast completed 24 visible, profile removed
+fixed-fast 24 frames 631296 identical vertices, worst fraction/MAE/peak 0.0 0.0 0.0 sha256 d04fc559429cf5b99aab4f37e009a970ac3cc5096e36b4962624cb01fd853f56
+e25a9104143173720036fcb32006579c28a7941ab43f2b01a51ab722e2ce9b50  .bench/lights/blind/lights.exe
+c55e8c4fcbe65c070cde79eaee7520cb671c2f3c821e8bf84f66e42e47c3d039  .bench/lights/fast.exe
+e10d421536f231309170a747b2ca0ffe46310b2e6e892220e4035882cf1d4526  .bench/lights/web/strict.wasm
+b38f045741e5200282621059375099ea904339d6cfe725e5d50e2998077a9e1b  .bench/lights/web/fast.wasm
+7cf368df390bba3bd7ecb91db34800a752b0c7c189066081edae286a45f6b331  .bench/lights/web/direct.wasm
+```

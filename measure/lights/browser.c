@@ -17,6 +17,24 @@ EM_JS(void,gpu,(void),{
     const device=gl.getParameter(info.UNMASKED_RENDERER_WEBGL);
     if(/SwiftShader|llvmpipe/i.test(device))throw Error(device);
     console.log("GPU "+device);
+    Module.framesDone=0;
+    Module.pixel=new Uint8Array(4);
+    Module.hidden=document.hidden;
+    document.addEventListener("visibilitychange",()=>{if(document.hidden)Module.hidden=true;});
+});
+EM_JS(void,verify_frame,(void),{
+    const c=Module.canvas,rect=c.getBoundingClientRect(),gl=c.getContext("webgl2");
+    if(Module.hidden || document.visibilityState!=="visible" || rect.left<0 || rect.top<0 ||
+       rect.right>innerWidth || rect.bottom>innerHeight || rect.width<800 || rect.height<450 ||
+       gl.drawingBufferWidth!==800 || gl.drawingBufferHeight!==450 || gl.isContextLost())
+        throw Error("hidden, clipped or invalid frame "+Module.framesDone+" "+JSON.stringify(rect));
+    // Force completion on the default framebuffer, including the final draw.
+    // Check for lost or incomplete output in addition to the guest frame index.
+    if(gl.getParameter(gl.FRAMEBUFFER_BINDING)!==null)throw Error("offscreen");
+    gl.readPixels(8,441,1,1,gl.RGBA,gl.UNSIGNED_BYTE,Module.pixel);
+    const error=gl.getError();
+    if(error || !Module.pixel.some(v=>v))throw Error("readback "+error);
+    Module.framesDone++;
 });
 EM_JS(void,record,(double ms,double interval),{Module.samples.push([ms,interval]);});
 EM_ASYNC_JS(void,complete,(int status),{
@@ -25,8 +43,8 @@ EM_ASYNC_JS(void,complete,(int status),{
 int BenchConfig(int i){return config(i);}
 static U checked;
 void BenchInspect(U frame,void*p,U stride,U vertexBytes,U countOff,U start){
-    if(!config(2))return;
     if(checked++!=frame || vertexBytes!=32 || start>=countOff || countOff>=stride)abort();
+    if(!config(2))return;
 #ifdef REPLAY
     return; // the per-draw log replaces the ordinary capture
 #endif
@@ -46,16 +64,23 @@ void BenchInspect(U frame,void*p,U stride,U vertexBytes,U countOff,U start){
 void BenchLoop(FrameFn tick){
     gpu();
     U n=config(3);
-    if(!config(2))for(U i=0;i<12;i++){vsync();tick(i);}
+    if(!config(2)){
+        for(U i=0;i<12;i++){vsync();tick(i);verify_frame();}
+        if(checked!=12)abort();
+        checked=0;
+    }
     vsync();
     for(U i=0;i<n;i++){
         double start=emscripten_get_now();
         tick(i);
+#ifndef REPLAY
+        verify_frame();
+#endif
         double end=emscripten_get_now();
         vsync();
         record(end-start,emscripten_get_now()-start);
     }
-    if(config(2) && checked!=n)abort();
+    if(checked!=n)abort();
 }
 int BenchFinish(int status){fflush(NULL);return status;}
 void finish(U status){complete(status);}
