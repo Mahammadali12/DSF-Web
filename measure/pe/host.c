@@ -8,6 +8,9 @@
 #include <time.h>
 #include <stdint.h>
 #include "image.h"
+#ifdef SAMPLE
+#include "samples.c"
+#endif
 typedef unsigned U;
 #ifdef TRANSLATED
 extern U run(U,U,U,U);
@@ -27,9 +30,20 @@ static uint64_t now(void){
 }
 static void *lane_main(void *arg){
     U lane=(U)arg;
+#ifdef SAMPLE
+    if(!lane)start();
+#endif
     for(;;){
         pthread_barrier_wait(&gate);
-        if(!steps)return NULL;
+        if(!steps){
+#ifdef SAMPLE
+            if(!lane)stop();
+#endif
+            return NULL;
+        }
+#ifdef SAMPLE
+        if(!lane)
+#endif
         answer[lane]=run(lane,mode,steps,seed);
         pthread_barrier_wait(&gate);
     }

@@ -2990,3 +2990,25 @@ Yes, the current strict frontend shares the full generator. This comparison is o
 | measure/full/fuse.py | Same 512-byte limit, register locals, direct leaf binding, call synchronization and alternate entries. Default candidates use reachable sizes and uniquely owned blocks from discovery and exclude indirect jumps. PE candidates use export spans trimmed of trailing NOPs, reject opaque jumps during fusion and add TRACE_ENTRY hooks. Seven fused entries here, with the palette switch on the router. |
 | measure/pe/generate.sh, build.py, measure/x87/toolchain.py vs measure/full/gen.sh, compile.py, build.sh | Standalone skips discovery and probes, uses the same optimized translation options including -O2, disabled FP contraction, -m32 SSE2 host and threaded SIMD Wasm. Separate objects, linker layout, shared 32 MiB Wasm memory and exported run ABI. |
 | measure/pe/image.py, dispatch.c, trace.h, host.c, workers.js vs measure/full/probes.py, runtime.c, scope.h, unwind.c, controls.inc, worker.js | Fixture mapping, two lanes, checked call/jump targets, trace coverage and balanced exits replace the probe harness and unwind infrastructure. No validation of that infrastructure follows from this experiment. |
+
+### 2. Strict integration profile
+
+One pinned worker, lane 0, seed 1234, 128 steps, 110 single or 60 double jobs. Sample period 73,391 ns, SIGEV_THREAD_ID, only from integrate entry to raster entry. The interval includes return and re-entry overhead. Profiling builds add -g and boundary markers. No per-instruction instrumentation or forced outlining. Wasm uses Node TurboFan with Liftoff disabled. The two-lane speed tests use ordinary builds.
+
+| target | samples | x87 math | stack | guest memory | registers | calls | flags | unresolved |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| i386 007f | 20443 | 65.97% | 3.71% | 3.12% | 0.00% | 5.37% | 21.83% | 0.01% |
+| Wasm 007f | 28969 | 21.42% | 12.83% | 2.96% | 0.56% | 29.32% | 31.24% | 1.67% |
+| i386 027f | 43477 | 90.04% | 2.27% | 0.71% | 0.00% | 1.84% | 5.12% | 0.02% |
+| Wasm 027f | 43052 | 50.22% | 15.81% | 3.48% | 2.61% | 11.13% | 13.92% | 2.84% |
+
+Exclusive sampled-PC estimates. attribute.py disassembles native code and maps V8 JIT instructions back to CODE-relative Wasm offsets and DWARF lines. It keeps inline chains and raw PCs in the local TSVs. All native samples had exact PCs. V8 publishes sparse positions, with 12620/28969 and 12898/43052 exact position hits. Other mapped instructions use the nearest position within that compiled function. Attribution across adjacent categories is approximate, especially on Wasm. Unmapped PCs remain in the denominator. A zero register share means no isolated register-only samples. Address arithmetic, spills and combined instructions are charged to the owning source operation. These percentages are not independent speedups.
+
+Math includes classification, scaling, rounding and wide integer helpers. Flags includes sticky precision checks, deferred C1 and integer predicates. Stack includes tags, exponent slots and swaps. Memory includes operand unpacking. Calls includes dispatch, argument preparation and returns. For example V8 spills 16-byte FX arguments with vmovdqu on the arithmetic call lines. Native single samples cluster at the inlined single87 precision test. Native double spends most time inside fx_soft and its arithmetic and rounding helpers. The integration leaf contains no guest calls inside its pair loop.
+
+```sh
+bash measure/pe/generate.sh
+setsid --fork --wait prlimit --as=3221225472 python3 measure/pe/profile_build.py
+bash measure/pe/sample.sh
+python3 measure/pe/attribute.py
+```
