@@ -9,3 +9,4 @@ GetThreadTimes@20
 CreateFileA@28
 CloseHandle@4
 ExitProcess@4
+FlushFileBuffers@4

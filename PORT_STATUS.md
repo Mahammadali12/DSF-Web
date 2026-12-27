@@ -3216,3 +3216,29 @@ INFO: Window closed successfully
  1001af6: 5d                            popl    %ebp
  1001af7: c3                            retl
 ```
+
+### Build 1 restart — process lifetime checks
+
+The new custom entry calls main (including CloseWindow), then BenchFinish and finally the imported KERNEL32 ExitProcess with the checked status. Captures use checked synchronous writes, FlushFileBuffers and CloseHandle. The final status record is flushed to the redirected log. The original PE is e25a9104143173720036fcb32006579c28a7941ab43f2b01a51ab722e2ce9b50. Its guest contains 42 x87 arithmetic instructions and no SIMD registers. Reproduction uses the previous local Wine setup.
+
+```sh
+setsid --fork --wait prlimit --as=3221225472 bash measure/lights/build.sh
+python3 measure/lights/trial.py exit
+python3 measure/lights/trial.py fail
+```
+
+The ten exits completed without timeouts. Each run checked the complete BENCH record, successful CloseWindow message, last FINISH record, process exit status, wineserver wait and no remaining processes with the benchmark WINEPREFIX. The forced test injects 37 at BenchFinish after running the same workload. The terminal record and OS exit code both reported 37. Raw fields follow the baseline order.
+
+```text
+exit0 BENCH 20 1 0 90 500000 632516 10000000  exit 0 leftovers 0 ms cpu 0.55556 wall 0.70280
+exit1 BENCH 20 1 0 90 500000 602926 10000000  exit 0 leftovers 0 ms cpu 0.55556 wall 0.66992
+exit2 BENCH 20 1 0 90 200000 469911 10000000  exit 0 leftovers 0 ms cpu 0.22222 wall 0.52212
+exit3 BENCH 20 1 0 90 500000 718393 10000000  exit 0 leftovers 0 ms cpu 0.55556 wall 0.79821
+exit4 BENCH 20 1 0 90 300000 501463 10000000  exit 0 leftovers 0 ms cpu 0.33333 wall 0.55718
+exit5 BENCH 20 1 0 90 300000 591714 10000000  exit 0 leftovers 0 ms cpu 0.33333 wall 0.65746
+exit6 BENCH 20 1 0 90 400000 794511 10000000  exit 0 leftovers 0 ms cpu 0.44444 wall 0.88279
+exit7 BENCH 20 1 0 90 400000 665659 10000000  exit 0 leftovers 0 ms cpu 0.44444 wall 0.73962
+exit8 BENCH 20 1 0 90 500000 581139 10000000  exit 0 leftovers 0 ms cpu 0.55556 wall 0.64571
+exit9 BENCH 20 1 0 90 400000 683161 10000000  exit 0 leftovers 0 ms cpu 0.44444 wall 0.75907
+forced BENCH 20 1 0 90 400000 645595 10000000  exit 37 leftovers 0 ms cpu 0.44444 wall 0.71733
+```

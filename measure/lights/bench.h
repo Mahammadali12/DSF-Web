@@ -11,3 +11,4 @@ typedef void (*FrameFn)(U);
 BENCH int BenchConfig(int);
 BENCH void BenchLoop(FrameFn);
 BENCH void BenchInspect(U,void*,U,U,U,U);
+BENCH int BenchFinish(int);

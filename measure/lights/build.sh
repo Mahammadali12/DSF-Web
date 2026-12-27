@@ -10,9 +10,9 @@ llvm-dlltool -m i386 -k -d "$src/win/kernel.def" -l kernel.lib
 echo 'int _fltused;' >flt.c
 "${cc[@]}" flt.c "$src/win/host.c"
 "${link[@]}" /dll /noentry host.o flt.o kernel.lib raylibdll.lib /out:bench.dll /implib:bench.lib
-"${cc[@]}" lights.c
+"${cc[@]}" lights.c "$src/win/entry.c"
 mkdir -p blind oracle
-"${link[@]}" /base:0x1000000 /fixed /entry:main lights.o flt.o bench.lib raylibdll.lib /map:oracle/lights.map /out:blind/lights.exe
+"${link[@]}" /base:0x1000000 /fixed /entry:entry entry.o kernel.lib lights.o flt.o bench.lib raylibdll.lib /map:oracle/lights.map /out:blind/lights.exe
 llvm-readobj --file-headers --coff-imports --coff-exports blind/lights.exe >headers
 llvm-objdump -d blind/lights.exe >disasm
 sha256sum blind/lights.exe

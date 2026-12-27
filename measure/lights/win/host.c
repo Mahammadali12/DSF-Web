@@ -12,6 +12,7 @@ U API QueryPerformanceFrequency(Q*);
 U API GetThreadTimes(U,Q*,Q*,Q*,Q*);
 U API CreateFileA(const char*,U,U,void*,U,U,U);
 U API CloseHandle(U);
+U API FlushFileBuffers(U);
 void API ExitProcess(U);
 static void fail(void){ExitProcess(75);}
 static void put(U fd,const void*p,U size){
@@ -69,9 +70,20 @@ void BenchLoop(FrameFn tick){
     t0=cpu();QueryPerformanceCounter(&start);
     for(U i=0;i<frames;i++)tick(i);
     QueryPerformanceCounter(&end);t1=cpu();
-    if(inspect && (checked!=frames || !CloseHandle(file)))fail();
+    if(inspect && (checked!=frames || !FlushFileBuffers(file) || !CloseHandle(file)))fail();
     put(GetStdHandle(-11),"BENCH ",6);
     print(boxes);print(active);print(inspect);print(frames);
     print((U)(t1-t0));print((U)(end-start));print((U)freq);
     put(GetStdHandle(-11),"\n",1);
+}
+int BenchFinish(int status){
+    char forced[2];
+    if(!status && GetEnvironmentVariableA("FORCE_FAILURE",forced,sizeof forced)==1 && forced[0]=='1')
+        status=37;
+    U fd=GetStdHandle(-11);
+    put(fd,"FINISH ",7);print(status);put(fd,"\n",1);
+    // The harness redirects stdout and stderr to a regular file. Bench
+    // records use synchronous WriteFile. CloseWindow flushes raylib logs.
+    if(!FlushFileBuffers(fd))return 76;
+    return status;
 }
