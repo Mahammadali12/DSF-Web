@@ -3012,3 +3012,57 @@ setsid --fork --wait prlimit --as=3221225472 python3 measure/pe/profile_build.py
 bash measure/pe/sample.sh
 python3 measure/pe/attribute.py
 ```
+
+### 3. Opt-in fast PE fusion
+
+Strict remains the default and reference. measure/full/fast.py is invoked from fuse.py only by explicit PE mode selection. The relaxed leaf uses float or double arithmetic and sqrt with contraction disabled, volatile guest accesses, local ST slots and the existing local register scheme. Five CMP/Jcc pairs lower directly to predicates only when liveness proves no downstream flag read on either edge, with no internal entry at Jcc. Other integer flags keep the existing conservative masks. The generated router remains available at interior PCs.
+
+Only integrate qualifies here, with depth 0 at both boundaries and a maximum of seven. The pass follows back edges and branches and rejects mismatched depths, bad operands, calls, control changes and unsupported x87 operations. Each entry checks the current thread's empty tags, TOP and masked nearest CW 007f or 027f. Other cases execute strict. Status consumers such as FNSTSW, FNSTENV or FXSAVE disable relaxed FP for the whole closed image. Integer casts and changes to CW in raster remain strict. fast_test.py exercises rejection cases and generated guards.
+
+This mode intentionally gives up x87 extended exponent range, exception bookkeeping and wide input precision within the relaxed region. Single narrows inputs to f32. It assumes the sole outputs of the closed fixture are the lane checksums. It is unsuitable for external observers of hidden x87 state. No blanket claim of x87 equivalence.
+
+Whole two-worker wall time in ms, medians of nine, seed 1234, 128 steps. The plain variant uses plain arithmetic with the context ST ring. Slots changes that ring to scalar locals. Context is a side experiment with scalar ST slots and GPRs addressed through the CPU struct, so compare context with slots to isolate register localization already in strict. Fast adds direct comparison predicates to slots.
+
+| target | strict | plain | slots | context | fast |
+|---|---:|---:|---:|---:|---:|
+| native 007f | 19.548 | 5.487 | 3.535 | 3.288 | 3.393 |
+| Wasm 007f | 24.223 | 4.359 | 4.158 | 4.256 | 4.353 |
+| native 027f | 57.877 | 5.361 | 3.847 | 3.676 | 3.748 |
+| Wasm 027f | 55.704 | 4.437 | 4.576 | 4.198 | 3.965 |
+
+The large improvement is plain arithmetic plus omission of unobserved status. Native scalar stack slots also helped consistently. Smaller changes vary in sign within the observed spread. Source-level locals can be optimized to the same machine operations as struct fields.
+
+Zero differences among 176 lane checksums per target per variant. Strict also matched original. Inputs per CW were (steps,seed) = (1,42), (32,42), (32,43), (96,1234) repeated three times, the product of steps {2,17,65,192} and seeds {0,1,101,2147483648,4294967295}, then (128,1234) twelve times. The runner prints every mismatch with CW, steps, seed, lane and both outputs. Raw samples follow in ns.
+
+```sh
+for mode in strict plain context slots fast; do bash measure/pe/generate.sh "$mode"; done
+setsid --fork --wait prlimit --as=3221225472 python3 measure/pe/build.py strict plain context slots fast
+PYTHONPATH=.bench/deps driver-wasm-port/.venv/bin/python measure/pe/fast_test.py
+python3 measure/pe/fast_time.py ablation
+```
+
+```text
+007f native strict 498fe9bc c2df8cd3 18511387 19434102 20453928 19616624 18356546 21429430 21622335 18287743 19547558 median 19547558
+007f wasm strict 498fe9bc c2df8cd3 25427716 24025733 23238549 26731647 22610967 24223460 25714893 22171475 25879729 median 24223460
+007f native plain 498fe9bc c2df8cd3 5213177 6014111 5486704 5579744 6871360 5861983 5280665 5347184 5168704 median 5486704
+007f wasm plain 498fe9bc c2df8cd3 5125549 3998107 4559386 4203353 4038522 3980916 4358502 5430062 5102187 median 4358502
+007f native context 498fe9bc c2df8cd3 3054810 3127940 2948675 5058195 3555867 3287989 3367505 3219136 3359809 median 3287989
+007f wasm context 498fe9bc c2df8cd3 4356909 4627992 4346138 6212150 4256411 3822730 4245292 4110946 4202550 median 4256411
+007f native slots 498fe9bc c2df8cd3 3809277 3565340 3535141 3363575 3259924 3189595 3327723 3941499 3643876 median 3535141
+007f wasm slots 498fe9bc c2df8cd3 5007437 3869717 4254622 4109215 3969985 4157634 4571900 5948304 4022656 median 4157634
+007f native fast 498fe9bc c2df8cd3 3219732 3238425 3392530 3205578 4515579 3450298 3481922 3542733 3193671 median 3392530
+007f wasm fast 498fe9bc c2df8cd3 5040657 4570882 4352813 3772275 3524976 4064526 4396528 4412039 3640199 median 4352813
+checked 88 outputs per variant per target
+027f native strict df74258c a7d8e99d 56211530 57876856 55817443 60148306 58812466 57197845 58955149 56433384 58821126 median 57876856
+027f wasm strict df74258c a7d8e99d 62683649 55703511 54801964 54965322 56212030 55811845 56736728 55439115 53268132 median 55703511
+027f native plain df74258c a7d8e99d 5148911 5361396 5428039 6317846 5187012 6795700 5269240 5698154 5217413 median 5361396
+027f wasm plain df74258c a7d8e99d 4948952 5130413 5251028 5139514 4202563 4436934 4144400 3660043 4049790 median 4436934
+027f native context df74258c a7d8e99d 3612708 3476874 3676068 3538148 4120774 4368989 4919079 4249380 3486426 median 3676068
+027f wasm context df74258c a7d8e99d 4198389 4142068 3884453 5502246 4480052 5404197 3942210 3971409 4247900 median 4198389
+027f native slots df74258c a7d8e99d 3958906 3520720 3846886 3958713 3401940 3771503 4116129 3757066 4750972 median 3846886
+027f wasm slots df74258c a7d8e99d 5018231 3973919 4576014 3756519 3851013 5367023 5234798 4663195 3861303 median 4576014
+027f native fast df74258c a7d8e99d 3446821 4567395 4139947 5177817 4080137 3504080 3630533 3748442 3477001 median 3748442
+027f wasm fast df74258c a7d8e99d 3764158 4000893 5099206 3964927 3816259 3988666 3738471 3760138 5023837 median 3964927
+checked 88 outputs per variant per target
+differences 0
+```

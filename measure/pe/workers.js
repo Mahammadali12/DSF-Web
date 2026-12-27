@@ -33,7 +33,7 @@ async function main() {
     const imports = WebAssembly.Module.imports(module);
     const profile=variant==='profile';
     if (imports.map(i=>i.name).sort().join(',')!==(profile?'mark,memory':'memory')) throw Error('unexpected import');
-    const entry = variant==='lift'||profile?'run':'scene';
+    const entry = ['single','double'].includes(variant)?'scene':'run';
     const bytes = new Uint8Array(memory.buffer);
     if (entry==='run') bytes.set(fs.readFileSync(path+'memory.bin'), Number(fs.readFileSync(path+'base')));
     const workers = [0,1].map(lane=>new Worker(__filename,{workerData:{module,memory,lane,entry,profile}}));

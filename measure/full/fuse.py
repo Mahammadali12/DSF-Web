@@ -33,6 +33,15 @@ else:
         if ',' in r['owners'] or not r['owners']:continue
         root=int(r['owners'],16)
         if root in sizes:blocks[root].append((int(r['start'],16),int(r['endExclusive'],16)))
+mode=None
+if sys.argv[2:3]==['--pe'] and sys.argv[4:]:
+    import fast
+    mode,=sys.argv[4:]
+    if mode not in fast.modes:raise ValueError(mode)
+    ins={i.ip:i for i in Decoder(32,data,ip=base)}
+    live=(out/'live.bin').read_bytes()
+    allow_fp=fast.safe_image(data)
+    print('PE mode',mode,'status elision allowed',allow_fp)
 # Reconstitute the unparameterized C from the shared operation definitions.
 ops={}
 for f in out.glob('ops*.c'):
@@ -151,6 +160,12 @@ def generate(root,arms):
     stats['instructions']+=len(pcs)
     stats['calls']+=calls
     stats['returns']+=returns
+    prefix=guard=''
+    if mode=='fast':
+        lines=fast.predicates(lines,labels,live,base,ins,stats)
+    if mode and allow_fp and not calls:
+        try:prefix,guard=fast.versions(root,lines,labels,ins,mode,save,stats)
+        except fast.Strict:stats['strict fallback']+=1
     # Leaf XMM state, including high lanes and NaN bits, stays in typed
     # locals. No locals cross a call or a fault. Guest pointers may alias
     # each other, but the thread-owned context is separate from guest RAM.
@@ -170,7 +185,7 @@ def generate(root,arms):
     if sys.argv[2:3]==['--pe']:
         init=f'\n#ifdef TRACE_ENTRY\nTRACE_ENTRY(t,{root}u);\n#endif\n'+init
     qual='' if calls else 'restrict '
-    return f'static inline int body{root}(Thread*{qual}t){{CPU*c=&t->cpu;LR_ENTER;{init}\n'+body+'\n}'
+    return prefix+f'static inline int body{root}(Thread*{qual}t){{CPU*c=&t->cpu;LR_ENTER;{init}\n'+guard+body+'\n}'
 
 # Bind a direct CALL to an eligible leaf in the same translation unit.
 # Keep invoke for indirect calls, redirects and all other destinations.
