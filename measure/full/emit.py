@@ -210,6 +210,7 @@ for body,(idx,n) in templates.items():
     print(decl(idx,n)+'{'+body+'}',file=file)
 file.close()
 with (out/'table.c').open('w') as file:
+    if not baseline_x87:print('#define X87_IMPLEMENTATION',file=file)
     print('#include "runtime.h"',file=file)
     for name in pages.values():print(f'int {name}(Thread*);',file=file)
     print(f'unsigned first={lo}u, count={len(allpages)}u;\nEntry regions[{len(allpages)}]={{',file=file)

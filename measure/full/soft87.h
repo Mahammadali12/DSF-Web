@@ -1,0 +1,229 @@
+#pragma once
+// Shared integer fallback for masked x87 arithmetic. A normalized intermediate
+// has its leading one at bit 127. The least significant bit also records any
+// nonzero discarded tail. Only the final rounding step consults PC and RC.
+typedef unsigned _BitInt(128) Wide87;
+#define HIGH87 ((Wide87)1<<127)
+typedef struct { FXBits m; int e; } Magnitude87;
+static Magnitude87 magnitude87(FX x){
+    int e;
+    FXBits m=fx_mant(x,&e);
+    return (Magnitude87){(m<<11)|(x.extra&2047),e};
+}
+static FX pack87(FXBits sign,FXBits m,int e){
+    if(!m)return (FX){sign};
+    U leading=__builtin_clzll(m);
+    m<<=leading;
+    e-=leading;
+    FXBits bits=sign|((m>>11)&FX_FRAC);
+    if(!(m&2047) && e>=-1022 && e<=1023)
+        return (FX){bits|((FXBits)(e+1023)<<52)};
+    // Extra is zero only for an ordinary binary64 value. This encoding
+    // preserves all 64 bits across FLDCW, stack moves, calls and saves.
+    return (FX){bits|((FXBits)1023<<52),e*2048+(int)(m&2047)};
+}
+static Wide87 jam87(Wide87 v,U n){
+    if(!n)return v;
+    if(n>=128)return v!=0;
+    return (v>>n)|((v<<(128-n))!=0);
+}
+static U increment87(U rc,FXBits sign,Wide87 q,Wide87 tail){
+    if(!tail)return 0;
+    if(!rc)return tail>HIGH87 || (tail==HIGH87 && (q&1));
+    return rc==(sign?1:2);
+}
+// Round once at the requested precision, including gradual underflow.
+// Return a normalized significand or a subnormal aligned at emin.
+static Magnitude87 round87(CPU*c,FXBits sign,Wide87 v,int e,U p,int limit){
+    U rc=(c->fcw>>10)&3;
+    int emin=1-limit;
+    int tiny=e<emin;
+    if(tiny){
+        // UE tests tininess after rounding with no exponent limit. The
+        // value to be stored still rounds from the original exact bits.
+        Wide87 q=v>>(128-p);
+        tiny=e<emin-1 || q+increment87(rc,sign,q,v<<p)<((Wide87)1<<p);
+        v=jam87(v,emin-e);
+        e=emin;
+    }
+    Wide87 q=v>>(128-p),tail=v<<p;
+    U up=increment87(rc,sign,q,tail);
+    q+=up;
+    if(q>>p){q>>=1;e++;}
+    if(e>limit){
+        U inf=rc==0 || rc==(sign?1:2);
+        c->fsw|=FX_OE|FX_PE|(inf?FSW_C1:0);
+        return inf?(Magnitude87){FX_SIGN,limit+1}:
+                   (Magnitude87){UINT64_MAX<<(64-p),limit};
+    }
+    if(tail)c->fsw|=FX_PE|(up?FSW_C1:0)|(tiny?FX_UE:0);
+    return (Magnitude87){(FXBits)q<<(64-p),e};
+}
+static FX result87(CPU*c,FXBits sign,Wide87 v,int e){
+    U pc=(c->fcw>>8)&3;
+    if(pc==1)fault(c->eip,c->fcw,UNSUPPORTED);
+    Magnitude87 r=round87(c,sign,v,e,pc==0?24:pc==2?53:64,16383);
+    if(r.e>16383)return (FX){sign|FX_INF};
+    return pack87(sign,r.m,r.e);
+}
+static FX invalid87(CPU*c){
+    c->fsw|=FX_IE;
+    return (FX){FX_SIGN|FX_INF|FX_Q};
+}
+static FX plus87(CPU*c,FX a,FX b){
+    FXBits sign=a.bits&FX_SIGN,other=b.bits&FX_SIGN;
+    int sub=sign!=other;
+    FXBits zero=((c->fcw>>10)&3)==1?FX_SIGN:0;
+    if(!(a.bits&~FX_SIGN) && !(b.bits&~FX_SIGN))
+        return (FX){sub?zero:sign};
+    if(!(a.bits&~FX_SIGN) || !(b.bits&~FX_SIGN)){
+        FX x=(a.bits&~FX_SIGN)?a:b;
+        Magnitude87 m=magnitude87(x);
+        return result87(c,x.bits&FX_SIGN,(Wide87)m.m<<64,m.e);
+    }
+    Magnitude87 x=magnitude87(a),y=magnitude87(b);
+    if(x.e<y.e || (x.e==y.e && x.m<y.m)){
+        Magnitude87 t=x;x=y;y=t;
+        sign=other;
+    }
+    Wide87 lhs=(Wide87)x.m<<64,rhs=jam87((Wide87)y.m<<64,x.e-y.e);
+    if(!sub){
+        Wide87 sum=lhs+rhs;
+        if(sum<lhs)return result87(c,sign,HIGH87|jam87(sum,1),x.e+1);
+        return result87(c,sign,sum,x.e);
+    }
+    Wide87 diff=lhs-rhs;
+    if(!diff)return (FX){zero};
+    U n=(diff>>64)?__builtin_clzll((FXBits)(diff>>64)):64+__builtin_clzll((FXBits)diff);
+    return result87(c,sign,diff<<n,x.e-(int)n);
+}
+static FX quotient87(CPU*c,FXBits sign,Magnitude87 a,Magnitude87 b){
+    // Restoring division keeps a remainder strictly less than b. Generate
+    // the guard bit from twice the final remainder and retain sticky.
+    int e=a.e-b.e;
+    FXBits rem=a.m;
+    if(rem<b.m){rem+=rem;e--;}
+    rem-=b.m;
+    FXBits q=1;
+    for(U j=0;j<63;j++){
+        U take=(rem>>63) || (rem<<1)>=b.m;
+        rem=(rem<<1)-(take?b.m:0);
+        q=(q<<1)|take;
+    }
+    Wide87 twice=(Wide87)rem<<1;
+    Wide87 tail=(twice>=b.m?FX_SIGN:0)|(rem && twice!=b.m);
+    return result87(c,sign,((Wide87)q<<64)|tail,e);
+}
+static FX root87(CPU*c,Magnitude87 a){
+    // Integer square root of a 127- or 128-bit radicand. With q=floor(sqrt),
+    // the fractional part exceeds 1/2 exactly when the remainder exceeds q.
+    U odd=(U)a.e&1;
+    Wide87 rem=(Wide87)a.m<<(63+odd),q=0;
+    for(Wide87 bit=(Wide87)1<<126;bit;bit>>=2){
+        Wide87 trial=q+bit;
+        q>>=1;
+        if(rem>=trial){rem-=trial;q+=bit;}
+    }
+    Wide87 tail=(rem>q?FX_SIGN:0)|(rem!=0);
+    return result87(c,0,(q<<64)|tail,(a.e-(int)odd)/2);
+}
+static FX arithmetic87(CPU*c,FX a,FX b,U op){
+    FXBits x=a.bits&~FX_SIGN,y=b.bits&~FX_SIGN;
+    FXBits sign=(a.bits^b.bits)&FX_SIGN;
+    if(x>FX_INF || y>FX_INF){
+        c->fsw|=(a.flags|b.flags)&FX_IE;
+        FX z=(x>y || (x==y && !(a.bits&FX_SIGN)))?a:b;
+        z.bits|=FX_Q;
+        return z;
+    }
+    if(op==FX_QUOTIENT && !y && x && x!=FX_INF){
+        c->fsw|=FX_ZE;
+        return (FX){sign|FX_INF};
+    }
+    // Invalid square root takes priority over a denormal register operand.
+    if(op==FX_SQRT && x && (a.bits&FX_SIGN))return invalid87(c);
+    c->fsw|=a.flags|b.flags;
+    if((a.extra>>11)<-16382 || (b.extra>>11)<-16382)c->fsw|=FX_DE;
+    if(op==FX_SQRT){
+        if(!x)return a;
+        if(x==FX_INF)return a;
+        return root87(c,magnitude87(a));
+    }
+    if(op==FX_ADD || op==FX_SUB){
+        if(op==FX_SUB)b.bits^=FX_SIGN;
+        if(x==FX_INF && y==FX_INF && ((a.bits^b.bits)&FX_SIGN))return invalid87(c);
+        if(x==FX_INF)return a;
+        if(y==FX_INF)return b;
+        return plus87(c,a,b);
+    }
+    if(op==FX_QUOTIENT){
+        if((!x && !y) || (x==FX_INF && y==FX_INF))return invalid87(c);
+        if(x==FX_INF)return (FX){sign|FX_INF};
+        if(!x || y==FX_INF)return (FX){sign};
+        return quotient87(c,sign,magnitude87(a),magnitude87(b));
+    }
+    if((!x && y==FX_INF) || (!y && x==FX_INF))return invalid87(c);
+    if(x==FX_INF || y==FX_INF)return (FX){sign|FX_INF};
+    if(!x || !y)return (FX){sign};
+    Magnitude87 left=magnitude87(a),right=magnitude87(b);
+    Wide87 product=(Wide87)left.m*right.m;
+    U high=(product>>127)!=0;
+    return result87(c,sign,high?product:product<<1,left.e+right.e+(int)high);
+}
+void fx_soft(CPU*c,U dst,FX other,U op,U reverse){
+    fx_cancel(c);
+    FX left=fx_reg(c,dst);
+    fx_write(c,dst,reverse?arithmetic87(c,other,left,op):arithmetic87(c,left,other,op));
+}
+FXBits fx_real_store(CPU*c,U w){
+    fx_cancel(c);
+    FX x=fx_reg(c,0);
+    U frac=w==32?23:52;
+    int bias=w==32?127:1023;
+    FXBits sign=(x.bits>>63)<<(w-1),mag=x.bits&~FX_SIGN;
+    FXBits inf=(FXBits)(2*bias+1)<<frac;
+    if(!mag)return sign;
+    if(mag>=FX_INF)return sign|inf|((mag&FX_FRAC)>>(52-frac));
+    Magnitude87 a=magnitude87(x);
+    Magnitude87 r=round87(c,x.bits&FX_SIGN,(Wide87)a.m<<64,a.e,frac+1,bias);
+    if(r.e>bias)return sign|inf;
+    return sign|(((FXBits)(r.e+bias-1)<<frac)+(r.m>>(63-frac)));
+}
+FXBits fx_integer_store(CPU*c,U w,U truncate){
+    fx_cancel(c);
+    FX x=fx_reg(c,0);
+    FXBits mag=x.bits&~FX_SIGN,sign=x.bits&FX_SIGN;
+    FXBits limit=UINT64_C(1)<<(w-1);
+    if(!mag)return 0;
+    if(mag>=FX_INF)goto invalid;
+    Magnitude87 a=magnitude87(x);
+    if(a.e>=(int)w)goto invalid;
+    Wide87 q=a.e<0?0:a.m>>(63-a.e);
+    Wide87 tail=a.e<0?jam87((Wide87)a.m<<64,-1-a.e):
+                a.e==63?0:(Wide87)a.m<<(65+a.e);
+    U up=increment87(truncate?3:(c->fcw>>10)&3,sign,q,tail);
+    q+=up;
+    if(q>limit || (!sign && q==limit))goto invalid;
+    if(tail)c->fsw|=FX_PE|(up?FSW_C1:0);
+    return sign?-(FXBits)q:(FXBits)q;
+invalid:
+    c->fsw|=FX_IE;
+    return limit;
+}
+FX fx_integer_load(FXBits bits,U width){
+    FXBits high=UINT64_C(1)<<(width-1);
+    FXBits sign=bits&high?FX_SIGN:0;
+    FXBits mag=sign?(-bits)&(high*2-1):bits;
+    return pack87(sign,mag,63);
+}
+FX fx_extended_load(CPU*c,U addr){
+    FXBits m=MR64(addr);
+    U se=MR16(addr+8),exp=se&32767;
+    FXBits sign=(FXBits)(se>>15)<<63;
+    if((m>>63)!=(exp!=0))fault(c->eip,se,UNSUPPORTED);
+    if(exp==32767){
+        if((m&2047) || (m!=FX_SIGN && !(m&(FX_SIGN>>1))))fault(c->eip,se,UNSUPPORTED);
+        return (FX){sign|FX_INF|((m>>11)&FX_FRAC)};
+    }
+    return pack87(sign,m,exp?(int)exp-16383:-16382);
+}

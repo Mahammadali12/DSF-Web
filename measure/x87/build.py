@@ -5,9 +5,10 @@ d=Path('.bench/x87')
 d.mkdir(exist_ok=True,parents=True)
 src=Path('measure/x87')
 mode=sys.argv[1]
-extra='--extra' in sys.argv
+modes='--modes' in sys.argv
+extra=modes or '--extra' in sys.argv
 if extra:
-    d=d/'extended'
+    d=d/('modes' if modes else 'extended')
     d.mkdir(exist_ok=True)
 out=d/mode
 out.mkdir(exist_ok=True)
@@ -16,7 +17,8 @@ raw=d/'probes.bin'
 def call(*args):
     sp.run(args,check=True)
 def get(*args):return sp.check_output(args,text=True)
-call('as','--32',src/'probes.S',*([src/'extra.S'] if extra else []),'-o',obj)
+call('as','--32',src/'probes.S',*([src/'extra.S'] if extra else []),
+     *([src/'modes.S'] if modes else []),'-o',obj)
 call('objcopy','-O','binary','-j','.text',obj,raw)
 code=raw.read_bytes()
 assert 'R_386' not in get('readelf','-r',obj)
@@ -45,15 +47,23 @@ if mode=='hardware':
     print('linked ELF32 bytes identical, no SSE in probes')
     sys.exit()
 os.environ.update(PYTHONPATH='.bench/deps:.bench/mit/tools',X87PC='1')
-assert mode in ('before','after')
+assert mode in ('before','after','reference')
+generator=Path('measure/full')
+if mode=='reference':
+    assert not extra
+    generator=out/'generator'
+    generator.mkdir(exist_ok=True)
+    for name in ['emit.py','liveness.py','raw.py','fuse.py','runtime.h','x87.h','x87.py']:
+        (generator/name).write_text(get('git','show','5ac70aa:measure/full/'+name))
+    common.insert(0,'-I'+str(generator))
 options=[]
 if mode=='before':
     # The original runtime plus the upstream emitter, with identical raw routing.
     (out/'runtime.h').write_text(get('git','show','50cc9fc:measure/full/runtime.h'))
     common.insert(0,'-I'+str(out))
     options.append('--mit-x87')
-call(sys.executable,'measure/full/emit.py',out,'--raw',raw,*options)
-call(sys.executable,'measure/full/fuse.py',out,'--raw',raw)
+call(sys.executable,generator/'emit.py',out,'--raw',raw,*options)
+call(sys.executable,generator/'fuse.py',out,'--raw',raw)
 assert len((out/'traps.tsv').read_text().splitlines())==1
 fast={int(row.split()[0],16) for row in (out/'fused.tsv').read_text().splitlines()[1:]}
 required={base+p for p,name in sym if name.startswith('fast_')}
