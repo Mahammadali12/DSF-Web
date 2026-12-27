@@ -6,10 +6,13 @@ export EMCC_CORES=2 BINARYEN_CORES=2
 cc=("$emcc" -O2 -ffp-contract=off -fno-strict-aliasing -fno-delete-null-pointer-checks -fno-math-errno -fwrapv -msimd128 -I. "-I$src" -I"$PWD/.bench/mit/runtime" -I"$PWD/measure/full" -DRAYMATH_STATIC_INLINE)
 cd .bench/lights
 mkdir -p web
-for mode in strict fast direct; do
+for mode in ${MODES:-strict fast direct}; do
     if [ "$mode" = direct ]; then
-        "${cc[@]}" -Dmain=lights_main -c lights.c -o direct.o
+        "${cc[@]}" -include "$src/desktop.h" -Dmain=lights_main -c lights.c -o direct.o
         inputs=(-DDIRECT direct.o)
+    elif [[ "$mode" = replay || "$mode" = repaired ]]; then
+        inputs=(-DREPLAY -include "$src/trace.h" "$src/runtime.c" "$src/replay.c" strict/*.c)
+        if [[ "$mode" = repaired ]]; then inputs+=(-DREPAIRED); fi
     else
         inputs=(-include "$src/trace.h" "$src/runtime.c" "$mode"/*.c)
     fi

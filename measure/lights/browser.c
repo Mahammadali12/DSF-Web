@@ -27,6 +27,9 @@ static U checked;
 void BenchInspect(U frame,void*p,U stride,U vertexBytes,U countOff,U start){
     if(!config(2))return;
     if(checked++!=frame || vertexBytes!=32 || start>=countOff || countOff>=stride)abort();
+#ifdef REPLAY
+    return; // the per-draw log replaces the ordinary capture
+#endif
     for(int i=0;i<config(1);i++){
         char*base=(char*)p+stride*i;
         U n=*(U*)(base+countOff);

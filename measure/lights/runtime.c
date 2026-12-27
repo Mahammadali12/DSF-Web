@@ -2,6 +2,13 @@
 #include "bench.h"
 #include "raylib.h"
 #include "rlgl.h"
+#if defined(__wasm__) && (!defined(REPLAY) || defined(REPAIRED))
+#include "desktop.h"
+#endif
+#ifdef REPLAY
+#include "replay.h"
+#include "aliases.inc"
+#endif
 _Static_assert(sizeof(void*)==4 && sizeof(Image)==20 && sizeof(RenderTexture2D)==44,"x86 ABI");
 #ifdef __wasm__
 #include <stdio.h>

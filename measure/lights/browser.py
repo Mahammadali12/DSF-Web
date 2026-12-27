@@ -1,5 +1,6 @@
 """Isolated Chrome process per run. Serve only generated browser artifacts on loopback."""
-import json,os,subprocess as sp,tempfile,time,threading
+import json,os,subprocess as sp,tempfile,time,threading,errno,shutil
+from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from pathlib import Path
 from trial import d
@@ -25,8 +26,24 @@ var Module={
 };
 </script><script src="/MODE.js"></script>"""
 
+@contextmanager
+def fresh_profile():
+    profile=tempfile.mkdtemp(prefix='lights-chrome-')
+    try:
+        yield profile
+    finally:
+        # Chrome may still have a child writing the profile immediately
+        # after the parent exits. Require actual removal, with bounded retries.
+        for attempt in range(50):
+            try:shutil.rmtree(profile)
+            except OSError as e:
+                if e.errno!=errno.ENOTEMPTY or attempt==49:raise
+            time.sleep(.1)
+            if not Path(profile).exists():break
+        assert not Path(profile).exists(),profile
+
 def browser(mode,label,check,frames):
-    assert mode in ('strict','fast','direct')
+    assert mode in ('strict','fast','direct','replay','repaired')
     cfg=[768,17,int(check),frames]
     result={}
     done=threading.Event()
@@ -60,7 +77,7 @@ def browser(mode,label,check,frames):
             self.send_response(204)
             self.end_headers()
             if self.path=='/done':done.set()
-    with ThreadingHTTPServer(('127.0.0.1',0),Request) as http,tempfile.TemporaryDirectory() as profile:
+    with ThreadingHTTPServer(('127.0.0.1',0),Request) as http,fresh_profile() as profile:
         threading.Thread(target=http.serve_forever,daemon=True).start()
         cmd=['google-chrome','--user-data-dir='+profile,'--no-first-run','--no-default-browser-check',
              '--disable-background-networking','--disable-component-update','--disable-sync',
@@ -69,14 +86,14 @@ def browser(mode,label,check,frames):
         with (d/(label+'.chrome')).open('wb') as log:
             proc=sp.Popen(cmd,stdout=log,stderr=log)
             try:
-                assert done.wait(90),'timeout waiting for browser result'
+                assert done.wait(180),'timeout waiting for browser result'
             finally:
                 http.shutdown()
                 if proc.poll() is None:proc.terminate()
                 proc.wait(15)
     print(label,*(x for x in result['output'] if x.startswith(('GPU','PATHS','TRAP'))),flush=True)
     assert result.get('status')==0 and len(result['samples'])==frames,(result.get('error'),result['output'][-6:])
-    if check:compare(label)
+    if check and mode not in ('replay','repaired'):compare(label)
     return result
 if __name__=='__main__':
     for m in ('strict','fast','direct'):browser(m,'web-'+m,True,24)

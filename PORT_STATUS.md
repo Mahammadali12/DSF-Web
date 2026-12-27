@@ -3418,3 +3418,118 @@ PATHS 01001926 010031ec 00000001
 PATHS 01001971 010031ec 00000001
 PATHS 0001a02b 00019c27 000c3b72
 ```
+
+### Build 1 repair 2 — draw replay and browser host state
+
+Saved all 24 original and initial strict browser RGB frames, raw absolute RGB differences and 8× visualizations under .bench/lights/images/before (96 PNGs). The raw RGBA captures are retained. All generated files stay local. Replayed the same deterministic frame inputs one draw at a time. On Windows the diagnostic link redirects only the drawing and observation imports in a copy of the original COFF object. On WebGL the same wrappers intercept strict translated host calls. The original PE is unchanged. replay.c flushes and reads actual RGBA from the current framebuffer, records separate RGB and alpha checksums plus blend and texture state, and keeps 14 full readbacks. Checks cover the complete first frame, then screen work up to the first outline and final output of each debug frame. No diagnostics in timed builds.
+
+* Frame 0 matched through check 6382. The first divergent call was DrawTextureRec for the 64×64 checkerboard at check 6383. With nearest min/mag (9728) on both hosts, S and T were REPEAT (10497) on Windows and CLAMP_TO_EDGE (33071) in WebGL. raylib's ES2 path reported no NPOT extension and applied clamp even to this power-of-two image. The rectangle samples far beyond the texture bounds. Setting repeat on image uploads restores the desktop behavior.
+* The diagnostic set repeat on the background only for frames 5 and 17. After this single change the background, mask, markers, triangle fans and first filled rectangle matched. The next difference in each was DrawRectangleLines(150,80,40,40) at screen checks 588 and 773 respectively. GL_LINES placed the 41-pixel horizontal runs at y=79,119 on desktop and y=80,120 via ANGLE. Both put vertical edges at x=149,189. The 160 changed pixels were line coverage, including resulting alpha differences over translucent areas. desktop.h uses DrawRectangleLinesEx with one-pixel filled strips over the measured inclusive desktop footprint for positive integer screen-space rectangles. This is a 2D host compatibility rule, not a general transform for rotated geometry.
+* The 17 gradient draws and 17 master-mask merges used MIN (32775) with SRC_ALPHA/SRC_ALPHA (770/770), shadow fans used MAX (32776), compositing used ADD (32774) with 770/771. Both RGB and alpha equations agreed. Raw framebuffer alpha was checked before raylib's screenshot conversion. All frame 0 individual masks and merges agreed. The negative-height render-texture sources and final orientation were correct without another flip. The different wrap setting on in-bounds render textures had no measured effect.
+* Separately, the non-VAO ES2 batch reset its unused normal attribute to -1 after initialization and tried to bind it on every flush. The initial WebGL state checks saw GL_INVALID_VALUE (1281). The host restores raylib's normal attribute index 2 when unused, after checking for collisions. The corrected replay returned zero GL errors. This was independent of the sampler and line coverage errors.
+* After both rendering changes and the attribute fix all 7768 paired color and alpha checks matched, as did the 14 full GPU readbacks. Chrome reported ANGLE on Intel Iris Xe via OpenGL 4.6. Chrome logged GetVSyncParametersIfAvailable warnings. No speed inference from the serialized replay. The browser runner now uses bounded cleanup retries and verifies profile removal.
+
+```sh
+python3 measure/lights/images.py web-strict before
+setsid --fork --wait prlimit --as=3221225472 bash measure/lights/replay.sh
+PYTHONPATH=measure/lights python3 -c "from trial import trial;trial('replay',768,17,18,1,exe='replay.exe')"
+MODES="replay repaired" setsid --fork --wait prlimit --as=6442450944 bash measure/lights/web.sh
+PYTHONPATH=measure/lights python3 -c "from browser import browser;browser('replay','web-draws',True,18)"
+python3 measure/lights/read_draws.py
+PYTHONPATH=measure/lights python3 -c "from browser import browser;browser('repaired','fixed-draws',True,18)"
+python3 measure/lights/read_draws.py fixed-draws.bin
+```
+
+Raw replay results. GL tuples give RGB equation, alpha equation, source and destination RGB factors, then error. The two runs follow in order.
+
+```text
+frame 0 6405 checks {'clear': 19, 'gradient': 17, 'fan': 6329, 'mask': 18, 'background': 1, 'circle': 17, 'text': 3, 'end': 1}
+rgb different 23 first [(6383, 'background', 1)]
+alpha different 0 first []
+GL clear (32774, 32774, 770, 771, 0) (32774, 32774, 770, 771, 0) 19
+GL gradient (32775, 32775, 770, 770, 0) (32775, 32775, 770, 770, 1281) 17
+GL fan (32776, 32776, 770, 770, 0) (32776, 32776, 770, 770, 1281) 6329
+GL mask (32775, 32775, 770, 770, 0) (32775, 32775, 770, 770, 1281) 17
+GL background (32774, 32774, 770, 771, 0) (32774, 32774, 770, 771, 1281) 1
+GL mask (32774, 32774, 770, 771, 0) (32774, 32774, 770, 771, 1281) 1
+GL circle (32774, 32774, 770, 771, 0) (32774, 32774, 770, 771, 1281) 17
+GL text (32774, 32774, 770, 771, 0) (32774, 32774, 770, 771, 1281) 3
+GL end (32774, 32774, 770, 771, 0) (32774, 32774, 770, 771, 0) 1
+2 gradient peak [0 0 0 0] different 0 over3 0
+6383 background peak [ 4 17 33  0] different 179008 over3 179008
+mag min S T (9728, 9728, 10497, 10497) (9728, 9728, 33071, 33071)
+6384 mask peak [ 4 17 33  0] different 41502 over3 40672
+mag min S T (9728, 9728, 10497, 10497) (9728, 9728, 33071, 33071)
+6405 end peak [ 4 16 32  0] different 38274 over3 37444
+frame 5 589 checks {'clear': 1, 'background': 1, 'mask': 1, 'circle': 17, 'fan': 566, 'fill': 1, 'outline': 1, 'end': 1}
+rgb different 2 first [(588, 'outline', 1)]
+alpha different 1 first [(589, 'end', 1)]
+2 background peak [0 0 0 0] different 0 over3 0
+mag min S T (9728, 9728, 10497, 10497) (9728, 9728, 10497, 10497)
+3 mask peak [0 0 0 0] different 0 over3 0
+mag min S T (9728, 9728, 10497, 10497) (9728, 9728, 33071, 33071)
+587 fill peak [0 0 0 0] different 0 over3 0
+588 outline peak [200  51  83   0] different 160 over3 160
+rect (150, 80, 40, 40)
+blue pixels 160 rows [(np.int64(-1), 41), (np.int64(39), 41), (np.int64(0), 2)] cols [(np.int64(-1), 41), (np.int64(39), 41), (np.int64(0), 2)]
+blue pixels 160 rows [(np.int64(0), 41), (np.int64(40), 41), (np.int64(1), 2)] cols [(np.int64(-1), 41), (np.int64(39), 41), (np.int64(0), 2)]
+589 end peak [200  66 160  64] different 18713 over3 18713
+frame 17 774 checks {'clear': 1, 'background': 1, 'mask': 1, 'circle': 17, 'fan': 751, 'fill': 1, 'outline': 1, 'end': 1}
+rgb different 2 first [(773, 'outline', 1)]
+alpha different 2 first [(773, 'outline', 1)]
+2 background peak [0 0 0 0] different 0 over3 0
+mag min S T (9728, 9728, 10497, 10497) (9728, 9728, 10497, 10497)
+3 mask peak [0 0 0 0] different 0 over3 0
+mag min S T (9728, 9728, 10497, 10497) (9728, 9728, 33071, 33071)
+772 fill peak [0 0 0 0] different 0 over3 0
+773 outline peak [200  51 110  45] different 160 over3 160
+rect (150, 80, 40, 40)
+blue pixels 160 rows [(np.int64(-1), 41), (np.int64(39), 41), (np.int64(0), 2)] cols [(np.int64(-1), 41), (np.int64(39), 41), (np.int64(0), 2)]
+blue pixels 160 rows [(np.int64(0), 41), (np.int64(40), 41), (np.int64(1), 2)] cols [(np.int64(-1), 41), (np.int64(39), 41), (np.int64(0), 2)]
+774 end peak [200  66 160  64] different 18707 over3 18707
+frame 0 6405 checks {'clear': 19, 'gradient': 17, 'fan': 6329, 'mask': 18, 'background': 1, 'circle': 17, 'text': 3, 'end': 1}
+rgb different 0 first []
+alpha different 0 first []
+GL clear (32774, 32774, 770, 771, 0) (32774, 32774, 770, 771, 0) 19
+GL gradient (32775, 32775, 770, 770, 0) (32775, 32775, 770, 770, 0) 17
+GL fan (32776, 32776, 770, 770, 0) (32776, 32776, 770, 770, 0) 6329
+GL mask (32775, 32775, 770, 770, 0) (32775, 32775, 770, 770, 0) 17
+GL background (32774, 32774, 770, 771, 0) (32774, 32774, 770, 771, 0) 1
+GL mask (32774, 32774, 770, 771, 0) (32774, 32774, 770, 771, 0) 1
+GL circle (32774, 32774, 770, 771, 0) (32774, 32774, 770, 771, 0) 17
+GL text (32774, 32774, 770, 771, 0) (32774, 32774, 770, 771, 0) 3
+GL end (32774, 32774, 770, 771, 0) (32774, 32774, 770, 771, 0) 1
+2 gradient peak [0 0 0 0] different 0 over3 0
+6383 background peak [0 0 0 0] different 0 over3 0
+mag min S T (9728, 9728, 10497, 10497) (9728, 9728, 10497, 10497)
+6384 mask peak [0 0 0 0] different 0 over3 0
+mag min S T (9728, 9728, 10497, 10497) (9728, 9728, 33071, 33071)
+6405 end peak [0 0 0 0] different 0 over3 0
+frame 5 589 checks {'clear': 1, 'background': 1, 'mask': 1, 'circle': 17, 'fan': 566, 'fill': 1, 'outline': 1, 'end': 1}
+rgb different 0 first []
+alpha different 0 first []
+2 background peak [0 0 0 0] different 0 over3 0
+mag min S T (9728, 9728, 10497, 10497) (9728, 9728, 10497, 10497)
+3 mask peak [0 0 0 0] different 0 over3 0
+mag min S T (9728, 9728, 10497, 10497) (9728, 9728, 33071, 33071)
+587 fill peak [0 0 0 0] different 0 over3 0
+588 outline peak [0 0 0 0] different 0 over3 0
+rect (150, 80, 40, 40)
+blue pixels 160 rows [(np.int64(-1), 41), (np.int64(39), 41), (np.int64(0), 2)] cols [(np.int64(-1), 41), (np.int64(39), 41), (np.int64(0), 2)]
+blue pixels 160 rows [(np.int64(-1), 41), (np.int64(39), 41), (np.int64(0), 2)] cols [(np.int64(-1), 41), (np.int64(39), 41), (np.int64(0), 2)]
+589 end peak [0 0 0 0] different 0 over3 0
+frame 17 774 checks {'clear': 1, 'background': 1, 'mask': 1, 'circle': 17, 'fan': 751, 'fill': 1, 'outline': 1, 'end': 1}
+rgb different 0 first []
+alpha different 0 first []
+2 background peak [0 0 0 0] different 0 over3 0
+mag min S T (9728, 9728, 10497, 10497) (9728, 9728, 10497, 10497)
+3 mask peak [0 0 0 0] different 0 over3 0
+mag min S T (9728, 9728, 10497, 10497) (9728, 9728, 33071, 33071)
+772 fill peak [0 0 0 0] different 0 over3 0
+773 outline peak [0 0 0 0] different 0 over3 0
+rect (150, 80, 40, 40)
+blue pixels 160 rows [(np.int64(-1), 41), (np.int64(39), 41), (np.int64(0), 2)] cols [(np.int64(-1), 41), (np.int64(39), 41), (np.int64(0), 2)]
+blue pixels 160 rows [(np.int64(-1), 41), (np.int64(39), 41), (np.int64(0), 2)] cols [(np.int64(-1), 41), (np.int64(39), 41), (np.int64(0), 2)]
+774 end peak [0 0 0 0] different 0 over3 0
+matched 7768 RGB/alpha check pairs and 14 full readbacks
+```
