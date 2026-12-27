@@ -3103,3 +3103,51 @@ The original single run 3 was unusually slow. Even dividing the slowest Wasm med
 3 027f wasm df74258c a7d8e99d 4058902 3912031 3812246 3929612 4006276 3594448 4663971 5123018 4296226 median 4006276 ratio 3.1301
 PASS errors 0
 ```
+
+## Open-source standalone PE trial, step 1 only
+
+Three independently runnable C programs from [raylib 5.5](https://github.com/raysan5/raylib/releases/tag/5.5), each with its own main and an 800×450 window. Using the same graphics library isolates differences in the guest program. Only upstream sources and release metadata/binaries were inspected. No candidate was built or run. Selection is pending.
+
+| Program and upstream source | Code licence | Guest work and discovery challenge | Expected raylib.dll functions |
+|---|---|---|---:|
+| A. [2D Camera Platformer](https://github.com/raysan5/raylib/blob/5.5/examples/core/core_2d_camera_platformer.c) | zlib/libpng, arvyy | Gravity, velocity, collision, zoom, camera interpolation. Five address-taken camera functions selected by an indirect call. Recommended for testing missed functions and callbacks. | 18 |
+| B. [Top Down Lights](https://github.com/raysan5/raylib/blob/5.5/examples/shapes/shapes_top_down_lights.c) | zlib/libpng, Jeffery Myers | Edge projection, normalization, shadow volumes, light masks and blend operations. Replay the same random draws, mouse and keyboard input. Largest graphics runtime. | 36 |
+| C. [rlgl Solar System](https://github.com/raysan5/raylib/blob/5.5/examples/models/models_rlgl_solar_system.c) | zlib/libpng, Ramon Santamaria | Orbit updates, trigonometry, nested sphere tessellation loops, matrices and per-vertex calls. Useful import throughput test, few source functions. | 25 |
+
+All three headers explicitly identify the licence. The [licence terms](https://github.com/raysan5/raylib/blob/5.5/LICENSE) permit modification and redistribution. Preserve notices in source distributions, credit the original authors accurately and mark modified sources. The scenes use rectangles, circles, generated checkerboard pixels, shadow geometry or generated spheres. Text uses the [built-in font](https://github.com/raysan5/raylib/blob/5.5/src/rtext.c#L159-L171). No separate art, font, sound or music files, DRM checks or services are needed by these sources.
+
+### Import inventory before linking
+
+These are unique direct API references checked against actual i386 DLL exports. They assume USE_LIBTYPE_SHARED and RAYMATH_STATIC_INLINE. The [raylib header](https://github.com/raysan5/raylib/blob/5.5/src/raylib.h#L98-L110) declares the DLL interface. The PE import directory, CRT startup, compiler helpers and exact math imports can be measured only after the chosen link. The same function may be called several times per frame.
+
+* A, B and C each use BeginDrawing, ClearBackground, CloseWindow, DrawText, EndDrawing, InitWindow, SetTargetFPS and WindowShouldClose.
+* A additionally uses BeginMode2D, DrawCircleV, DrawRectangleRec, EndMode2D, GetFrameTime, GetMouseWheelMove, GetScreenToWorld2D, GetWorldToScreen2D, IsKeyDown and IsKeyPressed. Math candidates are fminf, fmaxf and sqrtf through Vector2Length.
+* B additionally uses BeginTextureMode, CheckCollisionPointRec, CheckCollisionRecs, ColorAlpha, DrawCircle, DrawCircleGradient, DrawFPS, DrawRectangleLines, DrawRectangleRec, DrawTextureRec, DrawTriangleFan, EndTextureMode, GenImageChecked, GetMousePosition, GetRandomValue, GetScreenHeight, GetScreenWidth, IsKeyPressed, IsMouseButtonDown, IsMouseButtonPressed, LoadRenderTexture, LoadTextureFromImage, UnloadImage, UnloadRenderTexture, UnloadTexture, rlDrawRenderBatchActive, rlSetBlendFactors and rlSetBlendMode. Vector2Normalize uses sqrtf and division.
+* C additionally uses BeginMode3D, DrawCircle3D, DrawFPS, DrawGrid, EndMode3D, Fade, UpdateCamera, rlBegin, rlCheckRenderBatchLimit, rlColor4ub, rlEnd, rlPopMatrix, rlPushMatrix, rlRotatef, rlScalef, rlTranslatef and rlVertex3f. Math candidates are sinf and cosf.
+
+The official MSVC16 Win32 raylib.dll is COFF-i386, machine 0x14c, 32 bit. Its own static import table has KERNEL32.dll (104), USER32.dll (80), GDI32.dll (13), SHELL32.dll (4) and WINMM.dll (2). These 203 entries are transitive dependencies. They do not all need guest bindings when the host implements the used raylib calls. The corresponding MinGW Win32 archive supplies a static library only. The DLL includes XMM instructions and is outside the proposed translated EXE. This comparison covers the program logic and graphics submissions, with rendering across the import boundary.
+
+### x87 qualification and next gate
+
+The programs use runtime scalar floating point. They do not mandate an instruction set in C. For the chosen EXE use i686, -mfpmath=387, -mno-sse, -mno-sse2, -mno-mmx, -ffp-contract=off and no auto-vectorization. A Clang dry run confirmed the target option selection. Before discovery, require actual x87 arithmetic in the guest update or drawing loop by disassembly and reject an SSE-only build. An x87 ABI return alone is insufficient. Inspect the actual EXE imports. Keep the linker map private until the discovered start set is frozen. Give discovery only the stripped PE with no function exports, COFF symbols or debug data. The previous export-based PE reader cannot score this test.
+
+Inspection commands from the local scratch directory follow. No candidate binary or upstream source is committed.
+
+```sh
+for src in core/core_2d_camera_platformer shapes/shapes_top_down_lights models/models_rlgl_solar_system; do
+    curl -fsSL "https://raw.githubusercontent.com/raysan5/raylib/5.5/examples/$src.c" -o "${src##*/}.c"
+done
+curl -fsSL https://github.com/raysan5/raylib/releases/download/5.5/raylib-5.5_win32_msvc16.zip -o msvc.zip
+unzip -p msvc.zip '*/lib/raylib.dll' > raylib.dll
+llvm-readobj --file-headers --coff-imports --coff-exports raylib.dll
+clang --target=i686-pc-windows-msvc -march=i686 -mno-sse -mno-sse2 -mno-mmx -mfpmath=387 -O2 -ffp-contract=off -### -c -x c /dev/null
+sha256sum core_2d_camera_platformer.c shapes_top_down_lights.c models_rlgl_solar_system.c msvc.zip raylib.dll
+```
+
+```text
+82f0bbff1757b42ad6462b8d27196c23eebc414a8172b396e02c5532ed60c05f  core_2d_camera_platformer.c
+ab11451869c709b77de19bde8bd3017bd9a02cf695617de37a61d9003b1e2782  shapes_top_down_lights.c
+a11f49ac335d6c0254dafd12b94c8fdbae9e1c864fdce36de44a5a801495d30e  models_rlgl_solar_system.c
+2b2da0a469f1ecf52b71001a4c990ff2f3c62041f5553c92316628f1fa1bfb5a  msvc.zip
+42718533e4dea90fac0f88f67793f36b3cef4d2e03f66777cb1022c3c9f051b8  raylib.dll
+```
