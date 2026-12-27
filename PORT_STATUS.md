@@ -2976,3 +2976,17 @@ wasm single path and guard records 54360 mismatches 0
 ```
 
 </details>
+
+## Standalone PE comparison and fast-mode experiment
+
+### 1. Generator identity before this experiment
+
+Yes, the current strict frontend shares the full generator. This comparison is of the source paths, with only the standalone fixture built. The historical full image predates the later standalone x87 work.
+
+| Files | Shared behavior and differences |
+|---|---|
+| measure/full/emit.py, flatpe.py, upstream MIT tools/lift.py | Same instruction templates, page router, operation factoring, traps and tables. The default path checks a fixed scan and consumes the discovery map with Lifter. The PE option takes RawLifter at the section VA, a complete linear decode and exported starts. It bypasses upstream PE-specific rewrites. See the executable assumptions above. |
+| measure/full/liveness.py, x87.py, runtime.h, x87.h, soft87.h | Shared integer flag analysis, x87 emission, CPU state and math. generate.sh sets X87PC=1 for the control-word matrix. |
+| measure/full/fuse.py | Same 512-byte limit, register locals, direct leaf binding, call synchronization and alternate entries. Default candidates use reachable sizes and uniquely owned blocks from discovery and exclude indirect jumps. PE candidates use export spans trimmed of trailing NOPs, reject opaque jumps during fusion and add TRACE_ENTRY hooks. Seven fused entries here, with the palette switch on the router. |
+| measure/pe/generate.sh, build.py, measure/x87/toolchain.py vs measure/full/gen.sh, compile.py, build.sh | Standalone skips discovery and probes, uses the same optimized translation options including -O2, disabled FP contraction, -m32 SSE2 host and threaded SIMD Wasm. Separate objects, linker layout, shared 32 MiB Wasm memory and exported run ABI. |
+| measure/pe/image.py, dispatch.c, trace.h, host.c, workers.js vs measure/full/probes.py, runtime.c, scope.h, unwind.c, controls.inc, worker.js | Fixture mapping, two lanes, checked call/jump targets, trace coverage and balanced exits replace the probe harness and unwind infrastructure. No validation of that infrastructure follows from this experiment. |
