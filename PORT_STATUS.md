@@ -1627,3 +1627,177 @@ wasm exit 0
 20 00000000 esp=040497e0 fs0=ffffffff
 21 00000005 esp=040497e0 fs0=ffffffff
 ```
+
+## D — Stage 4c FAIL, stopped at first mismatch
+
+**Batch 3 failed at frame 2378 in 0040b1c0.** The original x87 status word was 0x0025 and the lift produced 0x0020. Bits 0 and 2 (invalid operation and divide by zero) differed with identical control words of 0x027f. This batch was already isolated to one function. No further bisection, retry, tuning, waiver or progression to 4d. The snapshot has three fast calls started and zero completed matches. The first failing thread stops the process, so the snapshot does not establish three distinct mismatches. The profiler's later game-exited error follows that stop. There is no driving CPU window for this run.
+
+The first mismatching call passed the preceding GPR, arithmetic and direction flag, stack, output-buffer and XMM checks before the x87 comparison. The generated root body in the local code0001.c uses X87R and X87R2 for square roots and division. The MIT helpers return numerical values and do not accumulate those x87 exceptions in CPU.fsw. fsw_get only merges TOP. This accounts for missing sticky bits. No per-instruction fault trace or operands were saved, so the exact instruction setting each bit is undetermined. Any subsequent generator or flag change requires renewed verification.
+
+**Coverage.** The three disjoint runs installed and executed 18 distinct functions. All observed comparisons matched for 17 of them across the two completed runs, totaling 48,862,696 equal calls. The rest of the image remains unverified. The scope is a partial differential test. Original pages remain executable and the original is still used as the reference. No claim of a wholly replaced game or of 4d performance.
+
+**How the test works.** Build a private native-port loader from the checked-in tree. Use sampled entries with closed control flow, bounded stack use, a single cleanup convention, and known writes. Install once before guest TLS callbacks. Save registers and FP state on each calling thread's stack, run the original entry prefix and unmodified remainder with an observer return address, restore the inputs, then invoke the actual lifted entry on the same guest stack. Compare GPRs, continuation and cleanup, flags, the 256 bytes below entry ESP, the admitted 16-byte destination when present, XMM lanes, x87 control/status and tag occupancy, and MXCSR. Return the matched lifted GPR, flag, XMM and memory results. The isolated x87 test requires an empty initial FP stack. This does not compare arbitrary heap writes, all saved x87 data registers or a full memory snapshot. The two executions are sequential within each call. No process-wide freeze protects shared inputs or provisional reference writes, so races remain a risk.
+
+**Path counts.** Count started invocations atomically by exact entry and record equal calls separately. audit.py checks the generated guard for each invoked entry and the unmodified page table. An exact fused entry hits its fast body. A rejected body or alternate PC uses the generic switch. These batches are leaves, so there are no hidden nested direct calls. The two generic scalar entries use jump tables, and the two generic SIMD bodies exceed the fusion size limit. Counts are calls, not page transitions. Each row below gives PC, path, started, equal. The same private executable ran all three batches with different ID intervals. C runtime objects are linked, with no fixture dispatcher enabled in these ordinary leaf calls. No kernel, generator or optimization adjustment.
+
+**Time in 00baee00.** The original gameplay baseline has 26 user CPU samples in its decoded blocks, all on the leader, totaling 8,663,772 ns in the 150-frame window, or **0.057758 ms/frame**. This is period-weighted sampling, with limited precision and no per-call timing claim. CPU ms/frame comes from per-thread schedstat deltas between frame barriers, process CPU from its CPU clock. The other runs include full differential overhead. Lookup samples there measure only PCs in the PE, excluding the bridge, relocated prefix and lift. Function counts cover the full run to the snapshot, CPU only the indicated interval.
+
+Commands from the game root follow. The baseline used .bench/d/base.py, a copy of measure/run.py pointing to the same period-enabled profile.py produced by measure/diff/run.py. The equivalent command is shown. Perf receives SIGINT after the second barrier. Full run.log, frames.tsv, samples, cpu.json and perf.data stay in the local run directories where produced. The first-failure record in .bench/d3/error.bin is decoded as ID, function, field index, original and lifted. Failure 10 compares packed FSW:FCW.
+
+```sh
+ALL_THREADS=1 PROFILE=1 python3 .bench/d/base.py dbase  # equivalent to python3 measure/diff/run.py dbase
+setsid --fork --wait prlimit --as=3221225472 python3 measure/diff/build.py
+python3 measure/diff/audit.py
+python3 measure/diff/report.py dbase
+python3 -u measure/diff/run.py d1 1
+python3 -u measure/diff/run.py d2 2
+python3 -u measure/diff/run.py d3 3  # exit 1, stop
+python3 measure/diff/report.py d3
+python3 measure/diff/totals.py d1 d2 d3
+sha256sum .bench/{d1,d2,d3}/native-port/peloader
+```
+
+```text
+== d/build.log ==
+batch,fast {(1, 1): 11, (1, 0): 2, (2, 1): 2, (2, 0): 2, (3, 1): 1}
+generated 163 stubs -> imports_gen.h
+  41 stubs default to ret 0 (arity unknown: network/ordinal/Bink/Uplay)
+linked bytes 149919692
+== d/audit.log ==
+551 B objects in link order 495ea453099e67d09fa5cf41996d3639ea6e697635d417e091f3351be916e0b5
+clang -m32 -march=i686 -msse2 -mfpmath=sse -fno-pie -isystem .bench/4b/sys/usr/include -ffp-contract=off -fno-strict-aliasing -fno-delete-null-pointer-checks -fno-math-errno -fwrapv -I.bench/mit/runtime -Imeasure/full -I.bench/4b/sites -O2
+004f1f30 3855 body
+005ab530 6821 body
+006a4e10 10814 switch
+006c9230 11394 body
+007cfb00 15595 body
+0087ea60 18394 switch
+0088c900 18617 body
+008cd230 19650 body
+00baee00 31454 body
+00bb8370 31603 body
+00bc29d0 31769 body
+00bd0380 31987 body
+00c8b410 34980 body
+004085d0 117 body
+00408f70 127 body
+00b98a90 31098 switch
+00b9c290 31154 switch
+0040b1c0 161 body
+== dbase/report ==
+begin end pid 2650 2800 26756 wall ms/f 20.64326374
+tid CPU_ms/f lookup_samples lookup_period_ns lookup_sampled_ms/f
+26756 4.090983 26 8663772 0.057758
+26758 4.125472 0 0 0.000000
+26759 3.173436 0 0 0.000000
+26760 3.298369 0 0 0.000000
+26761 0.771914 0 0 0.000000
+26762 0.943228 0 0 0.000000
+26763 0.864880 0 0 0.000000
+26764 7.967630 0 0 0.000000
+26765 0.000000 0 0 0.000000
+26766 0.000000 0 0 0.000000
+26767 0.186471 0 0 0.000000
+26781 0.000000 0 0 0.000000
+26782 1.036925 0 0 0.000000
+26783 0.000000 0 0 0.000000
+26786 0.202249 0 0 0.000000
+process 26.661557 26 8663772 0.057758
+== d/d1.log ==
+[diff] IDs 0 through 12
+[perf] end=2701 frames=60 fps=46.590 ms/frame=21.464 draws/frame=1348.92 interval=0
+[perf] end=2761 frames=60 fps=50.198 ms/frame=19.921 draws/frame=1416.45 interval=0
+[diff] snapshot frame=2910 mismatch=0
+perf exit -2
+[diff] snapshot frame=2910 mismatch=0
+perf exit -2
+0
+snapshot 2910 installed IDs 0 12 failure 0
+004f1f30 fast 2179 2179
+005ab530 fast 103420 103420
+006a4e10 generic 29283 29283
+006c9230 fast 584387 584387
+007cfb00 fast 892 892
+0087ea60 generic 45928 45928
+0088c900 fast 8231 8231
+008cd230 fast 46210 46210
+00baee00 fast 824093 824093
+00bb8370 fast 33732 33732
+00bc29d0 fast 1044559 1044559
+00bd0380 fast 3886 3886
+00c8b410 fast 65232 65232
+totals {'installed': 13, 'executed': 13, 'compared': 13, 'fast': 2716821, 'equal_calls': 2792032, 'generic': 75211}
+begin end pid 2650 2800 27125 wall ms/f 19.790508633333335
+tid CPU_ms/f lookup_samples lookup_period_ns lookup_sampled_ms/f
+27125 4.399048 32 10663104 0.071087
+27127 4.053966 0 0 0.000000
+27128 3.150893 0 0 0.000000
+27129 3.090140 0 0 0.000000
+27130 0.603840 0 0 0.000000
+27131 0.611193 0 0 0.000000
+27132 0.526256 0 0 0.000000
+27139 7.874533 0 0 0.000000
+27140 0.000000 0 0 0.000000
+27141 0.000000 0 0 0.000000
+27142 0.172051 0 0 0.000000
+27150 0.000000 0 0 0.000000
+27151 1.193232 0 0 0.000000
+27152 0.000000 0 0 0.000000
+27212 0.224494 0 0 0.000000
+process 25.899471 32 10663104 0.071087
+== d/d2.log ==
+[diff] IDs 13 through 16
+[perf] end=2701 frames=60 fps=34.740 ms/frame=28.786 draws/frame=1366.63 interval=0
+[perf] end=2761 frames=60 fps=35.088 ms/frame=28.500 draws/frame=1511.27 interval=0
+[diff] snapshot frame=2910 mismatch=0
+perf exit -2
+[diff] snapshot frame=2910 mismatch=0
+perf exit -2
+0
+snapshot 2910 installed IDs 13 16 failure 0
+004085d0 fast 33357453 33357453
+00408f70 fast 7114681 7114681
+00b98a90 generic 1104730 1104730
+00b9c290 generic 4493800 4493800
+totals {'installed': 4, 'executed': 4, 'compared': 4, 'fast': 40472134, 'equal_calls': 46070664, 'generic': 5598530}
+begin end pid 2650 2800 27277 wall ms/f 26.865290406666666
+tid CPU_ms/f lookup_samples lookup_period_ns lookup_sampled_ms/f
+27277 16.075029 35 11662770 0.077752
+27281 18.105457 0 0 0.000000
+27283 18.072855 0 0 0.000000
+27284 17.966742 0 0 0.000000
+27285 7.272650 0 0 0.000000
+27287 9.314068 0 0 0.000000
+27288 7.693854 0 0 0.000000
+27291 10.581095 0 0 0.000000
+27292 0.000000 0 0 0.000000
+27293 0.000000 0 0 0.000000
+27294 0.211839 0 0 0.000000
+27302 0.000000 0 0 0.000000
+27303 1.309921 0 0 0.000000
+27304 0.000000 0 0 0.000000
+27370 2.120698 0 0 0.000000
+process 108.724280 35 11662770 0.077752
+== d/d3.log ==
+[diff] IDs 17 through 17
+[diff] snapshot frame=2378 mismatch=10
+                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+RuntimeError: game exited
+1
+snapshot 2378 installed IDs 17 17 failure 10
+0040b1c0 fast 3 0
+totals {'installed': 1, 'executed': 1, 'compared': 0, 'fast': 3, 'equal_calls': 0}
+first mismatch 00000011 0040b1c0 00000000 0025027f 0020027f
+== d/error.log ==
+snapshot 2378 installed IDs 17 17 failure 10
+0040b1c0 fast 3 0
+totals {'installed': 1, 'executed': 1, 'compared': 0, 'fast': 3, 'equal_calls': 0}
+first mismatch 00000011 0040b1c0 00000000 0025027f 0020027f
+FCW original=027f lifted=027f FSW original=0025 lifted=0020 XOR=0005
+status bits differing [0, 2]
+== d/totals.log ==
+installed 18 executed 18 fully matched on observed calls 17 unverified ['0040b1c0'] {'fast': 43188958, 'matched': 48862696, 'generic': 5673741}
+c434a908c184620a91026319fa5fbc27a4ec522b23923985be7bbf0403a8b16d  .bench/d1/native-port/peloader
+c434a908c184620a91026319fa5fbc27a4ec522b23923985be7bbf0403a8b16d  .bench/d2/native-port/peloader
+c434a908c184620a91026319fa5fbc27a4ec522b23923985be7bbf0403a8b16d  .bench/d3/native-port/peloader
+```
