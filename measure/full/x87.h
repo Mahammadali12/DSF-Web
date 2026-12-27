@@ -92,7 +92,7 @@ static inline int fx_product(FXBits a,FXBits b,FXBits m,unsigned shift){
 // The saved input significands and the rounded result completely determine
 // the direction. Division normalizes by an extra bit when ma < mb, and
 // square root normalizes by the parity of its input exponent.
-enum { FX_SQRT=1, FX_QUOTIENT=2, FX_ADD, FX_SUB, FX_MUL };
+enum { FX_SQRT=1, FX_QUOTIENT=2, FX_ADD, FX_SUB, FX_MUL, FX_ROUNDED };
 static inline void fx_defer(CPU*c,unsigned kind,FXBits a,FXBits b,FXBits q){
     ((Thread*)c)->rounding=(PendingC1){a,b,q,kind};
 }
@@ -116,7 +116,11 @@ static inline void fx_record(CPU*c,unsigned kind,FXBits a,FXBits b,FXBits q){
 }
 static inline uint16_t fx_status(CPU*c){
     PendingC1 p=((Thread*)c)->rounding;
-    if(p.kind){
+    if(p.kind==FX_ROUNDED){
+        // The binary32 path saved the exact and rounded magnitudes.
+        fx_cancel(c);
+        if(p.q>p.a)c->fsw|=FSW_C1;
+    }else if(p.kind){
         FXBits q=fx_sig(p.q),b=p.kind==FX_SQRT?q:fx_sig(p.b);
         int up=fx_product(q,b,fx_sig(p.a),fx_shift(p))>0;
         fx_cancel(c);

@@ -170,10 +170,54 @@ static FX arithmetic87(CPU*c,FX a,FX b,U op){
     U high=(product>>127)!=0;
     return result87(c,sign,high?product:product<<1,left.e+right.e+(int)high);
 }
+// Prove binary32 representability from the original bits, before any
+// conversion. Reject scaled registers, zeros, subnormals and specials.
+static inline int normal32_87(FX x){
+    U exp=(x.bits>>52)&2047;
+    return !(x.extra|x.flags) && exp-(1023-126)<254 &&
+           !(x.bits&((UINT64_C(1)<<29)-1));
+}
+static inline int single87(CPU*c,U dst,FX a,FX b,U op){
+    if(!normal32_87(a) || (op!=FX_SQRT && !normal32_87(b)))return 0;
+    double x=fx_double(a.bits),y=fx_double(b.bits),q;
+    int ea=(a.bits>>52)&2047,eb=(b.bits>>52)&2047;
+    if(op==FX_SQRT || op==FX_QUOTIENT){
+        // Positive normal square roots are interior. A normalized quotient
+        // has exponent ea-eb or ea-eb-1 before a possible rounding carry.
+        if(op==FX_SQRT){
+            if(a.bits&FX_SIGN)return 0;
+            q=__builtin_sqrtf((float)x);
+        }else{
+            if(ea-eb < -124 || ea-eb > 125)return 0;
+            q=(float)x/(float)y;
+        }
+        // Same exact product tests as the double path, with the binary32
+        // result widened exactly. Direction remains lazy, PE is sticky.
+        fx_record(c,op,a.bits,b.bits,fx_bits(q));
+    }else{
+        // 24x24 products need at most 48 bits. Aligned add/subtract with
+        // distance <=28 needs at most 24+28+1 bits including carry.
+        double exact;
+        if(op==FX_MUL)exact=x*y;
+        else{
+            if(ea-eb < -28 || ea-eb > 28)return 0;
+            exact=op==FX_ADD?x+y:x-y;
+        }
+        U e=(fx_bits(exact)>>52)&2047;
+        if(e-(1023-125)>250)return 0;
+        q=(float)exact;
+        if(!(c->fsw&FX_PE) && exact!=q)c->fsw|=FX_PE;
+        fx_defer(c,FX_ROUNDED,fx_bits(exact)&~FX_SIGN,0,fx_bits(q)&~FX_SIGN);
+    }
+    // The destination passed normal32_87, so its extra bits are zero.
+    c->st[(c->top+dst)&7]=q;
+    return 1;
+}
 void fx_soft(CPU*c,U dst,FX other,U op,U reverse){
+    FX left=fx_reg(c,dst),a=reverse?other:left,b=reverse?left:other;
+    if((c->fcw&0xf3f)==0x3f && single87(c,dst,a,b,op))return;
     fx_cancel(c);
-    FX left=fx_reg(c,dst);
-    fx_write(c,dst,reverse?arithmetic87(c,other,left,op):arithmetic87(c,left,other,op));
+    fx_write(c,dst,arithmetic87(c,a,b,op));
 }
 FXBits fx_real_store(CPU*c,U w){
     fx_cancel(c);

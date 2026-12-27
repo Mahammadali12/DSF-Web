@@ -2819,3 +2819,160 @@ integrate 1 639 128 1234 44905640
 single integration median share 95.72%
 double integration median share 92.80%
 ```
+
+## Standalone PE 4 — guarded binary32 arithmetic
+
+The integer implementation remains the fallback for every rejected PC24 case. The new branch runs only with nearest-even and all exceptions masked. It inspects original binary64 bits before any conversion. A normal binary32 operand must have exponent −126 through 127, no extra x87 exponent or significand bits, no exceptional input flags and 29 zero low fraction bits. Zeros, subnormals, infinities, NaNs and wider values go to software.
+
+* Multiplication needs at most 48 significand bits. Addition and subtraction are admitted only for exponent gaps at most 28, requiring at most 24 + 28 + 1 = 53 bits. The intermediate is exact in binary64. Only exponents −125 through 125 proceed to a single binary32 rounding. The exact and rounded magnitudes determine PE and deferred C1.
+* FDIV and FDIVR use a single binary32 division on exactly representable inputs. Exponent differences −124 through 125 leave room for both normalization and a rounding carry. Positive normal binary32 square roots are well inside range. Both operations use the existing exact product checks with the widened binary32 result for precision and rounding direction. The build uses native SSE scalar instructions or Wasm arithmetic with contraction disabled. The standalone host uses nearest-even. The guest control word remains per thread.
+
+The 128-step single-precision median fell from 86.421 to 20.286 ms in translated Wasm (4.26×) and from 120.120 to 15.469 ms in the native lift (7.77×). The direct Wasm ceiling is still much faster. These are separate runs, with scheduler variation visible in the raw data. The direct compiler also has freedom to use SIMD. No claim about a different executable or a browser frame budget follows from this test.
+
+| CW | Original ms | Lifted i386 ms | Lifted Wasm ms | Direct Wasm ms | Wasm ratio |
+|---|---:|---:|---:|---:|---:|
+| 007F | 1.094 | 15.469 | 20.286 | 0.896 | 22.649× |
+| 027F | 2.148 | 46.905 | 45.046 | 0.958 | 47.037× |
+
+| 007F operation | Native before ns | Native after ns | Wasm before ns | Wasm after ns |
+|---|---:|---:|---:|---:|
+| FADD | 48.6428 | 11.1389 | 47.9432 | 17.3436 |
+| FSUB | 53.3990 | 10.4040 | 51.2303 | 17.5915 |
+| FMUL | 43.5610 | 9.9106 | 46.3175 | 17.6886 |
+| FDIV | 168.5549 | 10.3920 | 168.3146 | 18.6592 |
+| FDIVR | 161.7483 | 9.9770 | 166.6500 | 17.9401 |
+| FSQRT | 368.2153 | 8.8095 | 287.8194 | 9.7047 |
+
+Both lifts matched all 303,780 records per target across the 12-mode matrix, the original 12,322 records, 786 status checkpoints and another 54,360 guard and boundary records. The new cases include widened binary32 inputs, adjacent binary64 values, ties, cancellation, result exponent bounds, sticky PE and all rounding directions. All 81 expected traps per target still fired. All 24 original 027F timing checks against rebuilt 5ac70aa remained below the 10% slowdown limit. The PE checksums matched in both modes across hardware, both lifts and the two respective source builds.
+
+Reproduce in one command. The following log extracts use the same field order as steps 2 and 3 and the standalone precision matrix above.
+
+```sh
+bash measure/pe/verify.sh
+```
+
+<details>
+<summary>Workload times, raw arithmetic nanoseconds and regression results</summary>
+
+```text
+single original 498fe9bc c2df8cd3 1071658 1076065 1096952 1105892 1094158 1077243 1107838 1081286 1176552 median 1094158
+single native 498fe9bc c2df8cd3 14923898 15091239 15711523 15439581 15632114 15127404 15468680 15935718 15881595 median 15468680
+single lift 498fe9bc c2df8cd3 20737773 20150337 19846704 20239157 22238238 21333638 20563124 19844997 20286233 median 20286233
+single direct 498fe9bc c2df8cd3 895683 833888 905117 990512 921752 878204 844869 828358 896603 median 895683
+single translated/source 22.649x
+single profile wall ns 29580370 20684418 21339230 20745558 21108669 20466125 20233160 20541214
+double original df74258c a7d8e99d 2189891 2273238 2202785 2070227 1125047 2148233 2300363 1200126 1294988 median 2148233
+double native df74258c a7d8e99d 45639997 45877867 47068475 51292789 46905231 47640566 47757856 45780843 46317164 median 46905231
+double lift df74258c a7d8e99d 44226150 45322044 45685859 44939338 45681493 43525810 44985486 45256158 45045744 median 45045744
+double direct df74258c a7d8e99d 1003903 995980 957674 1003562 1020959 952303 920043 893649 874507 median 957674
+double translated/source 47.037x
+double profile wall ns 51623843 47777675 45376964 44588939 43421425 44423525 43702940 43688634
+007f native bench_add 1459995 1586981 1465225 1386251 1416643 ns/op 11.1389
+007f native bench_sub 1379840 1363677 1358451 1342801 1417047 ns/op 10.4040
+007f native bench_mul 1279950 1299005 1342500 1277459 1308127 ns/op 9.9106
+007f native chain_div 1335049 1362097 1328674 1380547 1397317 ns/op 10.3920
+007f native chain_rev 1307699 1306459 1299574 1311963 1309589 ns/op 9.9770
+007f native chain_root 1145655 1209019 1154685 1158886 1110492 ns/op 8.8095
+007f wasm bench_add 4659921 2574454 2221325 2120280 2273254 ns/op 17.3436
+007f wasm bench_sub 2813491 2453820 2213134 2074426 2305752 ns/op 17.5915
+007f wasm bench_mul 2586945 2191952 2822079 2318484 2165782 ns/op 17.6886
+007f wasm chain_div 4354667 2445700 3681065 2355807 2358697 ns/op 18.6592
+007f wasm chain_rev 2290602 2337771 2351450 2366746 2460031 ns/op 17.9401
+007f wasm chain_root 1237681 1307962 1272019 1788205 1266319 ns/op 9.7047
+integrate 1 127 128 1234 20386390
+integrate 0 127 128 1234 24014201
+integrate 0 127 128 1234 16725684
+integrate 1 127 128 1234 16884055
+integrate 0 127 128 1234 16564268
+integrate 1 127 128 1234 16836311
+integrate 0 127 128 1234 17206704
+integrate 1 127 128 1234 16955685
+integrate 0 127 128 1234 17015104
+integrate 1 127 128 1234 17419254
+integrate 0 127 128 1234 16943822
+integrate 1 127 128 1234 16825067
+integrate 0 127 128 1234 16478769
+integrate 1 127 128 1234 16805435
+integrate 0 127 128 1234 16742968
+integrate 1 127 128 1234 16740109
+integrate 1 639 128 1234 45478965
+integrate 0 639 128 1234 46278551
+integrate 1 639 128 1234 42583497
+integrate 0 639 128 1234 43304726
+integrate 1 639 128 1234 41105505
+integrate 0 639 128 1234 41121379
+integrate 1 639 128 1234 40827903
+integrate 0 639 128 1234 40461161
+integrate 1 639 128 1234 39384951
+integrate 0 639 128 1234 39431174
+integrate 1 639 128 1234 39567353
+integrate 0 639 128 1234 40092688
+integrate 1 639 128 1234 39787154
+integrate 0 639 128 1234 39724744
+integrate 1 639 128 1234 39917736
+integrate 0 639 128 1234 39728834
+single integration median share 82.52%
+double integration median share 90.81%
+native 48 worker checksums matched, 8/8 entries and 8/8 switch targets per worker
+wasm 48 worker checksums matched, 8/8 entries and 8/8 switch targets per worker
+native records 12322
+native mismatches 0 result 0 status 0
+wasm records 12322
+wasm mismatches 0 result 0 status 0
+native checkpoints 786 mismatches 0
+wasm checkpoints 786 mismatches 0
+native 007f 25315 records 0 mismatches {}
+native 047f 25315 records 0 mismatches {}
+native 087f 25315 records 0 mismatches {}
+native 0c7f 25315 records 0 mismatches {}
+native 027f 25315 records 0 mismatches {}
+native 067f 25315 records 0 mismatches {}
+native 0a7f 25315 records 0 mismatches {}
+native 0e7f 25315 records 0 mismatches {}
+native 037f 25315 records 0 mismatches {}
+native 077f 25315 records 0 mismatches {}
+native 0b7f 25315 records 0 mismatches {}
+native 0f7f 25315 records 0 mismatches {}
+wasm 007f 25315 records 0 mismatches {}
+wasm 047f 25315 records 0 mismatches {}
+wasm 087f 25315 records 0 mismatches {}
+wasm 0c7f 25315 records 0 mismatches {}
+wasm 027f 25315 records 0 mismatches {}
+wasm 067f 25315 records 0 mismatches {}
+wasm 0a7f 25315 records 0 mismatches {}
+wasm 0e7f 25315 records 0 mismatches {}
+wasm 037f 25315 records 0 mismatches {}
+wasm 077f 25315 records 0 mismatches {}
+wasm 0b7f 25315 records 0 mismatches {}
+wasm 0f7f 25315 records 0 mismatches {}
+native 81 expected traps verified, reserved PC 4 unmasked 72 tbyte 5
+wasm 81 expected traps verified, reserved PC 4 unmasked 72 tbyte 5
+027f native chain_root set 5.3991 5.3860 0.9976x ok
+027f native chain_div set 4.5098 4.5184 1.0019x ok
+027f native chain_rev set 4.4102 4.3799 0.9931x ok
+027f native fast_root set 2.3316 1.6462 0.7061x ok
+027f native fast_div set 2.1647 2.1497 0.9931x ok
+027f native fast_rev set 2.0868 2.1661 1.0380x ok
+027f native chain_root clear 8.6258 8.8385 1.0247x ok
+027f native chain_div clear 12.6977 12.4962 0.9841x ok
+027f native chain_rev clear 12.5928 12.4814 0.9912x ok
+027f native fast_root clear 8.3685 8.4948 1.0151x ok
+027f native fast_div clear 11.8049 11.7926 0.9990x ok
+027f native fast_rev clear 12.1958 11.7682 0.9649x ok
+027f wasm chain_root set 3.9561 3.2598 0.8240x ok
+027f wasm chain_div set 4.3436 4.2393 0.9760x ok
+027f wasm chain_rev set 4.3512 4.3424 0.9980x ok
+027f wasm fast_root set 2.3384 2.4043 1.0282x ok
+027f wasm fast_div set 2.5804 2.5914 1.0043x ok
+027f wasm fast_rev set 2.5037 2.5087 1.0020x ok
+027f wasm chain_root clear 6.8088 6.2018 0.9109x ok
+027f wasm chain_div clear 17.3681 8.8557 0.5099x ok
+027f wasm chain_rev clear 17.2668 8.7683 0.5078x ok
+027f wasm fast_root clear 6.4524 5.8932 0.9133x ok
+027f wasm fast_div clear 16.6082 8.1277 0.4894x ok
+027f wasm fast_rev clear 16.7627 8.1485 0.4861x ok
+native single path and guard records 54360 mismatches 0
+wasm single path and guard records 54360 mismatches 0
+```
+
+</details>
