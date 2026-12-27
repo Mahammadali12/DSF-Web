@@ -1,14 +1,9 @@
-#include "runtime.h"
+#include "scope.h"
 // Scope records are owned by one Thread and are live only during their
 // activation. No platform longjmp crosses a Wasm or C activation.
 enum { SEH=1, CPP, JUMP };
-struct Scope {
-    Scope *outer;
-    CPU saved;
-    U kind, token, cleanup;
-};
 static void enter(Thread *t,Scope *s,U kind,U token,U cleanup){
-    s->outer=t->chain;s->saved=t->cpu;s->kind=kind;s->token=token;
+    s->dispatch=0;s->landing=0;s->outer=t->chain;s->saved=t->cpu;s->kind=kind;s->token=token;
     s->cleanup=cleanup;t->chain=s;
 }
 static int raise_guest(Thread *t,U kind,U token,U value){

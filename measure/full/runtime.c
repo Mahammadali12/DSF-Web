@@ -1,4 +1,4 @@
-#include "runtime.h"
+#include "scope.h"
 #include "probe.h"
 #ifdef __wasm__
 __attribute__((import_module("env"),import_name("fault"))) void report_fault(U,U,U);
@@ -25,12 +25,24 @@ int popret(Thread*t,U src,U bytes){
     return RETURNED;
 }
 static int execute(Thread*t,U expected){
+    U slot=t->cpu.esp;
     for(;;){
         U pc=t->cpu.eip,index=(pc-first)>>8;
-        if(pc<first || index>=count || !regions[index])fault(t->source,pc,HOLE);
-        int action=regions[index](t);
+        Scope *scope=t->chain;
+        int action=scope && scope->dispatch ? scope->dispatch(t) : NOT_BOUND;
+        if(action==NOT_BOUND){
+            if(pc<first || index>=count || !regions[index])fault(t->source,pc,HOLE);
+            action=regions[index](t);
+        }
         if(action==NEXT)continue;
-        if(action==UNWIND)return UNWIND;
+        if(action==UNWIND){
+            // Guest stacks grow down. Propagate until the activation
+            // containing the selected registration is reached. Re-enter
+            // at the guest landing pad without pushing another return.
+            if(!scope || !scope->landing || slot<=scope->landing)return UNWIND;
+            scope->landing=0;
+            continue;
+        }
         if(action!=RETURNED || t->cpu.eip!=expected)fault(t->source,t->cpu.eip,WRONG_RETURN);
         return 0;
     }
@@ -39,7 +51,13 @@ int invoke(Thread*t,U src,U dst,U resume){
     CPU*c=&t->cpu;
     PUSH32(resume);
     tail(t,src,dst);
-    return execute(t,resume);
+    Scope *s=t->chain;
+    if(!s || !s->dispatch)return execute(t,resume);
+    Activation here={s->current,c->esp,0,0};
+    s->current=&here;
+    int result=execute(t,resume);
+    s->current=here.parent;
+    return result;
 }
 int unwind_test(void);
 int probe(void){

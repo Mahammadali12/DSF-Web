@@ -1504,3 +1504,126 @@ Google Chrome 159.0.8154.112
 Chrome process tree sampled peak RSS KiB 1586560
 {"bytes":104328122,"isolated":true,"shared":134217728,"fetch_ms":97.35999999986961,"compile_ms":132.51500000013039,"instantiate_ms":4.015000000130385,"startup_ms":234.4049999997951,"unwind":321,"probe":1,"traps":[[4227340,0,1],[4227340,4198402,1],[12767389,12767389,2],[4198484,4214320,3]]}
 ```
+
+## C — real guest SEH and CRT unwinding
+
+**PASS for the tested transfers on i686 and Wasm.** The complete generated registration list is in `.bench/eh/registrations.tsv` (owner, registration site, family, handler, metadata and personality). `.bench/eh/jumps.tsv` lists the CRT non-local jump callers. These are static candidates. The manifests below distinguish selection by the scanner from execution by a test. The earlier scope-token proof is separate.
+
+The bindings walk the guest thread's FS chain and invoke lifted Driver handlers with the actual registration, EXCEPTION_RECORD and i386 context. Driver performs cookie checks, filter evaluation, destructor calls, state changes, cleanup and guest stack restoration. Host calls propagate UNWIND to the activation containing the selected frame, then dispatch the landing PC with no new return address. CRT jump environments belong to live activations on the same thread. The PE image is data only. The three OS import slots are bound to RaiseException, RtlUnwind and image VirtualQuery shims. CRT thread data is supplied per thread. Generated B units and compiler settings are unchanged.
+
+* Inject an access violation after SEH4 registration. Check the actual filter, landing, caller cleanup and returned registers.
+* Inject a call into a static initializer while an SEH3 scope is active. In its callback invoke the guest C++ throw helper with a real throw descriptor and a zero-initialized exception object. Verify personality search and termination, the SEH3 filter, one exception destructor with the expected final vtable, one unwind funclet after the state change, and the static guard cleared. Verify callee cleanup.
+* Use the actual setjmp caller with the initializer as callback. Invoke longjmp with zero in its nested call. Check a single C++ cleanup, EAX equal to one on resumption, matching saved ESP, the previous jump-buffer link and final stack. Every test checks EBX, ESI, EDI, EBP, ESP, EIP and FS head. A second dispatch of the landing PC is the owning activation consuming the transfer. Only that dispatch executes the landing instructions.
+
+These are targeted injected tests in separate guest contexts. No claim of coverage for every registration, C++ catch/rethrow, collided or nested exceptions, arbitrary context edits, asynchronous hardware delivery or concurrent gameplay. Unsupported transfers fail closed. No gameplay evidence is inferred from these harness calls. Wasm runs in Node.
+
+Commands and raw output follow. Trace columns are event, PC or test number, ESP and FS head. 03–05 show injection, 10 dispatch, 11 unwind dispatch, 20 return and 21 completed assertions.
+
+```sh
+driver-wasm-port/.venv/bin/python measure/eh/map.py > .bench/eh/map.log
+setsid --fork --wait prlimit --as=3221225472 python3 measure/eh/build.py > .bench/eh/build.log 2>&1
+python3 measure/eh/test.py
+cat .bench/eh/map.log .bench/eh/build.log .bench/eh/jumps.tsv
+```
+
+```text
+CRT caller/save/restore/transfer/resume 005ea770 00c2d470 00c2da84 00c2db2e 005ea798
+registration sites 706 {'C++': 612, 'SEH4': 4, 'SEH3': 7, 'local-unwind-guard': 2, 'SEH4-prolog': 79, 'translator-guard': 2} CFG owners 706 unowned 0 handlers 510
+C++ metadata 504 personality 00c31288 SEH3/4 00c357e8 00c30d40 CRT thread data 00c377c5
+funclets {'catch': 68, 'unwind': 1180}
+SEH3 entry/inject/filter/landing 00ceb050 00ceb100 00ceb13e 00ceb144
+SEH4 entry/inject/filter/landing 00c3e9d0 00c3e940 00c3ea5b 00c3ea6f
+C++ entry/thunk/callback/throw/descriptor/destructor/action/flag 00ac1390 00d06c9a 00b43eb0 00c315e1 00efb394 00c48386 00d06c8c 016e52f8
+native linked 149777016
+wasm linked 104335832
+owners	site	kind	target
+005efd80	005efd9c	longjmp	00c2da84
+005ea770	005ea793	setjmp	00c2d470
+005f1d10	005f1da3	longjmp	00c2da84
+005f9df0	005f9e8e	longjmp	00c2da84
+005f5f30	005f612b	longjmp	00c2da84
+005f61e0	005f6445	longjmp	00c2da84
+005f61e0	005f6638	longjmp	00c2da84
+005fade0	005fb078	longjmp	00c2da84
+00605f20	006060c5	longjmp	00c2da84
+00606f30	006071e5	longjmp	00c2da84
+005fa490	005fa74d	longjmp	00c2da84
+005fa830	005fac4f	longjmp	00c2da84
+005fa830	005fac67	longjmp	00c2da84
+native exit 0
+04 00c3e940 esp=109ca020 fs0=109ca040
+10 00dc9184 esp=109ca00c fs0=109ca040
+10 00c30d40 esp=109c9ff8 fs0=109ca040
+10 00c3ea5b esp=109c9fb8 fs0=109ca040
+10 00dc90d4 esp=109c9fa8 fs0=109ca040
+10 00c3ea6f esp=109c9fcc fs0=109ca040
+10 00c3ea6f esp=109c9fcc fs0=109ca040
+20 00000000 esp=109ca05c fs0=ffffffff
+21 00000004 esp=109ca05c fs0=ffffffff
+03 00ceb100 esp=109ea028 fs0=109ea040
+05 00b43eb0 esp=109e9f68 fs0=109ea014
+10 00c315e1 esp=109e9f5c fs0=109ea014
+10 00dc9184 esp=109e9f24 fs0=109ea014
+10 00d06c9a esp=109e9f10 fs0=109ea014
+10 00c31288 esp=109e9f10 fs0=109ea014
+10 00c357e8 esp=109e9f10 fs0=109ea014
+10 00ceb13e esp=109e9ee8 fs0=109ea014
+10 00c48386 esp=109e9ea4 fs0=109e9ec0
+10 00dc90d4 esp=109e9ec4 fs0=109ea014
+11 00d06c9a esp=109e9eb0 fs0=109ea014
+11 00c31288 esp=109e9eb0 fs0=109ea014
+11 00d06c8c esp=109e9dec fs0=109e9e3c
+10 00ceb144 esp=109e9ef0 fs0=109ea040
+10 00ceb144 esp=109e9ef0 fs0=109ea040
+20 00000000 esp=109ea05c fs0=ffffffff
+21 00000003 esp=109ea05c fs0=ffffffff
+10 00c2d470 esp=109c9ff0 fs0=ffffffff
+05 00b43eb0 esp=109c9f34 fs0=109c9fe0
+10 00c2da84 esp=109c9f28 fs0=109c9fe0
+10 00dc90d4 esp=109c9eb8 fs0=109c9fe0
+11 00d06c9a esp=109c9ea4 fs0=109c9fe0
+11 00c31288 esp=109c9ea4 fs0=109c9fe0
+11 00d06c8c esp=109c9de0 fs0=109c9e30
+10 005ea798 esp=109c9ff4 fs0=ffffffff
+10 005ea798 esp=109c9ff4 fs0=ffffffff
+20 00000000 esp=109ca05c fs0=ffffffff
+21 00000005 esp=109ca05c fs0=ffffffff
+wasm exit 0
+04 00c3e940 esp=040497a4 fs0=040497c4
+10 00dc9184 esp=04049790 fs0=040497c4
+10 00c30d40 esp=0404977c fs0=040497c4
+10 00c3ea5b esp=0404973c fs0=040497c4
+10 00dc90d4 esp=0404972c fs0=040497c4
+10 00c3ea6f esp=04049750 fs0=040497c4
+10 00c3ea6f esp=04049750 fs0=040497c4
+20 00000000 esp=040497e0 fs0=ffffffff
+21 00000004 esp=040497e0 fs0=ffffffff
+03 00ceb100 esp=040697ac fs0=040697c4
+05 00b43eb0 esp=040696ec fs0=04069798
+10 00c315e1 esp=040696e0 fs0=04069798
+10 00dc9184 esp=040696a8 fs0=04069798
+10 00d06c9a esp=04069694 fs0=04069798
+10 00c31288 esp=04069694 fs0=04069798
+10 00c357e8 esp=04069694 fs0=04069798
+10 00ceb13e esp=0406966c fs0=04069798
+10 00c48386 esp=04069628 fs0=04069644
+10 00dc90d4 esp=04069648 fs0=04069798
+11 00d06c9a esp=04069634 fs0=04069798
+11 00c31288 esp=04069634 fs0=04069798
+11 00d06c8c esp=04069570 fs0=040695c0
+10 00ceb144 esp=04069674 fs0=040697c4
+10 00ceb144 esp=04069674 fs0=040697c4
+20 00000000 esp=040697e0 fs0=ffffffff
+21 00000003 esp=040697e0 fs0=ffffffff
+10 00c2d470 esp=04049774 fs0=ffffffff
+05 00b43eb0 esp=040496b8 fs0=04049764
+10 00c2da84 esp=040496ac fs0=04049764
+10 00dc90d4 esp=0404963c fs0=04049764
+11 00d06c9a esp=04049628 fs0=04049764
+11 00c31288 esp=04049628 fs0=04049764
+11 00d06c8c esp=04049564 fs0=040495b4
+10 005ea798 esp=04049778 fs0=ffffffff
+10 005ea798 esp=04049778 fs0=ffffffff
+20 00000000 esp=040497e0 fs0=ffffffff
+21 00000005 esp=040497e0 fs0=ffffffff
+```
