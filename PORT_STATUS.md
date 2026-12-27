@@ -914,3 +914,98 @@ inline RET 29.0871 10.0613 [3.7384, 8.2159, 12.0783]
 direct entry 17.5953 11.4918 [9.346, 10.1709, 12.6171]
 explicit locals vs restrict 29.8405 9.1648 [5.7554, 9.6083, 12.8222]
 ```
+
+### 4b.2 repair round 1 — generator only
+
+The generator now emits a second entry path for bounded bodies whose blocks have a single owner, complete internal branch targets and known fallthroughs. The size and span limits are each 512 guest bytes. The same rule applies across the image without a list of hot addresses. It expands the shared C operations with their actual operands, keeps integer registers and arithmetic flags in locals, uses labels within the body and inlines return cleanup. It preserves volatile guest accesses and the existing liveness masks. This introduces no new restrict or alignment assumptions.
+
+The original switch remains for interior entries and ineligible bodies, including explicit trap sites and atomics. Calls still go through invoke. The caller saves its registers and flags before resolving the callee, reloads them only after a normal return and propagates an unwind without writing back stale locals. The fallback preserves explicit trap logging. Guest hardware faults on arbitrary memory accesses remain outside these tests.
+
+The source audit checks each entry guard and the save and reload sequences. A separate probe links the same objects with an instrumented callee for a machine-derived push / call / ret sequence. It checks normal return and unwind propagation with stack, register and flag mutations. A second machine-derived routine makes forward overlapping copies at four byte alignments. Each load must see the previous store. Neither probe is linked into the timed benchmark. These are tests of the generated call boundary and memory semantics. No game exception handlers were bound.
+
+A session interruption left 222 completed native objects. The same round resumed using the build script's source timestamps. The recorded build time and sampled peak cover the resumed portion only. No timing estimate for the missing portion is used. The test link checks the complete object list, flags and digests. All six kernels use the regular image entry and the unchanged Stage 2 fixtures. The original comparison uses the preserved Stage 2 machine-code binary with its guest section checked against the PE.
+
+```sh
+d=.bench/4b/r1
+setsid --fork --wait prlimit --as=3221225472 bash measure/full/all.sh r1
+# Resume after interruption only
+setsid --fork --wait prlimit --as=3221225472 python3 measure/full/memory.py "$d/memory" bash measure/full/build.sh r1
+driver-wasm-port/.venv/bin/python measure/full/boundary.py r1 audit
+setsid --fork --wait prlimit --as=3221225472 driver-wasm-port/.venv/bin/python measure/full/benchmark.py r1
+setsid --fork --wait prlimit --as=3221225472 driver-wasm-port/.venv/bin/python measure/full/boundary.py r1 build
+driver-wasm-port/.venv/bin/python measure/full/audit.py r1
+setsid --fork --wait prlimit --as=3221225472 python3 measure/full/check_opt.py r1
+bash measure/full/check_boundary.sh r1
+python3 measure/full/run.py r1
+taskset -c 3 python3 -u measure/cpu/trial.py "$d/bench"
+python3 measure/full/ceiling.py r1
+```
+
+**Round 1 FAIL.** Matrix sets the ceiling at 37.0863 ms. Vector and lookup also exceed the ratio target. All snapshots matched. The Wasm binary grew to 106,293,925 bytes with the alternate-entry fallback retained.
+
+| Case | PC | Original ns | Native ns | Wasm ns | Wasm / original | Ceiling ms |
+|---|---|---:|---:|---:|---:|---:|
+| root | 0040b1c0 | 13.4156 | 26.3561 | 27.6899 | 2.064010 | 9.0004 |
+| vector | 00408f70 | 11.3992 | 43.2608 | 74.5869 | 6.543164 | 28.5325 |
+| matrix | 0040a5d0 | 40.4984 | 203.4570 | 344.4290 | 8.504756 | 37.0863 |
+| mask | 004085d0 | 6.9627 | 19.9483 | 28.2240 | 4.053583 | 17.6763 |
+| lookup | 00baee00 | 2.9304 | 14.0984 | 20.9141 | 7.137048 | 31.1222 |
+| scatter | 00bc6ec0 | 15.9731 | 43.0597 | 63.3764 | 3.967686 | 17.3017 |
+
+```text
+elapsed=28.80 peak_KiB=230988
+fused {'instructions': 1657904, 'calls': 125831, 'returns': 65978, 'fault/atomic': 109, 'external jump': 2614, 'entries': 52841, 'span': 284, 'ownership': 1176, 'external continuation': 93, 'opaque CPU access': 154, 'opaque': 1}
+elapsed=13.62 peak_KiB=126996
+native compile units 552 seconds 147.059920336
+native link seconds 2.8295163839999873 bytes 154866204
+wasm compile units 552 seconds 195.65327251600002
+wasm link seconds 0.7699151989999677 bytes 106293925
+elapsed=346.36 peak_KiB=564848
+tree peak KiB 726116
+alias probe mov eax,[esp+4] mov edx,[eax] mov [ecx+98h],edx mov edx,[eax+4] mov [ecx+9Ch],edx mov edx,[eax+8] mov [ecx+0A0h],edx mov eax,[eax+0Ch] mov [ecx+0A4h],eax ret 4
+derived boundary probe {'CALL_SITE': 4281152, 'DESTINATION': 4279456, 'RESUME': 4281159, 'ARGUMENT': 0, 'COPY_SITE': 4284912, 'MEMBER': 152}
+entry guards 52841 synchronized calls 125831 synchronized returns 65978
+root 0040b1c0 unit code0001.c
+vector 00408f70 unit code0001.c
+matrix 0040a5d0 unit code0001.c
+mask 004085d0 unit code0001.c
+lookup 00baee00 unit code0314.c
+scatter 00bc6ec0 unit code0318.c
+i686 synchronized return, unwind and four overlap alignments passed
+Wasm synchronized return, unwind and four overlap alignments passed 6
+roots with switch arm 61644 of 61644
+switch arms 2893806 largest region arms 125 verified sites {'calls': 18719, 'jumps': 1560, 'traps': 204}
+trap classes {'cpuid': 22, 'int3': 2, 'fnclex': 3, 'stmxcsr': 27, 'wait': 60, 'fnsave': 2, 'frstor': 2, 'repz ret': 1, 'ldmxcsr': 8, 'int': 16, 'fnstenv': 2, 'fldenv': 2, 'psubq': 1, 'unpcklpd': 17, 'shufpd': 3, 'emms': 8, 'rdtsc': 3, 'hlt': 1, 'mov': 1, 'pop': 1, 'pmuludq': 22}
+native objects 552 warnings 0
+wasm objects 552 warnings 0
+native startup through tests and exit ms 3.5618250000197804 peak KiB 20840 probe=1 unwind=321
+native negative 0 -4 trap source=0040810c target=00000000 reason=1
+native negative 1 -4 trap source=0040810c target=00401002 reason=1
+native negative 2 -4 trap source=004b586a target=004b586a reason=2
+native negative 3 -4 trap source=00401054 target=00404e30 reason=3
+Google Chrome 159.0.8154.112
+Chrome process tree sampled peak RSS KiB 1613932
+{"bytes":106293925,"isolated":true,"shared":134217728,"fetch_ms":155.49499999999534,"compile_ms":208.95000000001164,"instantiate_ms":5.5499999999883585,"startup_ms":370.76500000001397,"unwind":321,"probe":1,"traps":[[4227340,0,1],[4227340,4198402,1],[4937834,4937834,2],[4198484,4214320,3]]}
+entries.h 61a14080ca076f61cf7b4a25bd87df2ab7695a3f2ca4e9c26bddee4d1df358e9
+scores.json 283ef68c5c3cd0319e896906dcec2a40200463758aa7688aed648f9fefade70e
+original 82d527c391b196ffdb43439ab3af108c3fc0e954824b42a4e9af413611847188
+original .guest matches PE .text 9c9bb34d2d4fceeed015e99d196e1e5426d9a5019684f663aead4dccf371d798
+native image objects reused 552 manifest baf1d2faa8910dc7e8a353d90fd4b4901c65a8ab9971572877dc29974ac8af6e
+clang -m32 -march=i686 -msse2 -mfpmath=sse -fno-pie -isystem .bench/4b/sys/usr/include -ffp-contract=off -fno-strict-aliasing -fno-delete-null-pointer-checks -fno-math-errno -fwrapv -I.bench/mit/runtime -Imeasure/full -I.bench/4b/r1 -O2 -DFULL_IMAGE -I.bench/4b/r1/bench -c measure/cpu/bench.c -o .bench/4b/r1/bench/native.o
+.bench/4b/r1/bench/native bytes 155349772 sha256 c29422f0eff075cdbcdab9e57d23edcd8820d273fdb71a69194b3c443ac5e325
+wasm image objects reused 552 manifest 9b7117d38fe89efe83e49c9b059091c59e354e3fd6ee9411cb5de91059f24304
+driver-sf-web/boxedwine/runtime/emsdk/upstream/bin/clang --target=wasm32-unknown-emscripten --sysroot=driver-sf-web/boxedwine/runtime/emsdk/upstream/emscripten/cache/sysroot -pthread -matomics -mbulk-memory -msimd128 -ffp-contract=off -fno-strict-aliasing -fno-delete-null-pointer-checks -fno-math-errno -fwrapv -I.bench/mit/runtime -Imeasure/full -I.bench/4b/r1 -O2 -DFULL_IMAGE -I.bench/4b/r1/bench -c measure/cpu/bench.c -o .bench/4b/r1/bench/wasm.o
+.bench/4b/r1/bench/bench.wasm bytes 106295628 sha256 b8cad8a61c4978ed657d259d116afb56d932242d3fd8e988c7fbfa4d92a581d2
+emitted masks checked 427761 zero 117713 partial 109279 all 200769 call barriers 206100 trap manifest unchanged
+native 552 objects -O2 checked, poll helper ops0000.c op229
+  %9 = load volatile i32, ptr %8, align 1
+  br i1 %10, label %4, label %11, !llvm.loop !4
+wasm 552 objects -O2 checked, poll helper ops0000.c op229
+  %6 = load volatile i32, ptr %4, align 1
+  br i1 %7, label %5, label %8, !llvm.loop !2
+Google Chrome 159.0.8154.112 {'cases': 6, 'rounds': 9}
+affinity {3}
+all fixtures byte-identical 471248 bytes each, SHA256 of initial + outputs 428cb244c73ffc43cb4b64d67e098abce501b93e8320f4a790b93a433c66d3a0
+ns per 1048576 calls {'original': [[14675085, 12323073, 43231570, 6935719, 2865156, 17029070], [14067277, 11342367, 40498048, 7597087, 3913265, 14368456], [12992278, 11938795, 39768067, 7300949, 2860683, 16997018], [13657690, 11952932, 45130690, 8225887, 3454624, 16577937], [14749580, 12383833, 43192116, 7196088, 2993261, 18359416], [13736438, 10530085, 41648812, 7461735, 3804760, 17318318], [14771502, 11355924, 41739620, 7566926, 3310043, 16188229], [13374658, 11964738, 42910225, 6632504, 2924616, 15902111], [14121971, 13195485, 42465652, 6418028, 3072699, 16749056]], 'native': [[25829206, 44016774, 206204815, 18811666, 13245334, 46187867], [27636383, 48809018, 226076071, 23030372, 14792046, 46994409], [27786341, 52153889, 208231944, 22051714, 14975779, 48104990], [27886407, 46728842, 220185999, 20850344, 14783277, 45151377], [28854150, 47650643, 213499892, 23436447, 14767709, 45850168], [26669308, 43792246, 214763212, 21958736, 15200756, 42285046], [25911252, 44550831, 213340110, 20886416, 14603648, 40093597], [26276153, 44031188, 203581811, 19059516, 13026814, 42438591], [31698310, 45362221, 206246885, 20917270, 16628834, 43700340]], 'wasm': [[28270000, 95525000, 370765000, 29200000, 22010000, 67695000], [30940000, 77105000, 359130000, 31345000, 21985000, 61485000], [31275000, 75335000, 345900000, 29595000, 21205000, 66660000], [29035000, 78210000, 371275000, 31355000, 22330000, 69730000], [32905000, 86835000, 348415000, 27900000, 20030000, 64980000], [27840000, 73380000, 345860000, 30740000, 20880000, 60630000], [28790000, 74075000, 361160000, 31075000, 21930000, 65410000], [27995000, 79975000, 363525000, 28065000, 23015000, 66885000], [31870000, 80690000, 361170000, 27990000, 21705000, 66455000]]}
+slowest matrix ratio 8.504755796519973 every ratio <= 5.73 False ceiling 4.360659 projected ms 37.08633990689699 limit 25 FAIL
+```
