@@ -102,8 +102,46 @@ def generate(root,arms):
     stats['instructions']+=len(pcs)
     stats['calls']+=calls
     stats['returns']+=returns
-    return '\n'.join([f'static inline int body{root}(Thread*t){{CPU*c=&t->cpu;LR_ENTER;']+
-                     [(f'L{p}:;' if p in labels else '')+s for p,s in lines]+['}'])
+    # Leaf XMM state, including high lanes and NaN bits, stays in typed
+    # locals. No locals cross a call or a fault. Guest pointers may alias
+    # each other, but the thread-owned context is separate from guest RAM.
+    body='\n'.join((f'L{p}:;' if p in labels else '')+s for p,s in lines)
+    init=''
+    if not calls:
+        xmm=sorted(set(re.findall(r'c->xmm\[([0-7])\]',body)))
+        for j in xmm:
+            field=f'c->xmm[{j}]'
+            init+=f'__typeof__({field}) x{j}={field};'
+            body=body.replace(field,f'x{j}')
+        flush=''.join(f'c->xmm[{j}]=x{j};' for j in xmm)
+        body=body.replace('return RETURNED;',flush+'return RETURNED;')
+        stats['xmm locals']+=len(xmm)
+    qual='' if calls else 'restrict '
+    return f'static inline int body{root}(Thread*{qual}t){{CPU*c=&t->cpu;LR_ENTER;{init}\n'+body+'\n}'
+
+# Bind a direct CALL to an eligible leaf in the same translation unit.
+# Keep invoke for indirect calls, redirects and all other destinations.
+# Use the original push, checked continuation and immediate unwind exit.
+direct=re.compile(r'invoke\(t,(\d+)u,(\d+)u,(\d+)u\)')
+def bind(match):
+    src,dst,resume=map(int,match.groups())
+    if dst not in leaves:return match[0]
+    bound.add(dst)
+    stats['direct leaf calls']+=1
+    return f'enter{dst}(t,{src}u,{resume}u)'
+def entry(dst):
+    page=(dst-base)//256
+    return f"""int page{page}(Thread*);
+static inline int enter{dst}(Thread*t,U src,U resume){{
+    if(regions[{page}]!=page{page})return invoke(t,src,{dst}u,resume);
+    CPU*c=&t->cpu;
+    PUSH32(resume);
+    t->source=src;c->eip={dst}u;
+    int rc=body{dst}(t);
+    if(rc==UNWIND)return UNWIND;
+    if(rc!=RETURNED || c->eip!=resume)fault(t->source,c->eip,WRONG_RETURN);
+    return 0;
+}}"""
 def getarms(text):
     arms={}
     for line in text.splitlines():
@@ -123,19 +161,31 @@ for unit,path in enumerate(files):
     arms=getarms(text)
     if unit+1<len(files):arms.update(getarms(files[unit+1].read_text()))
     guards=collections.defaultdict(list)
-    bodies=[]
+    bodies={}
     for root in byunit[unit]:
         try:body=generate(root,arms)
         except Fallback as e:
             stats[str(e)]+=1
             continue
-        bodies.append(body)
+        bodies[root]=body
         guards[(root-base)//256].append(f'if(c->eip=={root}u)return body{root}(t);')
         print(f'{root:08x}',sizes[root],path.name,sep='\t',file=records)
+    leaves={r for r,b in bodies.items() if 'invoke(' not in b}
+    bound=set()
+    callers=[direct.sub(bind,b) for r,b in bodies.items() if r not in leaves]
+    # Keep the large alternate-entry switches out of the hot entry function.
     def add_guards(m):
-        return m[0]+''.join(guards[int(m[1])])
+        page=int(m[1])
+        if page not in guards:return m[0]
+        return (f'static int slow{page}(Thread*);\n'+m[0]+''.join(guards[page])+
+                f'return slow{page}(t);}}\nstatic __attribute__((noinline)) int slow{page}(Thread*t){{CPU*c=&t->cpu;')
     text=re.sub(r'int page(\d+)\(Thread\*t\)\{CPU\*c=&t->cpu;',add_guards,text)
-    intro='\n'.join(['#undef RG_','#define RG_(x) _r_##x',*bodies,'#undef RG_','#define RG_(x) c->x'])
+    # Match parity8 with a single population-count operation on Wasm.
+    loc=['#undef RG_','#define RG_(x) _r_##x']
+    ctx=['#undef RG_','#define RG_(x) c->x']
+    intro='\n'.join(['#define parity8(v) (!__builtin_parity((uint8_t)(v)))',
+        *loc,*(bodies[r] for r in sorted(leaves)),*ctx,
+        *(entry(r) for r in sorted(bound)),*loc,*callers,*ctx])
     path.write_text(text.replace('#include "runtime.h"','#include "runtime.h"\n'+intro,1))
     stats['entries']+=len(bodies)
 records.close()

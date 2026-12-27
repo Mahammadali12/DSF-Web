@@ -1009,3 +1009,96 @@ all fixtures byte-identical 471248 bytes each, SHA256 of initial + outputs 428cb
 ns per 1048576 calls {'original': [[14675085, 12323073, 43231570, 6935719, 2865156, 17029070], [14067277, 11342367, 40498048, 7597087, 3913265, 14368456], [12992278, 11938795, 39768067, 7300949, 2860683, 16997018], [13657690, 11952932, 45130690, 8225887, 3454624, 16577937], [14749580, 12383833, 43192116, 7196088, 2993261, 18359416], [13736438, 10530085, 41648812, 7461735, 3804760, 17318318], [14771502, 11355924, 41739620, 7566926, 3310043, 16188229], [13374658, 11964738, 42910225, 6632504, 2924616, 15902111], [14121971, 13195485, 42465652, 6418028, 3072699, 16749056]], 'native': [[25829206, 44016774, 206204815, 18811666, 13245334, 46187867], [27636383, 48809018, 226076071, 23030372, 14792046, 46994409], [27786341, 52153889, 208231944, 22051714, 14975779, 48104990], [27886407, 46728842, 220185999, 20850344, 14783277, 45151377], [28854150, 47650643, 213499892, 23436447, 14767709, 45850168], [26669308, 43792246, 214763212, 21958736, 15200756, 42285046], [25911252, 44550831, 213340110, 20886416, 14603648, 40093597], [26276153, 44031188, 203581811, 19059516, 13026814, 42438591], [31698310, 45362221, 206246885, 20917270, 16628834, 43700340]], 'wasm': [[28270000, 95525000, 370765000, 29200000, 22010000, 67695000], [30940000, 77105000, 359130000, 31345000, 21985000, 61485000], [31275000, 75335000, 345900000, 29595000, 21205000, 66660000], [29035000, 78210000, 371275000, 31355000, 22330000, 69730000], [32905000, 86835000, 348415000, 27900000, 20030000, 64980000], [27840000, 73380000, 345860000, 30740000, 20880000, 60630000], [28790000, 74075000, 361160000, 31075000, 21930000, 65410000], [27995000, 79975000, 363525000, 28065000, 23015000, 66885000], [31870000, 80690000, 361170000, 27990000, 21705000, 66455000]]}
 slowest matrix ratio 8.504755796519973 every ratio <= 5.73 False ceiling 4.360659 projected ms 37.08633990689699 limit 25 FAIL
 ```
+
+### 4b.2 repair round 2 — final permitted round
+
+The generator keeps the same entry set as round 1. It moves the fallback switch to a separate function and represents byte parity using compiler parity. For eligible functions without calls, XMM values including upper lanes stay in typed locals until return. Only the thread context in these leaf functions is restricted. This relies on valid guest addresses being separate from the host Thread allocation. Guest input, output and stack buffers can overlap each other. Calls, atomics and explicit faults never cross a live XMM cache.
+
+Eligible direct calls to a leaf in the same translation unit check its region binding and call its generated body. They push the same return address, check the returned PC and propagate unwind status. Redirects and indirect calls keep using invoke. The boundary test now selects an actual locally bound caller and overrides the callee's region in a separate test instance. It checks that the override takes effect for both return and unwind. The gate uses the unchanged 4b.1 harness and runtime, all image objects and the six original fixtures. No dispatch override or diagnostic path is used there.
+
+```sh
+d=.bench/4b/r2
+setsid --fork --wait prlimit --as=3221225472 bash measure/full/all.sh r2
+cmp .bench/4b/{r1,r2}/fused.tsv
+driver-wasm-port/.venv/bin/python measure/full/boundary.py r2 audit
+setsid --fork --wait prlimit --as=3221225472 driver-wasm-port/.venv/bin/python measure/full/benchmark.py r2
+setsid --fork --wait prlimit --as=3221225472 driver-wasm-port/.venv/bin/python measure/full/boundary.py r2 build
+driver-wasm-port/.venv/bin/python measure/full/audit.py r2
+setsid --fork --wait prlimit --as=3221225472 python3 measure/full/check_opt.py r2
+bash measure/full/check_boundary.sh r2
+python3 measure/full/run.py r2
+taskset -c 3 python3 -u measure/cpu/trial.py "$d/bench"
+python3 measure/full/ceiling.py r2
+```
+
+**4b.2 PASS on the second and final repair. Stop here.** Lookup was slowest. Its median Wasm / original ratio of 5.463407 gives 23.8241 ms at the requested 4.360659 ms ceiling. All six ratios were below 5.73. Both targets matched the original and prior Stage 2 fixture snapshots. Both passed the redirected call, unwind propagation, overlapping memory and explicit trap tests.
+
+This pass is a CPU projection from the six fixtures. Lookup has limited margin and its original baseline varied between runs. From round 1 to round 2, lookup's Wasm median decreased from 20.9141 to 18.6205 ns while its original median increased from 2.9304 to 3.4082 ns. Both affected the ratio. Mask's Wasm median increased from 28.2240 to 31.1327 ns. The final Wasm image is larger than the 4b.1 image because it retains both execution paths. No whole-game correctness or driving performance claim follows. 4b.1 remains failed. Items 3 and 4 and Stage 4c have not started.
+
+| Case | PC | Original ns | Native ns | Wasm ns | Wasm / original | Ceiling ms |
+|---|---|---:|---:|---:|---:|---:|
+| root | 0040b1c0 | 12.9640 | 27.2555 | 22.5782 | 1.741617 | 7.5946 |
+| vector | 00408f70 | 11.6358 | 27.6461 | 39.0291 | 3.354229 | 14.6266 |
+| matrix | 0040a5d0 | 39.1107 | 116.8681 | 137.3768 | 3.512508 | 15.3168 |
+| mask | 004085d0 | 7.2152 | 21.4142 | 31.1327 | 4.314882 | 18.8157 |
+| lookup | 00baee00 | 3.4082 | 13.9826 | 18.6205 | 5.463407 | 23.8241 |
+| scatter | 00bc6ec0 | 16.1389 | 42.8824 | 56.2954 | 3.488174 | 15.2107 |
+
+```text
+elapsed=26.66 peak_KiB=231080
+fused {'instructions': 1657904, 'calls': 125831, 'returns': 65978, 'xmm locals': 14813, 'fault/atomic': 109, 'external jump': 2614, 'direct leaf calls': 3998, 'entries': 52841, 'span': 284, 'ownership': 1176, 'external continuation': 93, 'opaque CPU access': 154, 'opaque': 1}
+elapsed=14.60 peak_KiB=128048
+native compile units 552 seconds 288.7612933490001
+native link seconds 1.9287828020000006 bytes 149758268
+wasm compile units 552 seconds 189.49982773299996
+wasm link seconds 0.72189328200011 bytes 104327074
+elapsed=480.96 peak_KiB=578516
+tree peak KiB 735500
+probe redirects a locally bound call True
+alias probe mov eax,[esp+4] mov edx,[eax] mov [ecx+98h],edx mov edx,[eax+4] mov [ecx+9Ch],edx mov edx,[eax+8] mov [ecx+0A0h],edx mov eax,[eax+0Ch] mov [ecx+0A4h],eax ret 4
+derived boundary probe {'CALL_SITE': 8623232, 'DESTINATION': 8614176, 'RESUME': 8623239, 'ARGUMENT': 0, 'COPY_SITE': 4284912, 'MEMBER': 152}
+entry guards 52841 synchronized calls 125831 synchronized returns 65978 locally bound 3998
+root 0040b1c0 unit code0001.c
+vector 00408f70 unit code0001.c
+matrix 0040a5d0 unit code0001.c
+mask 004085d0 unit code0001.c
+lookup 00baee00 unit code0314.c
+scatter 00bc6ec0 unit code0318.c
+i686 synchronized return, unwind and four overlap alignments passed
+Wasm synchronized return, unwind and four overlap alignments passed 6
+roots with switch arm 61644 of 61644
+switch arms 2893806 largest region arms 125 verified sites {'calls': 18719, 'jumps': 1560, 'traps': 204}
+trap classes {'cpuid': 22, 'int3': 2, 'fnclex': 3, 'stmxcsr': 27, 'wait': 60, 'fnsave': 2, 'frstor': 2, 'repz ret': 1, 'ldmxcsr': 8, 'int': 16, 'fnstenv': 2, 'fldenv': 2, 'psubq': 1, 'unpcklpd': 17, 'shufpd': 3, 'emms': 8, 'rdtsc': 3, 'hlt': 1, 'mov': 1, 'pop': 1, 'pmuludq': 22}
+native objects 552 warnings 0
+wasm objects 552 warnings 0
+native startup through tests and exit ms 3.7785550000535295 peak KiB 20832 probe=1 unwind=321
+native negative 0 -4 trap source=0040810c target=00000000 reason=1
+native negative 1 -4 trap source=0040810c target=00401002 reason=1
+native negative 2 -4 trap source=004b586a target=004b586a reason=2
+native negative 3 -4 trap source=00401054 target=00404e30 reason=3
+Google Chrome 159.0.8154.112
+Chrome process tree sampled peak RSS KiB 1588256
+{"bytes":104327074,"isolated":true,"shared":134217728,"fetch_ms":122.52499999990687,"compile_ms":192.54000000003725,"instantiate_ms":4.614999999990687,"startup_ms":320.38999999989755,"unwind":321,"probe":1,"traps":[[4227340,0,1],[4227340,4198402,1],[4937834,4937834,2],[4198484,4214320,3]]}
+entries.h 61a14080ca076f61cf7b4a25bd87df2ab7695a3f2ca4e9c26bddee4d1df358e9
+scores.json 283ef68c5c3cd0319e896906dcec2a40200463758aa7688aed648f9fefade70e
+original 82d527c391b196ffdb43439ab3af108c3fc0e954824b42a4e9af413611847188
+original .guest matches PE .text 9c9bb34d2d4fceeed015e99d196e1e5426d9a5019684f663aead4dccf371d798
+native image objects reused 552 manifest 7cd0cda654e89733dbd327ccc2f1bbadb52bdb6b48ed8b8c022500a9c36617a2
+clang -m32 -march=i686 -msse2 -mfpmath=sse -fno-pie -isystem .bench/4b/sys/usr/include -ffp-contract=off -fno-strict-aliasing -fno-delete-null-pointer-checks -fno-math-errno -fwrapv -I.bench/mit/runtime -Imeasure/full -I.bench/4b/r2 -O2 -DFULL_IMAGE -I.bench/4b/r2/bench -c measure/cpu/bench.c -o .bench/4b/r2/bench/native.o
+.bench/4b/r2/bench/native bytes 150233644 sha256 72c575351ed4c80557440c1d8ed9549f3680c41bbe5b24898c14aeca43b4b890
+wasm image objects reused 552 manifest f15a8b0e56a09b67423b09407cc9068b0f5d837bef3a6774d7e506e33d7e5387
+driver-sf-web/boxedwine/runtime/emsdk/upstream/bin/clang --target=wasm32-unknown-emscripten --sysroot=driver-sf-web/boxedwine/runtime/emsdk/upstream/emscripten/cache/sysroot -pthread -matomics -mbulk-memory -msimd128 -ffp-contract=off -fno-strict-aliasing -fno-delete-null-pointer-checks -fno-math-errno -fwrapv -I.bench/mit/runtime -Imeasure/full -I.bench/4b/r2 -O2 -DFULL_IMAGE -I.bench/4b/r2/bench -c measure/cpu/bench.c -o .bench/4b/r2/bench/wasm.o
+.bench/4b/r2/bench/bench.wasm bytes 104328777 sha256 21be735b22c14703c459e5c18e92c52857fd3feac4aaff9aa8b37b0d1d6ccbec
+emitted masks checked 427761 zero 117713 partial 109279 all 200769 call barriers 206100 trap manifest unchanged
+native 552 objects -O2 checked, poll helper ops0000.c op229
+  %9 = load volatile i32, ptr %8, align 1
+  br i1 %10, label %4, label %11, !llvm.loop !4
+wasm 552 objects -O2 checked, poll helper ops0000.c op229
+  %6 = load volatile i32, ptr %4, align 1
+  br i1 %7, label %5, label %8, !llvm.loop !2
+Google Chrome 159.0.8154.112 {'cases': 6, 'rounds': 9}
+affinity {3}
+all fixtures byte-identical 471248 bytes each, SHA256 of initial + outputs 428cb244c73ffc43cb4b64d67e098abce501b93e8320f4a790b93a433c66d3a0
+ns per 1048576 calls {'original': [[12512479, 12190353, 39001626, 7325188, 3251653, 15036251], [13312040, 11138780, 40574956, 7367070, 3229618, 15502622], [12493462, 12201016, 61536385, 15657602, 9155334, 33758341], [15125742, 12553137, 41010587, 7814105, 3573777, 17094806], [14775019, 10205763, 45063849, 7328843, 3961043, 17368058], [14849868, 12467133, 45665122, 7191618, 3882433, 16922893], [13384184, 10720722, 43426685, 7565677, 3319597, 18233473], [13593689, 12207347, 39751796, 7941680, 3188492, 16636099], [14805330, 12293493, 39572947, 7846392, 3704396, 14803514]], 'native': [[26150152, 26212986, 118527081, 20009378, 13887259, 44513280], [26190534, 30637056, 119367129, 22652487, 15042007, 43240503], [64307239, 71818025, 226633406, 24034135, 16878650, 46771161], [28300777, 28623196, 132968977, 21173412, 14856675, 44965503], [30468898, 30802090, 123370833, 21824208, 14550840, 67775869], [28579489, 29519189, 126145080, 22786547, 14661794, 47018454], [29621167, 27831722, 120237642, 23556395, 15350427, 46969717], [28624802, 28989063, 114523719, 19858571, 14203175, 42473585], [27332890, 25294989, 122545115, 22454454, 12888830, 43622656]], 'wasm': [[24275000, 40925000, 144355000, 38235000, 23355000, 93880000], [22375000, 43595000, 139680000, 32420000, 18355000, 54655000], [21195000, 38475000, 133435000, 30695000, 18245000, 56480000], [23675000, 44410000, 146195000, 32640000, 20235000, 59440000], [25085000, 41435000, 144050000, 32910000, 20355000, 58435000], [20975000, 38895000, 134940000, 30720000, 19525000, 56460000], [22090000, 37985000, 152055000, 34675000, 19160000, 59030000], [24240000, 42160000, 147190000, 32645000, 18890000, 60275000], [24020000, 40100000, 142840000, 34395000, 20285000, 60735000]]}
+slowest lookup ratio 5.463407481776283 every ratio <= 5.73 True ceiling 4.360659 projected ms 23.824057006075083 limit 25 PASS
+```
