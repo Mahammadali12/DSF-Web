@@ -1,0 +1,11 @@
+LIBRARY kernel32.dll
+EXPORTS
+GetStdHandle@4
+WriteFile@20
+GetEnvironmentVariableA@12
+QueryPerformanceCounter@4
+QueryPerformanceFrequency@4
+GetThreadTimes@20
+CreateFileA@28
+CloseHandle@4
+ExitProcess@4

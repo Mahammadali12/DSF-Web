@@ -3151,3 +3151,68 @@ a11f49ac335d6c0254dafd12b94c8fdbae9e1c864fdce36de44a5a801495d30e  models_rlgl_so
 2b2da0a469f1ecf52b71001a4c990ff2f3c62041f5553c92316628f1fa1bfb5a  msvc.zip
 42718533e4dea90fac0f88f67793f36b3cef4d2e03f66777cb1022c3c9f051b8  raylib.dll
 ```
+
+### B. Top Down Lights, Build 1 original PE smoke test — FAIL on shutdown
+
+Stopped on the first original-process failure. The initial workload completed and raylib closed the window. The program did not terminate normally. The 60-second timeout returned 124. No repair or second attempt, workload increase, discovery, map scoring, translation, frame comparison, speed gate or Build 2 followed. Neither performance gate has a result.
+
+The Win32 build links the stock raylib 5.5 DLL and a benchmark host DLL. measure/lights/prepare.py checks the upstream hash and makes an explicitly marked local modification. The host supplies a frame loop with an address-taken callback, a configurable workload and optional inspection of all active shadow vertices and RGBA screen pixels. The EXE uses masked x87 CW 027F. It has 30 raylib and three benchmark imports. The input uses SetRandomSeed(1234), scripted drags of every active light and no wall-clock FPS label. It retains the five fixed boxes, uses 3–10 pixel random extents instead of 10–100, and reserves a strip for moving lights to avoid rejecting all lights as occluded under load. Capacity is 4096 boxes and 24 lights. Only the baseline of 20 boxes and one active light ran.
+
+Wine was absent from PATH. Local signed Fedora packages supplied Wine 11 WoW64 and SysWOW64 cmd reported x86. EGL logged secondary device probe warnings. The successful OpenGL context reported Intel Iris Xe. The BENCH fields are box count, light count, capture flag, frames, thread CPU in 100 ns units, elapsed ticks and ticks per second. The 90-frame interval after 12 warmups gives 0.444444 ms CPU and 0.631928 ms wall per frame. GetThreadTimes covers the calling thread including host and driver work. The baseline is below 3 ms and is not a speed trial.
+
+The freestanding link uses /entry:main and /nodefaultlib. The disassembly shows a normal retl after CloseWindow. The main thread was already a zombie while input and graphics threads remained alive. A likely explanation is that returning from this raw entry point ended only the calling thread. The harness lacks CRT process shutdown and does not call ExitProcess on success. This diagnosis remains untested. No process was left running after timeout.
+
+Commands from the repository root, using the source and MSVC archive from step 1. The local prefix and binary outputs stay untracked.
+
+```sh
+mkdir -p .bench/lights/local .bench/lights/rpms
+(
+  cd .bench/lights
+  dnf --repo=fedora --repo=updates --setopt=metadata_expire=never download --destdir=rpms wine-core.x86_64 wine-core.i686 wine-common.noarch wine-filesystem.noarch
+  rpmkeys --checksig rpms/*.rpm
+  (cd local && for pkg in ../rpms/*{noarch,x86_64}.rpm; do rpm2cpio "$pkg" | cpio -idm --quiet; done)
+  unzip -jo ../pe/shortlist/msvc.zip '*/include/*.h' '*/lib/raylibdll.lib' '*/lib/raylib.dll' '*/LICENSE'
+  cp ../../measure/lights/wine.sh .
+  timeout 65 bash wine.sh 'C:\windows\syswow64\cmd.exe' /c 'echo %PROCESSOR_ARCHITECTURE%'
+)
+setsid --fork --wait prlimit --as=3221225472 bash measure/lights/build.sh
+cd .bench/lights
+BOXES=20 LIGHTS=1 CHECK=0 FRAMES=90 timeout 60 bash wine.sh blind/lights.exe >base.log 2>&1
+# During shutdown
+ps -T -p 13214 -o pid,tid,stat,etime,wchan:24,comm
+```
+
+Selected raw output from the build, headers, base.log, thread snapshot and disassembly
+
+```text
+461d51c21f30b7f7f8088d7e445615a831b3be78026025eef48ad341e35ac197  blind/lights.exe
+  Machine: IMAGE_FILE_MACHINE_I386 (0x14C)
+  SymbolCount: 0
+  AddressOfEntryPoint: 0x17F0
+    ExportTableRVA: 0x0
+    ExportTableSize: 0x0
+    DebugRVA: 0x0
+  Name: bench.dll
+  Name: raylib.dll
+x87 arithmetic 42 SIMD 0
+INFO:     > Renderer: Mesa Intel(R) Iris(R) Xe Graphics (TGL GT2)
+INFO:     > Version:  4.6 (Core Profile) Mesa 25.3.6
+BENCH 20 1 0 90 400000 568735 10000000
+INFO: Window closed successfully
+    PID     TID STAT     ELAPSED WCHAN                    COMMAND
+  13214   13214 Zl         00:45 -                        lights.exe
+  13214   13219 Sl         00:45 anon_pipe_read           wine_sechost_de
+  13214   13221 Sl         00:45 anon_pipe_read           wine_xinput_hid
+  13214   13222 SNl        00:45 futex_do_wait            lights.:disk$0
+  13214   13223 Sl         00:45 futex_do_wait            lights.exe:sh0
+  13214   13233 SNl        00:44 futex_do_wait            lights.:disk$0
+  13214   13234 SNl        00:44 futex_do_wait            lights:traceq0
+ 1001ae8: ff 15 80 31 00 01             calll   *0x1003180
+ 1001aee: 31 c0                         xorl    %eax, %eax
+ 1001af0: 83 c4 50                      addl    $0x50, %esp
+ 1001af3: 5e                            popl    %esi
+ 1001af4: 5f                            popl    %edi
+ 1001af5: 5b                            popl    %ebx
+ 1001af6: 5d                            popl    %ebp
+ 1001af7: c3                            retl
+```
