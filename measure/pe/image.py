@@ -35,3 +35,11 @@ with (d/'image.h').open('w') as f:
     for name,value in [('BASE',base),('SIZE',h.SizeOfImage),('ENTRY',base+h.AddressOfEntryPoint),
                        ('CODE',start),('LENGTH',len(body))]:
         print(f'#define PE_{name} {value}u',file=f)
+    print('#define REQUIRED_PCS',','.join(str(v)+'u' for v in [*exports,*cases]),file=f)
+    print('#define INDIRECT_SITE',call.ip,file=f)
+    print('#define JUMP_SITE',jump.ip,file=f)
+    print('#define SHADER_A',next(a for a,n in exports.items() if n=='opaque'),file=f)
+    print('#define SHADER_B',next(a for a,n in exports.items() if n=='blend'),file=f)
+# Omit executable bytes entirely in the module's memory initialization.
+(d/'memory.bin').write_bytes(bytes(text.VirtualAddress+len(body))+image[text.VirtualAddress+len(body):])
+(d/'base').write_text(str(base))

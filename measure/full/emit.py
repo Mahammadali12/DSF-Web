@@ -8,10 +8,11 @@ from iced_x86 import Decoder, FlowControl as F
 out=Path(sys.argv[1])
 sample=out.name.startswith('sample')
 out.mkdir(parents=True,exist_ok=True)
-standalone=sys.argv[2:3]==['--raw']
-baseline_x87=standalone and sys.argv[4:]==['--mit-x87']
+standalone=sys.argv[2:3] in (['--raw'],['--pe'])
+baseline_x87=sys.argv[2:3]==['--raw'] and sys.argv[4:]==['--mit-x87']
 if standalone:
-    import raw
+    if sys.argv[2]=='--pe':import flatpe as raw
+    else:import raw
     lo,data,marks,_=raw.read(sys.argv[3])
     L=lift.RawLifter(data,lo,comments=False)
 else:

@@ -2698,3 +2698,44 @@ call 010013b8 switch 0100116b 01001172 01001197 01001183 01001190 0100117a 01001
 027f 96 1234 e84971af 1dd39f1d
 original identical across 3 rounds, 2 threads
 ```
+
+## Standalone PE 2 — whole-image translation
+
+The standalone PE frontend covers all 1,362 virtual bytes of executable code, including alignment NOPs, and loads the non-code image at its preferred addresses. Every instruction has a router entry. Seven exports also have fused bodies. The indirect jump in palette stays in the router. No generated C or Wasm was edited. The native harness protects the original code with PROT_NONE. Wasm receives no executable bytes. Both lifts use the same per-worker entry and target assertions and check ESP, x87 stack balance and restored control word on return. Each lane has a private guest stack. In Node, two worker instances share one memory with separate Wasm stacks and disjoint scene arrays.
+
+All 48 worker checksums per lift matched the original. Every run entered all eight functions and all eight case destinations. The single indirect call dispatched to both shader exports and the single indirect jump dispatched to the eight table targets. Any other destination at those sites traps. No unresolved transfers in these runs.
+
+### Executable assumptions in this generation pipeline
+
+* In measure/full/emit.py the default branch fixes the executable name, checks a Stage 4a scan hash, selects the PE lifter's .text, disables the upstream relocation override, takes instruction boundaries from .bench/4a/map.bin and checks indirect site counts against its TSV files. The output name prefix sample also selects partial generation. The standalone output uses lift.
+* In measure/full/fuse.py the default branch opens that same named image, assumes one executable section and uses the matching map.bin, functions.tsv and blocks.tsv for addresses, ownership, indirect jumps and sizes. The shared router uses aligned 256-byte pages, 100 pages per unit and 32-bit flat addresses. The 512-byte fusion limit is a size policy. Neither flag liveness nor the x87 emitter needs a program-specific PC.
+* Upstream MIT tools/lift.py defaults raw input to 00401000, expects a named .text for its PE reader, consults retpast.txt, recognizes a specific float-to-integer helper at 0075bed4, and enables tools/split_reloc.py address and instruction-site rewrites at image base 00400000. Those rewrites target settings, rendering, player arrays and port tables. The new path passes the actual VA to RawLifter, which has no IB and an empty return exception set. Our emitter handles calls. No upstream PE discovery, split rewrites or helper inlining is used. The raw test frontend in measure/full/raw.py separately assumes base 10000 and straight-line RET-delimited functions.
+* The default build and validation scripts are separate from the new PE path. measure/discovery/{scan.py,check.py,run.sh} supply the original named image's map. measure/full/{gen.sh,all.sh,build.sh,compile.py} select the fixed workspace layout, probe generator, CPU profile and/or probe runtime. probes.py selects actual entries, byte patterns, holes and traps from that image. runtime.c and run.py exercise its generated probe.h. account.py, audit.py, project.py and check_opt.py use the corresponding image, discovery data, previous trap list or polling pattern. boundary.py, benchmark.py and isolate.py read that image for call or benchmark fixtures. ceiling.py, repeat.py, compare.py and isolate_run.py use the related fixed benchmark artifacts. measure/sites/{match.py,check.py} depend on the original executable and site data. None of these default image workflows was run.
+* measure/full/flatpe.py is intentionally limited to controlled fixed i386 PE fixtures with one aligned, fully decodable code section, exported function starts, separate data and no imports, delayed imports, relocations or TLS. Export spans only guide optional fusion. It is not a discovery algorithm for arbitrary stripped binaries. measure/pe/image.py, dispatch.c, host.c and workers.js contain the fixture-specific ABI, one jump table, two shader targets, counts, two lanes and address-space layout. Addresses come from the fixture, with linker and stack placement chosen by makepe.sh, build.py and workers.js.
+
+```sh
+bash measure/pe/makepe.sh
+bash measure/pe/generate.sh
+setsid --fork --wait prlimit --as=3221225472 python3 measure/pe/build.py
+python3 measure/pe/check.py
+```
+
+```text
+PE code 1362 bytes 499 instructions 8 exports
+liveness rounds 3 opaque boundaries 22 direct branches 19 arithmetic writers 90 defined bits 501 dead defined bits 386
+shard 0 Counter({'guest bytes': 1362, 'instructions': 499, 'indirect jumps': 1, 'indirect calls': 1})
+TOTAL {'instructions': 499, 'guest bytes': 1362, 'indirect jumps': 1, 'indirect calls': 1} regions 6 helpers 239 sources 3
+PE code 1362 bytes 499 instructions 8 exports
+fused {'instructions': 417, 'calls': 6, 'returns': 7, 'xmm locals': 0, 'opaque': 1, 'direct leaf calls': 3, 'entries': 7}
+pc	bytes	assembly	reason
+entry	bytes	unit
+01001000	163	code0000.c
+010010b0	173	code0000.c
+010011c0	5	code0000.c
+010011d0	15	code0000.c
+010011e0	492	code0000.c
+010013d0	180	code0000.c
+01001490	194	code0000.c
+native 48 worker checksums matched, 8/8 entries and 8/8 switch targets per worker
+wasm 48 worker checksums matched, 8/8 entries and 8/8 switch targets per worker
+```

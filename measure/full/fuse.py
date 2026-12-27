@@ -9,8 +9,9 @@ from iced_x86 import Decoder, FlowControl as F, Mnemonic as M
 import pefile
 
 out=Path(sys.argv[1])
-if sys.argv[2:3]==['--raw']:
-    import raw
+if sys.argv[2:3] in (['--raw'],['--pe']):
+    if sys.argv[2]=='--pe':import flatpe as raw
+    else:import raw
     base,data,marks,blocks=raw.read(sys.argv[3])
     sizes={pc:end-pc for pc,[(start,end)] in blocks.items() if end-pc<=512}
     decoder=Decoder(32,data,ip=base)
@@ -166,6 +167,8 @@ def generate(root,arms):
         flush=''.join(f'c->xmm[{j}]=x{j};' for j in xmm)
         body=body.replace('return RETURNED;',flush+'return RETURNED;')
         stats['xmm locals']+=len(xmm)
+    if sys.argv[2:3]==['--pe']:
+        init=f'\n#ifdef TRACE_ENTRY\nTRACE_ENTRY(t,{root}u);\n#endif\n'+init
     qual='' if calls else 'restrict '
     return f'static inline int body{root}(Thread*{qual}t){{CPU*c=&t->cpu;LR_ENTER;{init}\n'+body+'\n}'
 
