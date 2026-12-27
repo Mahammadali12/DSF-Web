@@ -2,21 +2,28 @@
 Share identical expressions across sites by parameterizing large constants."""
 import collections,hashlib,re,sys
 from pathlib import Path
-import lift,pefile,liveness
+import lift,pefile,liveness,x87
 from iced_x86 import Decoder, FlowControl as F
 
 out=Path(sys.argv[1])
 sample=out.name.startswith('sample')
 out.mkdir(parents=True,exist_ok=True)
-a=Path('.bench/4a')
-exe=Path('Driver.exe')
-assert hashlib.sha256(exe.read_bytes()).hexdigest() in (a/'scan.log').read_text()
-L=lift.Lifter(str(exe))
-lift.split_operand=lambda v,*args,**kw:f'0x{v&0xffffffff:x}u'
-lo=L.TVA
-marks=(a/'map.bin').read_bytes()
-assert len(marks)==L.TSZ and not lo%256
-data=L.TDATA
+standalone=sys.argv[2:3]==['--raw']
+baseline_x87=standalone and sys.argv[4:]==['--mit-x87']
+if standalone:
+    import raw
+    lo,data,marks,_=raw.read(sys.argv[3])
+    L=lift.RawLifter(data,lo,comments=False)
+else:
+    a=Path('.bench/4a')
+    exe=Path('Driver.exe')
+    assert hashlib.sha256(exe.read_bytes()).hexdigest() in (a/'scan.log').read_text()
+    L=lift.Lifter(str(exe))
+    lift.split_operand=lambda v,*args,**kw:f'0x{v&0xffffffff:x}u'
+    lo=L.TVA
+    marks=(a/'map.bin').read_bytes()
+    assert len(marks)==L.TSZ and not lo%256
+    data=L.TDATA
 assert lift.F_ALL==liveness.ALL
 live=liveness.analyze(data,marks,lo)
 (out/"live.bin").write_bytes(live)
@@ -73,7 +80,9 @@ def translate(pc,raw):
     if i is None or i.size!=len(raw):raise lift.Unsupported('decoder mismatch')
     m=i.mnemonic
     if m in ('nop','pause','fnop') or m.startswith('prefetch'):return None,';',False
-    if m.startswith('lock ') or (m=='xchg' and any(x.type==lift.X86_OP_MEM for x in i.operands)):
+    fp=x87.lower(L,i) if m.startswith('f') and not baseline_x87 else None
+    if fp is not None:code=fp
+    elif m.startswith('lock ') or (m=='xchg' and any(x.type==lift.X86_OP_MEM for x in i.operands)):
         code=atomic(i)
     elif m=='movmskps':
         src=i.operands[1].reg-lift.X86_REG_XMM0
@@ -203,7 +212,7 @@ with (out/'table.c').open('w') as file:
     print(f'unsigned first={lo}u, count={len(allpages)}u;\nEntry regions[{len(allpages)}]={{',file=file)
     for page,name in pages.items():print(f'[{page}]={name},',file=file)
     print('};',file=file)
-if not sample:
+if not sample and not standalone:
     assert stats['instructions']==sum(0<n<=15 for n in marks)
     for key in ('indirect jumps','indirect calls'):
         assert stats[key]==sum(1 for _ in open(a/(key.replace(' ','_')+'.tsv')))-1

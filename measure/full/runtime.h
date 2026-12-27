@@ -25,6 +25,7 @@ typedef unsigned U;
 typedef struct Scope Scope;
 typedef struct {
     CPU cpu;
+    int x87_exp[8];
     U source;
     Scope *chain,*destination;
     U reason,value,cleaned,mxcsr_delta;
@@ -42,3 +43,5 @@ void query_cpu(Thread*,U);
 void store_mxcsr(Thread*,U);
 void load_mxcsr(Thread*,U,U);
 void wait_x87(Thread*,U);
+
+#include "x87.h"

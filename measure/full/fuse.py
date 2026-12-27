@@ -9,22 +9,29 @@ from iced_x86 import Decoder, FlowControl as F
 import pefile
 
 out=Path(sys.argv[1])
-a=Path('.bench/4a')
-pe=pefile.PE('Driver.exe',fast_load=True)
-section,=[s for s in pe.sections if s.Characteristics&0x20000000]
-base=pe.OPTIONAL_HEADER.ImageBase+section.VirtualAddress
-marks=(a/'map.bin').read_bytes()
-decoder=Decoder(32,section.get_data(),ip=base)
-stats=collections.Counter()
-def rows(name):
-    with (a/(name+'.tsv')).open() as f:yield from csv.DictReader(f,delimiter='\t')
-sizes={int(r['entry'],16):int(r['reachableBytes']) for r in rows('functions')
-       if int(r['reachableBytes'])<=512 and not int(r['indirectJumps'])}
-blocks=collections.defaultdict(list)
-for r in rows('blocks'):
-    if ',' in r['owners'] or not r['owners']:continue
-    root=int(r['owners'],16)
-    if root in sizes:blocks[root].append((int(r['start'],16),int(r['endExclusive'],16)))
+if sys.argv[2:3]==['--raw']:
+    import raw
+    base,data,marks,blocks=raw.read(sys.argv[3])
+    sizes={pc:end-pc for pc,[(start,end)] in blocks.items() if end-pc<=512}
+    decoder=Decoder(32,data,ip=base)
+    stats=collections.Counter()
+else:
+    a=Path('.bench/4a')
+    pe=pefile.PE('Driver.exe',fast_load=True)
+    section,=[s for s in pe.sections if s.Characteristics&0x20000000]
+    base=pe.OPTIONAL_HEADER.ImageBase+section.VirtualAddress
+    marks=(a/'map.bin').read_bytes()
+    decoder=Decoder(32,section.get_data(),ip=base)
+    stats=collections.Counter()
+    def rows(name):
+        with (a/(name+'.tsv')).open() as f:yield from csv.DictReader(f,delimiter='\t')
+    sizes={int(r['entry'],16):int(r['reachableBytes']) for r in rows('functions')
+           if int(r['reachableBytes'])<=512 and not int(r['indirectJumps'])}
+    blocks=collections.defaultdict(list)
+    for r in rows('blocks'):
+        if ',' in r['owners'] or not r['owners']:continue
+        root=int(r['owners'],16)
+        if root in sizes:blocks[root].append((int(r['start'],16),int(r['endExclusive'],16)))
 # Reconstitute the unparameterized C from the shared operation definitions.
 ops={}
 for f in out.glob('ops*.c'):

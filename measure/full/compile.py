@@ -16,6 +16,7 @@ def run(cmd,log):
         if sp.call(cmd,stdout=f,stderr=f):
             print(log,log.read_text()[-1100:],flush=True)
             raise RuntimeError(log)
+headers=max((src/h).stat().st_mtime for h in ('runtime.h','scope.h','x87.h'))
 for arch,cc in [('native',native),('wasm',wasm)]:
     path=d/arch
     path.mkdir(exist_ok=True)
@@ -23,7 +24,7 @@ for arch,cc in [('native',native),('wasm',wasm)]:
     if 'units' not in sys.argv:units.extend([src/'runtime.c',src/'unwind.c'])
     def build(f):
         obj=path/(f.stem+'.o')
-        if not obj.exists() or obj.stat().st_mtime<max(f.stat().st_mtime,(src/'runtime.h').stat().st_mtime):
+        if not obj.exists() or obj.stat().st_mtime<max(f.stat().st_mtime,headers):
             opt='-O2'
             run(cc+common+[opt,'-c',str(f),'-o',str(obj)],obj.with_suffix('.log'))
         return str(obj)

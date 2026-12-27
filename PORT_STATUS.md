@@ -1801,3 +1801,171 @@ c434a908c184620a91026319fa5fbc27a4ec522b23923985be7bbf0403a8b16d  .bench/d1/nati
 c434a908c184620a91026319fa5fbc27a4ec522b23923985be7bbf0403a8b16d  .bench/d2/native-port/peloader
 c434a908c184620a91026319fa5fbc27a4ec522b23923985be7bbf0403a8b16d  .bench/d3/native-port/peloader
 ```
+
+## Standalone x87 correction after D
+
+**PASS for the standalone CW 027F suite. Stage 4c remains FAILED.** No application image, application fixtures or native loader used. Changing the generator and per-thread state invalidates prior verification for a future build. No gate change.
+
+The real i386 oracle, native lift and Node Wasm produced byte-identical traces for 12,322 records, including the full 16-bit status at each checkpoint and all result bits. No masked comparisons, NaN substitutions or tolerances. Each target previously mismatched 11,127 records. After FNCLEX the clean zero/negative pair ends at 0005. A preceding inexact square root supplies the precision bit. With that seed the sequence is 0020 → 0024 → 0025. A separate call-boundary replay imports only the incoming status measured after the seed. The original generator stayed at 0020 through both calls. The fixed lift also produces the correct sequence from a clean start without importing any hardware state.
+
+**Scope.** Input bit patterns cover both signs of zero, negative numbers, infinities, quiet and signaling NaNs, subnormals, exact and inexact results, extreme exponents, rounding boundaries and deterministic random operands. The generator handles memory and register forms of division, reverse division, popping variants, square root, FLD, stack copies and swaps, and binary32/64 storage. It retains a separate exponent per x87 slot when a 53-bit result is outside binary64 range. Exact significand products determine precision and rounding direction. Stores round to nearest even, including underflow detection at the precision boundary. Remaining limits include modes other than the requested 53-bit nearest mode, unmasked exception delivery, 80-bit memory operands and unrelated x87 operations. Extended values going into unsupported ordinary-double consumers and results outside the implemented extended normal exponent range trap. No claim of general x87 emulation.
+
+**Reproduce from the workspace root** with the existing pinned MIT checkout, multilib headers and Wasm SDK. The raw frontend accepts straight-line functions separated by RET. The baseline selects the original MIT instruction emission for raw tests and reads the pre-fix runtime header from commit 50cc9fc. Both routes use the same object bytes and optimization settings. The oracle links hand-written standalone assembly with a -m32 C harness. The harness passes raw integers and reads raw memory. The build checks for relocations, disassembles the linked probe region, compares every byte to the raw input and rejects SSE instructions there. Generated code, binaries and complete traces stay local under .bench/x87.
+
+```sh
+bash measure/x87/run.sh > .bench/x87/final.log 2>&1
+cat .bench/x87/final.log
+grep -m1 'model name' /proc/cpuinfo
+node --version
+clang --version | head -1
+sed -n '/<reset87>:/,/^$/p; /<div64>:/,/^$/p; /<reverse64>:/,/^$/p; /<reciprocal64>:/,/^$/p' .bench/x87/hardware/linked.asm
+grep -E '^(wide_ratio large/denormal|wide_double_div large/denormal|clear87 final|narrow tininess|narrow normal_0_0)' .bench/x87/hardware/oracle.txt
+```
+
+The log order is hardware, before, after. Each trace row gives function, label, operand bits, result bits and five 16-bit checkpoint slots. Unused slots are zero. The reset probe also checks FNSTCW. Raw timing rows give operation count, five elapsed times in ns and median ns per arithmetic operation. The chain bodies execute 32 dependent operations per call, warmed up for 20,000 calls and timed for 100,000 calls per sample on CPU 3. Input is 2 with memory divisor or reverse numerator 3. Times include dispatch, load, store and observation overhead. The generic chain observes status inside the function. The fast body has a separate status observer on return. Arithmetic is substantially slower with the corrected flags. Full raw data follows.
+
+```text
+text bytes 962 functions 28 SHA256 9ce738ee25ba5c73f1c04a146f52acfe07dc5183f9ce3dbbd9312fd79ac8f2e1
+linked ELF32 bytes identical, no SSE in probes
+oracle records 12322
+clear87 clean:clear 0000000000000000 0000000000000000 0000000000000000 0000 0000 0000 0000 0000
+reciprocal64 clean:zero 0000000000000000 0000000000000000 7ff0000000000000 3800 3800 3000 3804 0004
+reciprocal64 clean:negative bff0000000000000 0000000000000000 fff8000000000000 3804 3805 3005 3805 0005
+clear87 sticky:clear 0000000000000000 0000000000000000 0000000000000000 0000 0000 0000 0000 0000
+sqrt64 sticky:seed 4000000000000000 0000000000000000 3ff6a09e667f3bcd 3800 0000 0000 3a20 0020
+reciprocal64 sticky:zero 0000000000000000 0000000000000000 7ff0000000000000 3820 3820 3020 3824 0024
+reciprocal64 sticky:negative bff0000000000000 0000000000000000 fff8000000000000 3824 3825 3025 3825 0025
+liveness rounds 1 opaque boundaries 28 direct branches 0 arithmetic writers 0 defined bits 0 dead defined bits 0
+shard 0 Counter({'guest bytes': 962, 'instructions': 386})
+TOTAL {'instructions': 386, 'guest bytes': 962} regions 4 helpers 27 sources 3
+fused {'opaque CPU access': 24, 'instructions': 113, 'calls': 0, 'returns': 4, 'xmm locals': 0, 'entries': 4}
+text bytes 962 functions 28 SHA256 9ce738ee25ba5c73f1c04a146f52acfe07dc5183f9ce3dbbd9312fd79ac8f2e1
+native records 12322
+clear87 clean:clear 0000000000000000 0000000000000000 0000000000000000 0000 0000 0000 0000 0000
+reciprocal64 clean:zero 0000000000000000 0000000000000000 7ff0000000000000 3800 3800 3000 3800 0000
+reciprocal64 clean:negative bff0000000000000 0000000000000000 fff8000000000000 3800 3800 3000 3800 0000
+clear87 sticky:clear 0000000000000000 0000000000000000 0000000000000000 0000 0000 0000 0000 0000
+sqrt64 sticky:seed 4000000000000000 0000000000000000 3ff6a09e667f3bcd 3800 0000 0000 3800 0000
+reciprocal64 sticky:zero 0000000000000000 0000000000000000 7ff0000000000000 3800 3800 3000 3800 0000
+reciprocal64 sticky:negative bff0000000000000 0000000000000000 fff8000000000000 3800 3800 3000 3800 0000
+native mismatches 11127 result 299 status 11126
+{'reciprocal32': 1038, 'sqrt32': 1036, 'load32': 5, 'div32': 1242, 'reverse32': 1242, 'popdiv32': 221, 'revreg32': 221, 'reciprocal64': 1042, 'sqrt64': 1037, 'load64': 5, 'div64': 1245, 'reverse64': 1245, 'popdiv64': 224, 'revreg64': 224, 'wide_sqrt': 7, 'wide_ratio': 6, 'wide_double_div': 6, 'narrow': 1063, 'fast_mix': 14, 'chain_root': 1, 'chain_div': 1, 'fast_root': 1, 'fast_div': 1}
+transferred hardware FSW 0020 then zero/negative ['7ff0000000000000 3820 3820 3020 3820 0020', 'fff8000000000000 3820 3820 3020 3820 0020']
+chain_root 3200000 20768319 20288505 20360116 20442124 20017861 median_ns/op 6.3625
+chain_div 3200000 12881361 12754567 12418768 12902967 12622305 median_ns/op 3.9858
+chain_rev 3200000 12789630 12919541 12791833 12939896 12713374 median_ns/op 3.9974
+fast_root 3200000 16920123 16909685 16849711 16643717 16781936 median_ns/op 5.2655
+fast_div 3200000 6644897 6618054 6400687 6717549 6460534 median_ns/op 2.0681
+fast_rev 3200000 6671006 6434412 6334333 6805417 6306679 median_ns/op 2.0108
+wasm records 12322
+clear87 clean:clear 0000000000000000 0000000000000000 0000000000000000 0000 0000 0000 0000 0000
+reciprocal64 clean:zero 0000000000000000 0000000000000000 7ff0000000000000 3800 3800 3000 3800 0000
+reciprocal64 clean:negative bff0000000000000 0000000000000000 fff8000000000000 3800 3800 3000 3800 0000
+clear87 sticky:clear 0000000000000000 0000000000000000 0000000000000000 0000 0000 0000 0000 0000
+sqrt64 sticky:seed 4000000000000000 0000000000000000 3ff6a09e667f3bcd 3800 0000 0000 3800 0000
+reciprocal64 sticky:zero 0000000000000000 0000000000000000 7ff0000000000000 3800 3800 3000 3800 0000
+reciprocal64 sticky:negative bff0000000000000 0000000000000000 fff8000000000000 3800 3800 3000 3800 0000
+wasm mismatches 11127 result 299 status 11126
+{'reciprocal32': 1038, 'sqrt32': 1036, 'load32': 5, 'div32': 1242, 'reverse32': 1242, 'popdiv32': 221, 'revreg32': 221, 'reciprocal64': 1042, 'sqrt64': 1037, 'load64': 5, 'div64': 1245, 'reverse64': 1245, 'popdiv64': 224, 'revreg64': 224, 'wide_sqrt': 7, 'wide_ratio': 6, 'wide_double_div': 6, 'narrow': 1063, 'fast_mix': 14, 'chain_root': 1, 'chain_div': 1, 'fast_root': 1, 'fast_div': 1}
+transferred hardware FSW 0020 then zero/negative ['7ff0000000000000 3820 3820 3020 3820 0020', 'fff8000000000000 3820 3820 3020 3820 0020']
+chain_root 3200000 19876970 18899044 18607469 18519457 18439321 median_ns/op 5.8148
+chain_div 3200000 15832814 14588740 14626506 14592358 14460714 median_ns/op 4.5601
+chain_rev 3200000 16669739 15747414 16793294 16927275 15886065 median_ns/op 5.2093
+fast_root 3200000 14132709 15661101 14500243 14225595 14261145 median_ns/op 4.4566
+fast_div 3200000 7715052 7586047 7407542 7832029 7353016 median_ns/op 2.3706
+fast_rev 3200000 7996971 7655354 7109118 7090911 8191059 median_ns/op 2.3923
+liveness rounds 1 opaque boundaries 28 direct branches 0 arithmetic writers 0 defined bits 0 dead defined bits 0
+shard 0 Counter({'guest bytes': 962, 'instructions': 386})
+TOTAL {'instructions': 386, 'guest bytes': 962} regions 4 helpers 27 sources 3
+fused {'opaque CPU access': 24, 'instructions': 113, 'calls': 0, 'returns': 4, 'xmm locals': 0, 'entries': 4}
+text bytes 962 functions 28 SHA256 9ce738ee25ba5c73f1c04a146f52acfe07dc5183f9ce3dbbd9312fd79ac8f2e1
+native records 12322
+clear87 clean:clear 0000000000000000 0000000000000000 0000000000000000 0000 0000 0000 0000 0000
+reciprocal64 clean:zero 0000000000000000 0000000000000000 7ff0000000000000 3800 3800 3000 3804 0004
+reciprocal64 clean:negative bff0000000000000 0000000000000000 fff8000000000000 3804 3805 3005 3805 0005
+clear87 sticky:clear 0000000000000000 0000000000000000 0000000000000000 0000 0000 0000 0000 0000
+sqrt64 sticky:seed 4000000000000000 0000000000000000 3ff6a09e667f3bcd 3800 0000 0000 3a20 0020
+reciprocal64 sticky:zero 0000000000000000 0000000000000000 7ff0000000000000 3820 3820 3020 3824 0024
+reciprocal64 sticky:negative bff0000000000000 0000000000000000 fff8000000000000 3824 3825 3025 3825 0025
+native mismatches 0 result 0 status 0
+{}
+transferred hardware FSW 0020 then zero/negative ['7ff0000000000000 3820 3820 3020 3824 0024', 'fff8000000000000 3824 3825 3025 3825 0025']
+chain_root 3200000 53526049 52961526 53827747 53242019 52821169 median_ns/op 16.6381
+chain_div 3200000 107480907 108739646 108446740 107404123 106662352 median_ns/op 33.5878
+chain_rev 3200000 109326980 106304483 107878730 108161288 107857184 median_ns/op 33.7121
+fast_root 3200000 52240549 52646360 51992600 52901645 52328936 median_ns/op 16.3528
+fast_div 3200000 102168872 102336836 102838082 103903252 102446993 median_ns/op 32.0147
+fast_rev 3200000 102619024 100252306 103748891 101138187 101449515 median_ns/op 31.703
+wasm records 12322
+clear87 clean:clear 0000000000000000 0000000000000000 0000000000000000 0000 0000 0000 0000 0000
+reciprocal64 clean:zero 0000000000000000 0000000000000000 7ff0000000000000 3800 3800 3000 3804 0004
+reciprocal64 clean:negative bff0000000000000 0000000000000000 fff8000000000000 3804 3805 3005 3805 0005
+clear87 sticky:clear 0000000000000000 0000000000000000 0000000000000000 0000 0000 0000 0000 0000
+sqrt64 sticky:seed 4000000000000000 0000000000000000 3ff6a09e667f3bcd 3800 0000 0000 3a20 0020
+reciprocal64 sticky:zero 0000000000000000 0000000000000000 7ff0000000000000 3820 3820 3020 3824 0024
+reciprocal64 sticky:negative bff0000000000000 0000000000000000 fff8000000000000 3824 3825 3025 3825 0025
+wasm mismatches 0 result 0 status 0
+{}
+transferred hardware FSW 0020 then zero/negative ['7ff0000000000000 3820 3820 3020 3824 0024', 'fff8000000000000 3824 3825 3025 3825 0025']
+chain_root 3200000 43261078 40620391 41031180 42253551 42097934 median_ns/op 13.1556
+chain_div 3200000 101853578 102065598 100799417 100945398 101110659 median_ns/op 31.5971
+chain_rev 3200000 101815758 100316990 100527810 100511225 102741660 median_ns/op 31.4149
+fast_root 3200000 42078420 42253032 42106673 42288576 41382106 median_ns/op 13.1583
+fast_div 3200000 94647263 94087232 94710824 94949899 94373943 median_ns/op 29.5773
+fast_rev 3200000 94724096 92174556 93493214 91576824 92782941 median_ns/op 28.9947
+c0cf9b13a31104517711fe53715dcc00a3c9df7f275826def4f3db598fcdf07b  .bench/x87/hardware/oracle.txt
+c0cf9b13a31104517711fe53715dcc00a3c9df7f275826def4f3db598fcdf07b  .bench/x87/after/native.txt
+c0cf9b13a31104517711fe53715dcc00a3c9df7f275826def4f3db598fcdf07b  .bench/x87/after/wasm.txt
+model name	: 11th Gen Intel(R) Core(TM) i5-1135G7 @ 2.40GHz
+v24.22.3
+clang version 21.1.8 (Fedora 21.1.8-6.fc43)
+08049e36 <reset87>:
+ 8049e36:	db e3                	fninit
+ 8049e38:	d9 28                	fldcw  WORD PTR [eax]
+ 8049e3a:	db e2                	fnclex
+ 8049e3c:	d9 7a 08             	fnstcw WORD PTR [edx+0x8]
+ 8049e3f:	dd 7a 10             	fnstsw WORD PTR [edx+0x10]
+ 8049e42:	c3                   	ret
+
+08049ef2 <div64>:
+ 8049ef2:	dd 00                	fld    QWORD PTR [eax]
+ 8049ef4:	dd 7a 08             	fnstsw WORD PTR [edx+0x8]
+ 8049ef7:	dc 70 08             	fdiv   QWORD PTR [eax+0x8]
+ 8049efa:	dd 7a 0e             	fnstsw WORD PTR [edx+0xe]
+ 8049efd:	dd 1a                	fstp   QWORD PTR [edx]
+ 8049eff:	dd 7a 10             	fnstsw WORD PTR [edx+0x10]
+ 8049f02:	c3                   	ret
+
+08049f03 <reverse64>:
+ 8049f03:	dd 00                	fld    QWORD PTR [eax]
+ 8049f05:	dd 7a 08             	fnstsw WORD PTR [edx+0x8]
+ 8049f08:	dc 78 08             	fdivr  QWORD PTR [eax+0x8]
+ 8049f0b:	dd 7a 0e             	fnstsw WORD PTR [edx+0xe]
+ 8049f0e:	dd 1a                	fstp   QWORD PTR [edx]
+ 8049f10:	dd 7a 10             	fnstsw WORD PTR [edx+0x10]
+ 8049f13:	c3                   	ret
+
+08049f14 <reciprocal64>:
+ 8049f14:	dd 00                	fld    QWORD PTR [eax]
+ 8049f16:	dd 7a 08             	fnstsw WORD PTR [edx+0x8]
+ 8049f19:	d9 fa                	fsqrt
+ 8049f1b:	dd 7a 0a             	fnstsw WORD PTR [edx+0xa]
+ 8049f1e:	d9 e8                	fld1
+ 8049f20:	dd 7a 0c             	fnstsw WORD PTR [edx+0xc]
+ 8049f23:	de f1                	fdivrp st(1),st
+ 8049f25:	dd 7a 0e             	fnstsw WORD PTR [edx+0xe]
+ 8049f28:	dd 1a                	fstp   QWORD PTR [edx]
+ 8049f2a:	dd 7a 10             	fnstsw WORD PTR [edx+0x10]
+ 8049f2d:	c3                   	ret
+
+wide_ratio large/denormal 7fefffffffffffff 0000000000000001 3ff0000000000000 3800 3802 3002 3802 0002
+wide_double_div large/denormal 7fefffffffffffff 0000000000000001 7ff0000000000000 3800 3802 0000 3802 022a
+narrow normal_0_0 380fffffe0000000 0000000000000000 0000000000800000 3800 0000 0000 3800 0230
+narrow tininess_-1_0 380fffffefffffff 0000000000000000 0000000000800000 3800 0000 0000 3800 0230
+narrow tininess_-1_1 b80fffffefffffff 0000000000000000 0000000080800000 3800 0000 0000 3800 0230
+narrow tininess_0_0 380ffffff0000000 0000000000000000 0000000000800000 3800 0000 0000 3800 0220
+narrow tininess_0_1 b80ffffff0000000 0000000000000000 0000000080800000 3800 0000 0000 3800 0220
+narrow tininess_1_0 380ffffff0000001 0000000000000000 0000000000800000 3800 0000 0000 3800 0220
+narrow tininess_1_1 b80ffffff0000001 0000000000000000 0000000080800000 3800 0000 0000 3800 0220
+clear87 final:after 0000000000000000 0000000000000000 0000000000000000 0000 0000 0000 0000 0000
+```
