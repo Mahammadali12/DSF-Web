@@ -1,0 +1,16 @@
+commit 24f3eda454a45b0df7ff3a2badd0077efe6cea28 measure/full 2d73a551c4110b1b9ea9a313059fd5d59277cec6 external lift.py sha256 9dd75a004caf01ce49ef1abc856b31cbb62893a07895254c12015acb47b5dd78
+xaos.exe: OK
+Generating first
++ '/home/maqa/Driver - San Francisco/driver-wasm-port/.venv/bin/python' '/home/maqa/Driver - San Francisco/.bench/xaos/frozen/measure/full/emit.py' ../first --pe xaos.exe
+Traceback (most recent call last):
+  File "/home/maqa/Driver - San Francisco/.bench/xaos/frozen/measure/full/emit.py", line 16, in <module>
+    lo,data,marks,_=raw.read(sys.argv[3])
+                    ~~~~~~~~^^^^^^^^^^^^^
+  File "/home/maqa/Driver - San Francisco/.bench/xaos/frozen/measure/full/flatpe.py", line 12, in read
+    return discover(pe)[0]
+           ~~~~~~~~^^^^
+  File "/home/maqa/Driver - San Francisco/.bench/xaos/frozen/measure/full/blindpe.py", line 89, in discover
+    assert not pe.FILE_HEADER.NumberOfSymbols and not pe.FILE_HEADER.PointerToSymbolTable
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError
+exit 1

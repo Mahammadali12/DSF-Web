@@ -4628,3 +4628,7 @@ setsid -w bash measure/xaos/build.sh
 python3 measure/xaos/original.py
 bash measure/xaos/check.sh
 ```
+
+### XaoS 3.7 FIRST ATTEMPT — FAIL at discovery
+
+One invocation of `setsid -w bash measure/xaos/attempt.sh first` on the hash-locked original, using the git archive of 24f3eda. [Full traceback](measure/xaos/first.txt). emit.py:16 → flatpe.py:12 → blindpe.py:89. The COFF check rejected PointerToSymbolTable 0xDC800 with zero symbols. GNU strip retained the 14-byte string table containing the long section name .eh_frame. The generator never reached the TLS or relocation check. No predictions or generated code, so discovery counts, frame comparison, ratios and browser p95 are unavailable. No map supplied, no program changes or retries. This result stands independently of later rounds.
