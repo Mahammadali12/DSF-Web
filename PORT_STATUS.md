@@ -3990,3 +3990,27 @@ f75199c99a4c70411f87e90971aadc47eea698aa80309287b20a8ffc13ac3290  web/fast.wasm
 ec885513ef609431a59bd9dce0705874076b499b02fe66865e492047f39c17c5  .bench/lights2/strict.exe
 99f648cba24d2eb242f70617f476654eb006aa572b481941ff10ab5da6f60504  .bench/lights2/fast.exe
 ```
+
+### Build 2 — strict and fast correctness PASS
+
+The 24 frames include the line overlay on frames 5 and 17. All four captures match the Build 2 original byte for byte, including every light's geometry count and coordinates. The comparison uses RGBA with opaque screenshot alpha as in the reference. All channel errors, fractions over 3 and MAEs were zero. No relaxed guest calls or runtime traps were observed. Per-frame reports are in measure/lights2/checks.csv. The BENCH lines here include capture and file I/O. They are not timing trials.
+
+```sh
+python3 -u measure/lights2/check.py native
+python3 -u measure/lights2/check.py browser
+```
+
+```text
+native-strict BENCH 768 17 1 24 28700000 30357970 10000000  exit 0 leftovers 0 ms cpu 119.58333 wall 126.49154
+native-strict PATHS 6032608 0 38401
+native-strict 24 frames 631296 identical vertices, worst fraction/MAE/peak 0.0 0.0 0.0 sha256 97f12b64e668d07cb3f1179f751328cae86336c81ffbfa76e7cc749f1f9f8dc8
+native-fast BENCH 768 17 1 24 28400000 29766278 10000000  exit 0 leftovers 0 ms cpu 118.33333 wall 124.02616
+native-fast PATHS 6032608 0 38401
+native-fast 24 frames 631296 identical vertices, worst fraction/MAE/peak 0.0 0.0 0.0 sha256 97f12b64e668d07cb3f1179f751328cae86336c81ffbfa76e7cc749f1f9f8dc8
+browser-strict GPU ANGLE (Intel, Mesa Intel(R) Iris(R) Xe Graphics (TGL GT2), OpenGL 4.6) PATHS 6032608 0 38401
+browser-strict completed 24 visible, profile removed
+browser-strict 24 frames 631296 identical vertices, worst fraction/MAE/peak 0.0 0.0 0.0 sha256 97f12b64e668d07cb3f1179f751328cae86336c81ffbfa76e7cc749f1f9f8dc8
+browser-fast GPU ANGLE (Intel, Mesa Intel(R) Iris(R) Xe Graphics (TGL GT2), OpenGL 4.6) PATHS 6032608 0 38401
+browser-fast completed 24 visible, profile removed
+browser-fast 24 frames 631296 identical vertices, worst fraction/MAE/peak 0.0 0.0 0.0 sha256 97f12b64e668d07cb3f1179f751328cae86336c81ffbfa76e7cc749f1f9f8dc8
+```
