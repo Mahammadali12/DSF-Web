@@ -6,6 +6,83 @@ from collections import defaultdict
 from iced_x86 import Decoder,FlowControl as F,Mnemonic as M,OpKind as K,Register as R
 import pefile
 
+def direct_tails(code, evidence, imports, pe):
+    """Conservative sibling calls for the fixed, caller-cleanup PE frontend."""
+    from bisect import bisect_right
+    from iced_x86 import InstructionInfoFactory, OpAccess
+    info=InstructionInfoFactory()
+    roots=sorted(evidence)
+    incoming=defaultdict(list)
+    prev={}
+    for i in code.values():
+        prev[i.next_ip]=i
+        if i.flow_control in (F.UNCONDITIONAL_BRANCH,F.CONDITIONAL_BRANCH):
+            incoming[i.near_branch_target].append(i)
+    # A pointer in a data section might be a switch destination. Do not
+    # promote it on the strength of a jump. No relocation/symbol input.
+    data=[s.get_data() for s in pe.sections if not s.Characteristics&0x20000000]
+
+    def restored(root,limit,src):
+        pending=[(root,0)]
+        seen={}
+        while pending:
+            p,depth=pending.pop()
+            if not root<=p<limit or depth<0:return False
+            if p in seen:
+                if seen[p]!=depth:return False
+                continue
+            seen[p]=depth
+            i=code[p]
+            if p==src:continue
+            f=i.flow_control
+            if f==F.RETURN:
+                if depth or i.stack_pointer_increment!=4:return False
+                continue
+            if f in (F.CONDITIONAL_BRANCH,F.UNCONDITIONAL_BRANCH):
+                pending.append((i.near_branch_target,depth))
+                if f==F.UNCONDITIONAL_BRANCH:continue
+            elif f in (F.CALL,F.INDIRECT_CALL):
+                # Return address push/pop cancel in the cdecl ABI.
+                if f==F.INDIRECT_CALL and not (i.op0_kind==K.MEMORY and
+                    i.memory_base==i.memory_index==R.NONE and i.memory_displacement in imports):
+                    return False
+            elif f!=F.NEXT:return False
+            elif i.mnemonic in (M.PUSH,M.POP):
+                if i.op0_kind==K.REGISTER and i.op0_register in (R.SP,R.ESP):return False
+                depth-=i.stack_pointer_increment
+            elif (i.mnemonic in (M.ADD,M.SUB) and i.op0_register==R.ESP
+                  and i.op1_kind in (K.IMMEDIATE8TO32,K.IMMEDIATE32)):
+                n=i.immediate(1)
+                if n>0x7fffffff:return False
+                depth+=n if i.mnemonic==M.SUB else -n
+            elif any(r.register in (R.SP,R.ESP) and r.access not in
+                     (OpAccess.READ,OpAccess.COND_READ) for r in info.info(i).used_registers()):
+                return False
+            pending.append((i.next_ip,depth))
+        return seen.get(src)==0
+
+    for dst,edges in incoming.items():
+        if dst in evidence or len(edges)!=1:continue  # shared tail
+        j=edges[0]
+        if j.mnemonic!=M.JMP or j.flow_control!=F.UNCONDITIONAL_BRANCH:continue
+        a,b=bisect_right(roots,j.ip),bisect_right(roots,dst)
+        if not a or not b or a==b:continue  # local continuation
+        if code[dst].mnemonic in (M.INT3,M.NOP,M.UD2):continue
+        if any(dst.to_bytes(4,'little') in buf for buf in data):continue
+        # Require both a dead preceding path and alignment or padding.
+        p=dst
+        while p in prev and prev[p].mnemonic in (M.INT3,M.NOP) and prev[p].ip not in incoming:
+            p=prev[p].ip
+        if p not in prev or (p==dst and dst%16):continue
+        term=prev[p]
+        if term.flow_control not in (F.RETURN,F.UNCONDITIONAL_BRANCH) and term.mnemonic!=M.UD2:continue
+        # Reject jumps into/out of the candidate from other local blocks.
+        end=roots[b] if b<len(roots) else max(prev)
+        if any((dst<=i.ip<end)!=(dst<=target<end)
+               for target,users in incoming.items() for i in users if i.ip!=j.ip):continue
+        if restored(roots[a-1],roots[a] if a<len(roots) else max(prev),j.ip):
+            yield dst
+
 def discover(pe):
     h=pe.OPTIONAL_HEADER
     assert pe.FILE_HEADER.Machine==0x14c and h.Magic==267
@@ -50,6 +127,8 @@ def discover(pe):
             if i.immediate32 in code:evidence[i.immediate32].add('code-pointer')
         if i.flow_control in (F.CONDITIONAL_BRANCH,F.UNCONDITIONAL_BRANCH):
             assert i.near_branch_target in code
+    for p in list(direct_tails(code,evidence,imports,pe)):
+        evidence[p].add("restored-direct-tail")
     roots=sorted(evidence)
     assert all(p in code and code[p].mnemonic not in padding for p in roots)
     spans={}
