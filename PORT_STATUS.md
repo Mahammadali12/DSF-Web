@@ -3609,3 +3609,7 @@ guest 584233 relaxed 578669 other 5564 other 0.9524% imports 4358236
 speed2-fast mean active 23.44304 active p95 29.38500 mean interval 23.90979 interval p95 30.11000 max 33.87000
 trial 2 native CPU/CPU 4.51163x native wall/wall 3.57287x fast Wasm active/original wall 5.00138x active/original CPU 6.54224x active/direct 0.17565x
 ```
+
+### Build 1 decision — FAIL, waived by the user for Build 2 only
+
+Trial 2's fast Wasm / original elapsed ratio was 5.00138× against the unchanged 5× limit. The failure stands. No retry or third trial. The user authorized Build 2 after investigating the direct Wasm stalls. A direct-only diagnostic cannot replace any gate sample. Build 2 retains both limits, at most 5× original in every trial and browser p95 at most 33.3 ms.
