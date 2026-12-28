@@ -3560,3 +3560,52 @@ e10d421536f231309170a747b2ca0ffe46310b2e6e892220e4035882cf1d4526  .bench/lights/
 b38f045741e5200282621059375099ea904339d6cfe725e5d50e2998077a9e1b  .bench/lights/web/fast.wasm
 7cf368df390bba3bd7ecb91db34800a752b0c7c189066081edae286a45f6b331  .bench/lights/web/direct.wasm
 ```
+
+### Build 1 repair 4 — FAIL, stopped at trial 2
+
+Steps 1–3 passed. Trial 2 missed the unchanged ≤5× original gate. Its original elapsed time was 4.6873175 ms/frame, so the limit was 23.4365875 ms. Fast Wasm averaged 23.4430417 ms (5.00137694×), 0.0064542 ms over. No rounding to a pass, no retry, no third trial and no Build 2. Fast Wasm p95 was within 33.3 ms in the two completed trials only.
+
+| Trial | Original thread CPU ms | Original elapsed ms | Native fast elapsed ms | Direct Wasm active ms | Fast Wasm active ms | Fast Wasm/original elapsed | Fast browser interval p95 ms |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 4.00000 | 4.88709 | 16.67981 | 12.53254 | 22.37604 | 4.57860× | 26.950 |
+| 2 | 3.58333 | 4.68732 | 16.74719 | 133.46829 | 23.44304 | 5.00138× | 30.110 |
+
+The runner uses mean elapsed work per frame for the 5× comparison. Windows uses QPC around the full frame loop. Browser active time includes tick, rendering and a synchronous one-pixel read from the completed default framebuffer. The original has no equivalent readback in timed mode. The ratio therefore includes the extra browser verification cost. The separate interval measurement continues through the next requestAnimationFrame callback. It measures application cadence, not physical scanout. P95 uses the 114th sorted interval of 120. Thread CPU is reported separately because browser active elapsed time includes GPU waiting. Relative to original CPU alone those elapsed ratios were 5.59401× and 6.54224×.
+
+The workload was 768 boxes and 17 moving lights, 12 warmup frames followed by the same 120 timed inputs on all targets. Capture and debug display were off. Every Chrome run used a fresh profile with ANGLE and Intel Mesa. Each validated 132 visible, full-size frames with ordered guest callbacks and GPU readback. All four profiles were removed. The direct Wasm build served as a timing reference only. In trial 2 its median interval was 16.7775 ms but eight active samples exceeded one second and its interval p95 was 1007.02 ms. The cause is unknown. Those samples remain in the result and do not enter the fast/original ratio. Timed native and browser fast path totals matched, including warmup. Of 584233 guest calls, 578669 entered relaxed bodies and 5564 used other paths (0.9524%). This includes functions without a specialization.
+
+Command run once with no retries. The frame samples are in [measure/lights/build1-times.csv](measure/lights/build1-times.csv). The local [comparison archive](.bench/lights/comparison-images.zip) contains all 288 before and after PNGs. The stdout log below ends at the failing ratio. The originating command session was unavailable after the interruption. The recorded input counters and raw samples independently confirm the failure.
+
+```sh
+set -o pipefail
+python3 -u measure/lights/speed.py | tee .bench/lights/timing.txt
+```
+
+```text
+blind/lights.exe e25a9104143173720036fcb32006579c28a7941ab43f2b01a51ab722e2ce9b50
+fast.exe c55e8c4fcbe65c070cde79eaee7520cb671c2f3c821e8bf84f66e42e47c3d039
+web/fast.wasm b38f045741e5200282621059375099ea904339d6cfe725e5d50e2998077a9e1b
+web/direct.wasm 7cf368df390bba3bd7ecb91db34800a752b0c7c189066081edae286a45f6b331
+speed1-original BENCH 768 17 0 120 4800000 5864511 10000000  exit 0 leftovers 0 ms cpu 4.00000 wall 4.88709
+speed1-native BENCH 768 17 0 120 19300000 20015771 10000000  exit 0 leftovers 0 ms cpu 16.08333 wall 16.67981
+guest 584233 relaxed 578669 other 5564 other 0.9524% imports 4358236
+speed1-direct GPU ANGLE (Intel, Mesa Intel(R) Iris(R) Xe Graphics (TGL GT2), OpenGL 4.6)
+speed1-direct completed 132 visible, profile removed
+speed1-direct mean active 12.53254 active p95 17.71500 mean interval 16.67754 interval p95 18.00500 max 21.37500
+speed1-fast GPU ANGLE (Intel, Mesa Intel(R) Iris(R) Xe Graphics (TGL GT2), OpenGL 4.6) PATHS 584233 578669 4358236
+speed1-fast completed 132 visible, profile removed
+guest 584233 relaxed 578669 other 5564 other 0.9524% imports 4358236
+speed1-fast mean active 22.37604 active p95 26.66000 mean interval 22.76033 interval p95 26.95000 max 32.12500
+trial 1 native CPU/CPU 4.02083x native wall/wall 3.41303x fast Wasm active/original wall 4.57860x active/original CPU 5.59401x active/direct 1.78544x
+speed2-original BENCH 768 17 0 120 4300000 5624781 10000000  exit 0 leftovers 0 ms cpu 3.58333 wall 4.68732
+speed2-native BENCH 768 17 0 120 19400000 20096629 10000000  exit 0 leftovers 0 ms cpu 16.16667 wall 16.74719
+guest 584233 relaxed 578669 other 5564 other 0.9524% imports 4358236
+speed2-direct GPU ANGLE (Intel, Mesa Intel(R) Iris(R) Xe Graphics (TGL GT2), OpenGL 4.6)
+speed2-direct completed 132 visible, profile removed
+speed2-direct mean active 133.46829 active p95 1006.73000 mean interval 138.18171 interval p95 1007.02000 max 2005.80000
+speed2-fast GPU ANGLE (Intel, Mesa Intel(R) Iris(R) Xe Graphics (TGL GT2), OpenGL 4.6) PATHS 584233 578669 4358236
+speed2-fast completed 132 visible, profile removed
+guest 584233 relaxed 578669 other 5564 other 0.9524% imports 4358236
+speed2-fast mean active 23.44304 active p95 29.38500 mean interval 23.90979 interval p95 30.11000 max 33.87000
+trial 2 native CPU/CPU 4.51163x native wall/wall 3.57287x fast Wasm active/original wall 5.00138x active/original CPU 6.54224x active/direct 0.17565x
+```
