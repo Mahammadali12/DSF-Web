@@ -4111,3 +4111,94 @@ invalid attempts 0
 Both unchanged gates failed each time. Fast Wasm took 21.80857×, 22.96284× and 25.53495× the original against the limit of 5×. Its browser p95 intervals were 121.695, 123.555 and 121.740 ms against 33.3 ms. All 12 target runs were valid on their first attempt. The 720 browser samples are in [timings.csv](measure/lights2/timings.csv) and the per-run coverage checks are in [visibility.csv](measure/lights2/visibility.csv). Each raw X11 trace remains under .bench/lights2. No frame exceeded one second.
 
 In every trial the timed workload plus warmup produced 32,146,968 dispatched guest calls, 0 relaxed entries and 205,497 host transitions in both native and Wasm. This is 100% non-relaxed among counted invocations, including ineligible functions. The image safety guard prevented relaxed FP generation. This does not measure the speedup that relaxing it might give. Tick time outside the timed GL adapters alone averaged 98.206–99.424 ms per frame. Even removing both GL adapter time and post-tick verification would leave that component above the frame budget. No performance tuning or gate changes.
+
+### Build 2 repair — original fast mode rejection
+
+The first rejection was FIADD at 0x01001f6d in Frame. fast.safe_image iterates the entire PE .text section in address order. A mnemonic beginning with F outside fast.allowed immediately returns false. In fuse.py that single false result guarded every call to fast.versions, even for unrelated balanced leaves. Integer predicates and ordinary fusion remained active. 79 instructions would individually reject the image. Names below are for after-the-fact reporting only. The minimal test appends a sibling containing FIADD to a balanced load/store leaf. The leaf alone passes and the concatenation fails.
+
+```sh
+driver-wasm-port/.venv/bin/python measure/lights2/reject.py
+```
+```text
+isolated leaf d9442404d91c24c3 True with FIADD sibling db0424da0424db1c24c3 False
+01001f6d _Frame da44244c fiadd dword ptr [esp+4Ch] F outside allowed
+01001f9d _Frame da442448 fiadd dword ptr [esp+48h] F outside allowed
+01001fcd _Frame da442444 fiadd dword ptr [esp+44h] F outside allowed
+01001ffc _Frame da442440 fiadd dword ptr [esp+40h] F outside allowed
+01004795 _rlClearColor de7c2416 fidivr word ptr [esp+16h] F outside allowed
+010047a0 _rlClearColor de7c2414 fidivr word ptr [esp+14h] F outside allowed
+010047ab _rlClearColor de7c2412 fidivr word ptr [esp+12h] F outside allowed
+010047b6 _rlClearColor de7c2410 fidivr word ptr [esp+10h] F outside allowed
+01005164 _rlLoadTexture da4c2448 fimul dword ptr [esp+48h] F outside allowed
+0100516c _rlLoadTexture da4c244c fimul dword ptr [esp+4Ch] F outside allowed
+010051fd _rlLoadTexture da8c24a0000000 fimul dword ptr [esp+0A0h] F outside allowed
+01005251 _rlLoadTexture da4c2470 fimul dword ptr [esp+70h] F outside allowed
+010052a1 _rlLoadTexture da8c2488000000 fimul dword ptr [esp+88h] F outside allowed
+010052f5 _rlLoadTexture da4c2464 fimul dword ptr [esp+64h] F outside allowed
+01005334 _rlLoadTexture da4c2458 fimul dword ptr [esp+58h] F outside allowed
+01005389 _rlLoadTexture da8c24ac000000 fimul dword ptr [esp+0ACh] F outside allowed
+010053d0 _rlLoadTexture da4c247c fimul dword ptr [esp+7Ch] F outside allowed
+0100542a _rlLoadTexture da8c2494000000 fimul dword ptr [esp+94h] F outside allowed
+01006434 _fabsf d9e1 fabs F outside allowed
+01006479 _sinf dbd1 fcmovnbe st,st(1) F outside allowed
+0100648f _sinf dbd2 fcmovnbe st,st(2) F outside allowed
+010064a5 _sinf dbd1 fcmovnbe st,st(1) F outside allowed
+010064b3 _sinf dbd1 fcmovnbe st,st(1) F outside allowed
+0100657f _cosf dbd1 fcmovnbe st,st(1) F outside allowed
+01006595 _cosf dbd2 fcmovnbe st,st(2) F outside allowed
+010065ab _cosf dbd1 fcmovnbe st,st(1) F outside allowed
+010065b9 _cosf dbd1 fcmovnbe st,st(1) F outside allowed
+01006649 _ceilf d9e1 fabs F outside allowed
+0100666c _ceilf db542404 fist dword ptr [esp+4] F outside allowed
+010066c9 _acosf d9e1 fabs F outside allowed
+010066fe _acosf da4c2408 fimul dword ptr [esp+8] F outside allowed
+0100670f _acosf da742404 fidiv dword ptr [esp+4] F outside allowed
+01006734 _acosf dbd1 fcmovnbe st,st(1) F outside allowed
+010068c6 _DrawCircleSector dac1 fcmovb st,st(1) F outside allowed
+010068d2 _DrawCircleSector dbd2 fcmovnbe st,st(2) F outside allowed
+010068d6 _DrawCircleSector dbd1 fcmovnbe st,st(1) F outside allowed
+010069b1 _DrawCircleSector dab424a0000000 fidiv dword ptr [esp+0A0h] F outside allowed
+01006a9e _DrawCircleSector dab42484000000 fidiv dword ptr [esp+84h] F outside allowed
+01006ab5 _DrawCircleSector dab42480000000 fidiv dword ptr [esp+80h] F outside allowed
+01006aee _DrawCircleSector dab4248c000000 fidiv dword ptr [esp+8Ch] F outside allowed
+01006b05 _DrawCircleSector dab42488000000 fidiv dword ptr [esp+88h] F outside allowed
+01006b88 _DrawCircleSector dab42494000000 fidiv dword ptr [esp+94h] F outside allowed
+01006b9f _DrawCircleSector dab42490000000 fidiv dword ptr [esp+90h] F outside allowed
+01006c18 _DrawCircleSector dab4249c000000 fidiv dword ptr [esp+9Ch] F outside allowed
+01006c2f _DrawCircleSector dab42498000000 fidiv dword ptr [esp+98h] F outside allowed
+01006d11 _DrawCircleSector da742464 fidiv dword ptr [esp+64h] F outside allowed
+01006d22 _DrawCircleSector da742460 fidiv dword ptr [esp+60h] F outside allowed
+01006d5f _DrawCircleSector da74246c fidiv dword ptr [esp+6Ch] F outside allowed
+01006d7a _DrawCircleSector da742468 fidiv dword ptr [esp+68h] F outside allowed
+01006df3 _DrawCircleSector da742474 fidiv dword ptr [esp+74h] F outside allowed
+01006e04 _DrawCircleSector da742470 fidiv dword ptr [esp+70h] F outside allowed
+01006e71 _DrawCircleSector da74247c fidiv dword ptr [esp+7Ch] F outside allowed
+01006e82 _DrawCircleSector da742478 fidiv dword ptr [esp+78h] F outside allowed
+01006fee _DrawCircleGradient da4c244c fimul dword ptr [esp+4Ch] F outside allowed
+0100705a _DrawCircleGradient da4c2450 fimul dword ptr [esp+50h] F outside allowed
+010072a0 _DrawRectanglePro da742444 fidiv dword ptr [esp+44h] F outside allowed
+010072b1 _DrawRectanglePro da742440 fidiv dword ptr [esp+40h] F outside allowed
+010072e4 _DrawRectanglePro da74244c fidiv dword ptr [esp+4Ch] F outside allowed
+010072f5 _DrawRectanglePro da742448 fidiv dword ptr [esp+48h] F outside allowed
+01007328 _DrawRectanglePro da742454 fidiv dword ptr [esp+54h] F outside allowed
+01007339 _DrawRectanglePro da742450 fidiv dword ptr [esp+50h] F outside allowed
+0100736c _DrawRectanglePro da74245c fidiv dword ptr [esp+5Ch] F outside allowed
+0100737d _DrawRectanglePro da742458 fidiv dword ptr [esp+58h] F outside allowed
+0100764d _DrawTriangleFan da742420 fidiv dword ptr [esp+20h] F outside allowed
+0100765e _DrawTriangleFan da742424 fidiv dword ptr [esp+24h] F outside allowed
+01007690 _DrawTriangleFan da74242c fidiv dword ptr [esp+2Ch] F outside allowed
+010076a1 _DrawTriangleFan da742428 fidiv dword ptr [esp+28h] F outside allowed
+010076d6 _DrawTriangleFan da742434 fidiv dword ptr [esp+34h] F outside allowed
+010076e7 _DrawTriangleFan da742430 fidiv dword ptr [esp+30h] F outside allowed
+0100771b _DrawTriangleFan da74243c fidiv dword ptr [esp+3Ch] F outside allowed
+0100772c _DrawTriangleFan da742438 fidiv dword ptr [esp+38h] F outside allowed
+01007d6e _DrawTextEx dab42494000000 fidiv dword ptr [esp+94h] F outside allowed
+01007df8 _DrawTextEx dab42484000000 fidiv dword ptr [esp+84h] F outside allowed
+01007e17 _DrawTextEx da8c2490000000 fimul dword ptr [esp+90h] F outside allowed
+01007e43 _DrawTextEx da8c248c000000 fimul dword ptr [esp+8Ch] F outside allowed
+01007f22 _DrawTextEx da8c2480000000 fimul dword ptr [esp+80h] F outside allowed
+01008803 _DrawTexturePro dbd1 fcmovnbe st,st(1) F outside allowed
+01008813 _DrawTexturePro dbd2 fcmovnbe st,st(2) F outside allowed
+0100881f _DrawTexturePro dbd3 fcmovnbe st,st(3) F outside allowed
+rejecting instructions 79 {'FIADD': 4, 'FIDIVR': 4, 'FIMUL': 16, 'FABS': 3, 'FCMOVNBE': 14, 'FIST': 1, 'FIDIV': 36, 'FCMOVB': 1}
+```
