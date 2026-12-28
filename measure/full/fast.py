@@ -34,8 +34,9 @@ def observable(ins):
 # Integer operands through 32 bits widen exactly to binary64. Never
 # pre-round them to float. Mixed integer bodies only get a PC53 clone.
 integer_ops=set('FIADD FISUB FISUBR FIMUL FIDIV FIDIVR FILD'.split())
+local_ops=math|integer_ops|set('FABS FCHS FCMOVB FCMOVNBE'.split())
 def eligible(ins,pcs):
-    return all(names[ins[p].mnemonic] in math|integer_ops or
+    return all(names[ins[p].mnemonic] in local_ops or
                not names[ins[p].mnemonic].startswith('F') for p in pcs)
 
 def count_fp(i,relaxed):
@@ -85,6 +86,11 @@ def lower(s,d,typ,local):
     # behavior and the optional pop using the same FCOMI macro as strict.
     m=re.fullmatch(r'FX_CANCEL\(\);FCOMI\(ST\(0\), ST\((\d)\)\); *',expr)
     if m:return finish(f'FCOMI({a},{slot(m[1])});')
+    if expr=='FX_CANCEL();ST(0) = -ST(0);':return finish(f'{a}=-{a};')
+    if expr=='FX_CANCEL();ST(0) = fabs(ST(0));':
+        return finish(f'{a}=__builtin_fabs({a});')
+    m=re.fullmatch(r'FX_CANCEL\(\);if \((_r_cf|!\(_r_cf\|\|_r_zf\))\) ST\(0\) = ST\((\d)\);',expr)
+    if m:return finish(f'if({m[1]}){a}={slot(m[2])};')
     if expr=='FX_ROOT();':
         fn='__builtin_sqrtf' if typ=='float' else '__builtin_sqrt'
         return finish(f'{a}={fn}({a});')
@@ -101,7 +107,7 @@ def lower(s,d,typ,local):
     sign={'ADD':'+','SUB':'-','MUL':'*','DIV':'/','QUOTIENT':'/'}[op]
     return finish(f'{dest}={x}{sign}{y};')
 
-def specialize(ins,lines,typ,local):
+def specialize(ins,lines,typ,local,allow_result=False):
     todo=[(lines[0][0],0)]
     depths={}
     result=dict(lines)
@@ -114,6 +120,9 @@ def specialize(ins,lines,typ,local):
         need(pc in result)
         i=ins[pc]
         name=names[i.mnemonic]
+        if i.mnemonic==M.UD2:
+            need(d==0 and 'fault(' in result[pc])
+            continue
         if i.flow_control in (F.CALL,F.INDIRECT_CALL):
             # No virtual slot may cross a call. The wrapper saves all
             # GPRs and flags, and exits immediately on an unwind.
@@ -122,18 +131,24 @@ def specialize(ins,lines,typ,local):
             result[pc]+=f'if(c->top || t->x87_busy || c->fcw!={cw}u)return tail(t,{pc}u,{i.next_ip}u);'
             todo.append((i.next_ip,d))
             continue
-        if name in math|integer_ops:
+        if name in local_ops:
             result[pc],d=lower(result[pc],d,typ,local)
         else:
             need(not name.startswith('F') and not re.search(r'FX_|c->(?:st|top|fcw|fsw)',result[pc]))
         f=i.flow_control
         if f==F.RETURN:
-            need(d==0)
+            if d:
+                # One binary64 result escapes via real x87 ST(0). A caller
+                # expecting no value resumes on its synchronized router arm.
+                need(allow_result and d==1 and typ=='double' and local)
+                result[pc]='FPUSH(s0);'+result[pc]
             continue
         need(f in (F.NEXT,F.CONDITIONAL_BRANCH,F.UNCONDITIONAL_BRANCH))
         if f!=F.NEXT:todo.append((i.near_branch_target,d))
         if f!=F.UNCONDITIONAL_BRANCH:todo.append((i.next_ip,d))
-    need(len(depths)==len(lines))
+    # Exclude only decoded NOPs proven dead by the depth walk. Every
+    # branch target was visited above, and the page cases remain intact.
+    need(all(pc in depths or ins[pc].mnemonic==M.NOP for pc in result))
     return result,max(depths.values())
 
 def predicates(lines,labels,live,base,ins,stats):
@@ -152,13 +167,17 @@ def predicates(lines,labels,live,base,ins,stats):
         stats['predicates']+=1
     return result
 
+straight={}
 def versions(root,lines,labels,ins,mode,save,stats):
     if not any(names[ins[p].mnemonic] in math for p,s in lines):return '',''
     prefix=guard=''
     for typ,cw in [('float',127),('double',639)]:
         if typ=='float' and any(names[ins[p].mnemonic] in integer_ops for p,s in lines):continue
         local=mode!='plain'
-        result,n=specialize(ins,lines,typ,local)
+        try:result,n=specialize(ins,lines,typ,local,mode=='fast')
+        except Strict:
+            if typ=='float' and mode=='fast':continue
+            raise
         name=f'relaxed{cw}_{root}'
         body='\n'.join((f'L{p}:;' if p in labels else '')+count_fp(ins[p],True)+result[p] for p,s in lines)
         init='LR_ENTER;'
@@ -168,6 +187,13 @@ def versions(root,lines,labels,ins,mode,save,stats):
             prefix+='#undef RG_\n#define RG_(x) c->x\n'
         if local:init+=typ+' '+','.join(f's{k}' for k in range(n))+';'
         init+=f'\n#ifdef TRACE_RELAXED\nTRACE_RELAXED(t,{root}u);\n#endif\n'
+        # Export only straight, returning, call-free snippets with a
+        # balanced FP stack. No saved locals can escape through a fault.
+        if (mode=='fast' and not labels and len(lines)<=40 and
+            all(ins[p].flow_control==F.NEXT for p,_ in lines[:-1]) and
+            ins[lines[-1][0]].flow_control==F.RETURN and 'FPUSH(' not in body
+            and 'fault(' not in body and body.endswith(save+'return RETURNED;')):
+            straight[root,cw]=init.removeprefix('LR_ENTER;')+body.removesuffix(save+'return RETURNED;')
         qual='' if 'invoke(' in body else 'restrict '
         prefix+=f'static inline int {name}(Thread*{qual}t){{CPU*c=&t->cpu;{init}\n{body}\n}}\n'
         if mode=='context':prefix+='#undef RG_\n#define RG_(x) _r_##x\n'

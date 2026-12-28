@@ -29,3 +29,21 @@ for bits in [16,32]:
     except fast.Strict:pass
     else:raise AssertionError('lossy integer narrowing')
 print('empty call guard, live slot, unknown call, CW change and signed integer operands passed')
+# A single escaping ST value is materialized before the return only in
+# PC53 clones. Ordinary leaves and other shapes remain conservative.
+def shape(raw,lines,ok,typ='double'):
+    ins={i.ip:i for i in fast.Decoder(32,bytes.fromhex(raw))}
+    try:out,n=fast.specialize(ins,list(zip(ins,lines,strict=True)),typ,True,True)
+    except fast.Strict:
+        assert not ok
+        return
+    assert ok
+    return list(out.values())
+assert shape('d9ee c3',[load,';'],True)[1]=='FPUSH(s0);;'
+shape('d9ee c3',[load,';'],False,'float')
+shape('d9ee d9ee c3',[load,load,';'],False)
+shape('eb01 90 c3',[';']*3,True)
+shape('eb01 40 c3',[';']*3,False)
+shape('d9ee 0f0b',[load,'fault(0,0,0);'],False)
+shape('0f0b',['fault(0,0,0);'],True)
+print('scalar result, excess depth, unreachable padding and trap state checks passed')

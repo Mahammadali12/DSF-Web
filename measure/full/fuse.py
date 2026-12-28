@@ -129,6 +129,10 @@ def generate(root,arms):
         assert i.len==marks[p-base]
         f=i.flow_control
         if f!=F.RETURN and i.mnemonic not in fp_only:pure_fp=False
+        if wide and i.mnemonic==M.UD2:
+            require(stmt.startswith('fault('),'unknown fault')
+            lines.append((p,save+f'c->eip={p}u;'+stmt))
+            continue
         if f not in (F.UNCONDITIONAL_BRANCH,F.RETURN):
             require(i.next_ip in internal,'external continuation')
         if f==F.RETURN:
@@ -287,8 +291,24 @@ if wide:
         if dst not in all_bodies:return m[0]
         sites.add(pc)
         return f'enter{dst}(t,{pc}u,{ret}u)'
+    # On the same guarded CW with no live slots, leaf locals can use the
+    # caller's register variables. Retain the emulated push, checked RET,
+    # region override and the complete slow call on a redirected page.
+    straight_call=re.compile(re.escape(save)+
+        r'if\(invoke\(t,(\d+)u,(\d+)u,(\d+)u\)\)return UNWIND;'+re.escape(reload)+
+        r'if\(c->top \|\| t->x87_busy \|\| c->fcw!=(\d+)u\)return tail\(t,\1u,\3u\);')
+    def inline_leaf(m):
+        pc,dst,resume,cw=map(int,m.groups())
+        if (dst,cw) not in fast.straight:return m[0]
+        stats['inline leaf clones']+=1
+        page=(dst-base)//256
+        return (f'{{extern int page{page}(Thread*);if(regions[{page}]==page{page}){{'
+                f'PUSH32({resume}u);t->source={pc}u;c->eip={dst}u;'
+                +fast.straight[dst,cw]+
+                f'if(c->eip!={resume}u){{{save}fault(t->source,c->eip,WRONG_RETURN);}}'
+                +'}else{'+m[0]+'}}')
     for unit,path in enumerate(files):
-        text=direct.sub(bind_body,path.read_text())
+        text=direct.sub(bind_body,straight_call.sub(inline_leaf,path.read_text()))
         used={int(x) for x in re.findall(r'enter(\d+)\(t,',text)}
         declarations=''.join(f'int enter{x}(Thread*,U,U);\n' for x in sorted(used))
         text=text.replace('#include "runtime.h"','#include "runtime.h"\n'+declarations,1)
