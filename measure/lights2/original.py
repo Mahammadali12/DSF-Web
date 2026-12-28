@@ -1,10 +1,10 @@
 """Reuse the local Wine toolchain and process checks, with isolated outputs."""
-import sys,hashlib,shutil
+import os,sys,hashlib,shutil
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'lights'))
 import trial
 old=trial.d
-d=trial.d=old.with_name('lights2')
+d=trial.d=old.with_name(os.getenv('BUILD','lights2'))
 for name in ('local','prefix'):
     if not (d/name).exists():(d/name).symlink_to(old/name)
 trial.prefix=str(d/'prefix')

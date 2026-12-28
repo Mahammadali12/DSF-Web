@@ -20,6 +20,24 @@ def safe_image(data):
             i.is_invalid):return False
     return True
 
+# An unlowered arithmetic producer is not an observer. Keep it strict in
+# its own body. With an open return graph even a different function's
+# status read can see sticky flags, so unknown observers still veto elision.
+strict_producers=set('FIADD FISUB FISUBR FIMUL FIDIV FIDIVR FABS FCMOVB FCMOVNBE FIST'.split())
+def observable(ins):
+    return any(i.is_invalid or
+               (names[i.mnemonic].startswith('F') and
+                names[i.mnemonic] not in allowed|strict_producers) or
+               names[i.mnemonic].startswith(('XSAVE','XRSTOR')) or
+               names[i.mnemonic] in ('WAIT','EMMS') for i in ins)
+
+def eligible(ins,pcs):
+    return all(names[ins[p].mnemonic] in math or
+               not names[ins[p].mnemonic].startswith('F') for p in pcs)
+
+def count_fp(i,relaxed):
+    return f'PE_X87({i.ip}u,{int(relaxed)});' if names[i.mnemonic].startswith('F') else ''
+
 class Strict(Exception):pass
 def need(ok):
     if not ok:raise Strict
@@ -126,7 +144,7 @@ def versions(root,lines,labels,ins,mode,save,stats):
         local=mode!='plain'
         result,n=specialize(ins,lines,typ,local)
         name=f'relaxed{cw}_{root}'
-        body='\n'.join((f'L{p}:;' if p in labels else '')+result[p] for p,s in lines)
+        body='\n'.join((f'L{p}:;' if p in labels else '')+count_fp(ins[p],True)+result[p] for p,s in lines)
         init='LR_ENTER;'
         if mode=='context':
             init=''

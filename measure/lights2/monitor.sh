@@ -4,7 +4,7 @@ src=$PWD/measure/lights2
 old=$PWD/measure/lights
 py="$PWD/driver-wasm-port/.venv/bin/python"
 lld="$PWD/driver-sf-web/boxedwine/runtime/emsdk/upstream/bin/lld"
-cd .bench/lights2
+cd ".bench/${BUILD:-lights2}"
 cc -Wall -O2 "$src/watch.c" -lX11 -o watch
 "$py" "$src/window.py"
 python3 "$src/clock.py"

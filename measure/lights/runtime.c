@@ -66,6 +66,23 @@ static void *nullable(U a){return a?ptr(a):0;}
 static Thread thread;
 static U callback,guestCalls,imports;
 U relaxed;
+#ifdef PE_COUNT
+// Per-PC diagnostic counters. Guest and host transitions are distinct.
+// Bound calls bypass invoke, exactly as they do in the release build.
+static U ops[65536][2],targets[65536],sources[65536];
+static U index_of(U pc){
+    if(pc-first>=65535)fault(0,pc,TEST_FAILURE);
+    return pc-first;
+}
+void pe_x87(U pc,U fast){ops[index_of(pc)][fast]++;}
+static void counts(void){
+    for(U i=0;i<65536;i++){
+        if(ops[i][0]|ops[i][1])printf("X87 %x %u %u\n",first+i,ops[i][0],ops[i][1]);
+        if(targets[i])printf("TO %x %u\n",first+i,targets[i]);
+        if(sources[i])printf("FROM %x %u\n",i==65535?0:first+i,sources[i]);
+    }
+}
+#endif
 #ifdef TRACE_EDGES
 static struct { U src,dst,count; } edges[1024];
 static void dump_edges(void){
@@ -86,6 +103,9 @@ static void edge(U src,U dst){
 static void report(void){
 #ifdef TRACE_EDGES
     dump_edges();
+#endif
+#ifdef PE_COUNT
+    counts();
 #endif
     stats(guestCalls,relaxed,imports);
 }
@@ -130,7 +150,13 @@ int invoke(Thread*t,U src,U dst,U resume){
     CPU*c=&t->cpu;
     PUSH32(resume);
     int rc=tail(t,src,dst);
-    if(rc==NEXT)guestCalls++;
+    if(rc==NEXT){
+        guestCalls++;
+#ifdef PE_COUNT
+        targets[index_of(dst)]++;
+        sources[src?index_of(src):65535]++;
+#endif
+    }
     while(rc==NEXT){
         U index=(c->eip-first)>>8;
         if(index>=count || !regions[index])fault(t->source,c->eip,HOLE);

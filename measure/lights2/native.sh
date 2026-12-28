@@ -3,7 +3,7 @@ set -euo pipefail
 src="$PWD/measure/lights"
 lld="$PWD/driver-sf-web/boxedwine/runtime/emsdk/upstream/bin/lld"
 cc=(clang --target=i686-pc-windows-msvc -march=i686 -msse2 -mfpmath=sse -O2 -ffp-contract=off -fno-strict-aliasing -fno-delete-null-pointer-checks -fno-math-errno -fwrapv -fno-stack-protector -ffreestanding -Dfabs=__builtin_fabs -DSTATIC_RAYLIB -DGL_APIENTRY= -I. -Isys -I"$PWD/measure/lights2" "-I$src" "-I$src/win" -I"$PWD/.bench/mit/runtime" -I"$PWD/measure/full" -include "$src/trace.h" -c)
-cd .bench/lights2
+cd ".bench/${BUILD:-lights2}"
 echo "int _fltused;" >flt.c
 clang --target=i686-pc-windows-msvc -c flt.c
 for m in ${MODES:-strict fast}; do

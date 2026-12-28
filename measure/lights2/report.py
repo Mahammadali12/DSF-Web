@@ -1,8 +1,10 @@
 """Export all browser samples, including any invalid runs. Score only accepted sets."""
 from pathlib import Path
 import csv,json,statistics
-d=Path('.bench/lights2')
+import os
+d=Path('.bench')/os.getenv('BUILD','lights2')
 out=Path(__file__).resolve().parent
+if d.name!='lights2':out=d
 def read(path):return json.loads(path.read_text())
 with (out/'timings.csv').open('w') as f:
     log=csv.writer(f,lineterminator='\n')

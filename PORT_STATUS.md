@@ -4202,3 +4202,37 @@ isolated leaf d9442404d91c24c3 True with FIADD sibling db0424da0424db1c24c3 Fals
 0100881f _DrawTexturePro dbd3 fcmovnbe st,st(3) F outside allowed
 rejecting instructions 79 {'FIADD': 4, 'FIDIVR': 4, 'FIMUL': 16, 'FABS': 3, 'FCMOVNBE': 14, 'FIST': 1, 'FIDIV': 36, 'FCMOVB': 1}
 ```
+
+### Build 2 repair — per-function eligibility and dynamic counts
+
+A recognized strict-only producer in a sibling no longer disqualifies a balanced leaf. Classify each body separately, require a consistent depth on all incoming edges and an empty x87 stack on return. Control-word writers, unsupported local operations and calls stay strict here. Entry checks the actual thread's empty tag mask, TOP and CW (007F or 027F). A possible status reader, state save or unknown observer anywhere retains a conservative veto because flags can escape across returns. No observer was found in this PE. This remains relaxed arithmetic with the existing range and rounding limitations, not a new strict implementation.
+
+Diagnostics count each executed x87 instruction, including loads, stores, comparisons and control instructions, in the selected body or page, with no double-counting of unused alternatives. Per-PC counters are compiled out of speed artifacts. Counts include setup, warmup, 120 frames and teardown through BenchFinish. The independent 24-frame capture includes overlays. Original and strict artifacts were unchanged.
+
+```sh
+BUILD=lights2-regions PE_COUNT=1 setsid --fork --wait prlimit --as=6442450944 bash measure/lights2/variant.sh
+driver-wasm-port/.venv/bin/python measure/lights2/regions_test.py
+driver-wasm-port/.venv/bin/python measure/pe/fast_test.py
+BUILD=lights2-regions PYTHONPATH=measure/lights2 python3 -u -c "from check import check,b; check('fast','browser'); b.browser('fast','counts',False,120)"
+driver-wasm-port/.venv/bin/python measure/lights2/count.py lights2-regions
+```
+
+```text
+PE mode fast status elision allowed True
+fused {'external continuation': 12, 'instructions': 2695, 'calls': 166, 'returns': 63, 'relaxed leaves': 7, 'max depth': 7, 'xmm locals': 0, 'external jump': 3, 'predicates': 11, 'opaque': 2, 'direct leaf calls': 16, 'entries': 62}
+70 IAT bindings, no code mapped
+2dfd4cdea752268d9b824719c9d0df677369f1db282cdb31e466ec02adc51e99  web/fast.wasm
+mixed bodies, control changes, status escapes and 7 guarded leaf pairs passed
+observer, stack shape, control change, call and generated guard checks passed
+browser-fast GPU ANGLE (Intel, Mesa Intel(R) Iris(R) Xe Graphics (TGL GT2), OpenGL 4.6) PATHS 6032608 2247203 38401
+browser-fast completed 24 visible, profile removed
+browser-fast 24 frames 631296 identical vertices, worst fraction/MAE/peak 0.0 0.0 0.0 sha256 97f12b64e668d07cb3f1179f751328cae86336c81ffbfa76e7cc749f1f9f8dc8
+counts GPU ANGLE (Intel, Mesa Intel(R) Iris(R) Xe Graphics (TGL GT2), OpenGL 4.6) PATHS 32146968 12044838 205497
+counts completed 132 visible, profile removed
+browser-fast {'static': 6032583, 'strict': 76874327, 'relaxed': 29936173, 'to fused': 4528742, 'entry or callback': 25} fast x87 28.027369%
+target counts [('_rlVertex3f', 1380572), ('_rlVertex2f', 1380572), ('_rlTexCoord2f', 1336508), ('_rlSetTexture', 336100), ('_CheckCollisionRecs', 314880), ('_CheckCollisionPointRec', 313344), ('_rlColor4ub', 219050), ('_rlBegin', 168458), ('_rlEnd', 168050), ('_DrawTriangleFan', 159141), ('_ComputeShadowVolumeForEdge', 105511), ('_sinf', 51408), ('_cosf', 51408), ('_rlNormal3f', 8501), ('_DrawRectanglePro', 6581)]
+top x87 [(('_rlVertex3f', 'strict'), 27611440), (('_DrawTriangleFan', 'strict'), 16550664), (('_UpdateLight', 'strict'), 13335300), (('_ComputeShadowVolumeForEdge', 'relaxed'), 12239276), (('_rlVertex2f', 'strict'), 8283432), (('_CheckCollisionRecs', 'relaxed'), 6297600), (('_rlTexCoord2f', 'relaxed'), 5346032), (('_CheckCollisionPointRec', 'relaxed'), 5326848), (('_cosf', 'strict'), 4009824), (('_sinf', 'strict'), 3958416), (('_DrawCircleSector', 'strict'), 761736), (('_DrawCircleGradient', 'strict'), 590784), (('_rlMatrixMultiply', 'strict'), 533120), (('_DrawRectanglePro', 'strict'), 533061), (('_rlEnd', 'relaxed'), 505374)]
+counts {'static': 32146835, 'strict': 411817494, 'relaxed': 162320381, 'to fused': 24139363, 'entry or callback': 133} fast x87 28.272021%
+target counts [('_rlVertex3f', 7370576), ('_rlVertex2f', 7370576), ('_rlTexCoord2f', 7128224), ('_rlSetTexture', 1756712), ('_CheckCollisionPointRec', 1723392), ('_CheckCollisionRecs', 1723392), ('_rlColor4ub', 1158856), ('_rlBegin', 880600), ('_rlEnd', 878356), ('_DrawTriangleFan', 865552), ('_ComputeShadowVolumeForEdge', 578669), ('_sinf', 282744), ('_cosf', 282744), ('_rlDrawRenderBatch', 18882), ('_rlMatrixMultiply', 12066)]
+top x87 [(('_rlVertex3f', 'strict'), 147411520), (('_DrawTriangleFan', 'strict'), 90017408), (('_UpdateLight', 'strict'), 73281724), (('_ComputeShadowVolumeForEdge', 'relaxed'), 67125604), (('_rlVertex2f', 'strict'), 44223456), (('_CheckCollisionRecs', 'relaxed'), 34467840), (('_CheckCollisionPointRec', 'relaxed'), 29297664), (('_rlTexCoord2f', 'relaxed'), 28512896), (('_cosf', 'strict'), 22054032), (('_sinf', 'strict'), 21771288), (('_DrawCircleSector', 'strict'), 4189548), (('_DrawCircleGradient', 'strict'), 3249312), (('_rlMatrixMultiply', 'strict'), 2871708), (('_rlEnd', 'relaxed'), 2641800), (('_DrawTexturePro', 'strict'), 1277760)]
+```

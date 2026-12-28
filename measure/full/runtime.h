@@ -52,3 +52,10 @@ void load_mxcsr(Thread*,U,U);
 void wait_x87(Thread*,U);
 
 #include "x87.h"
+
+#if defined(PE_COUNT)
+void pe_x87(U pc,U fast);
+#define PE_X87(pc,fast) pe_x87(pc,fast)
+#else
+#define PE_X87(pc,fast) ((void)0)
+#endif

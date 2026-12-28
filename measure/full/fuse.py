@@ -40,7 +40,7 @@ if sys.argv[2:3]==['--pe'] and sys.argv[4:]:
     if mode not in fast.modes:raise ValueError(mode)
     ins={i.ip:i for i in Decoder(32,data,ip=base)}
     live=(out/'live.bin').read_bytes()
-    allow_fp=fast.safe_image(data)
+    allow_fp=not fast.observable(ins.values())
     print('PE mode',mode,'status elision allowed',allow_fp)
 # Reconstitute the unparameterized C from the shared operation definitions.
 ops={}
@@ -163,12 +163,14 @@ def generate(root,arms):
     prefix=guard=''
     if mode=='fast':
         lines=fast.predicates(lines,labels,live,base,ins,stats)
-    if mode and allow_fp and not calls:
+    if mode and allow_fp and not calls and fast.eligible(ins,pcs):
         try:prefix,guard=fast.versions(root,lines,labels,ins,mode,save,stats)
         except fast.Strict:stats['strict fallback']+=1
     # Leaf XMM state, including high lanes and NaN bits, stays in typed
     # locals. No locals cross a call or a fault. Guest pointers may alias
     # each other, but the thread-owned context is separate from guest RAM.
+    if mode:
+        lines=[(p,fast.count_fp(ins[p],False)+s) for p,s in lines]
     body=combine([(f'L{p}:;' if p in labels else '')+s for p,s in lines])
     # Avoid spilling unchanged GPRs across the cold x87 helpers.
     if pure_fp:body=body.replace(save,'c->esp=_r_esp;')
@@ -241,6 +243,18 @@ for unit,path in enumerate(files):
     leaves={r for r,b in bodies.items() if 'invoke(' not in b}
     bound=set()
     callers=[direct.sub(bind,b) for r,b in bodies.items() if r not in leaves]
+    if mode:
+        # Count every executed router instruction as strict. No increments
+        # on an unselected switch arm or in its unused optimized sibling.
+        tagged=[]
+        for line in text.splitlines():
+            if line.startswith('int page'):
+                pagebase=base+256*int(line[8:line.index('(')])
+            if line.startswith('case '):
+                pos,stmt=line[5:].split(':',1)
+                line='case '+pos+':'+fast.count_fp(ins[pagebase+int(pos)],False)+stmt
+            tagged.append(line)
+        text='\n'.join(tagged)+'\n'
     if series_ops:
         text=combine(text.split('\n'),True)
     # Keep the large alternate-entry switches out of the hot entry function.

@@ -5,7 +5,7 @@ src=$PWD/measure/lights2
 emcc=$PWD/driver-sf-web/boxedwine/runtime/emsdk/upstream/emscripten/emcc
 export EMCC_CORES=2 BINARYEN_CORES=2
 cc=("$emcc" -O2 -ffp-contract=off -fno-strict-aliasing -fno-delete-null-pointer-checks -fno-math-errno -fwrapv -msimd128 -I. -Iupstream "-I$src" "-I$old" -I"$PWD/.bench/mit/runtime" -I"$PWD/measure/full" -DSTATIC_RAYLIB)
-cd .bench/lights2
+cd ".bench/${BUILD:-lights2}"
 mkdir -p web
 mapfile -t flags <flags
 for mode in ${MODES:-strict fast direct}; do
@@ -18,7 +18,7 @@ for mode in ${MODES:-strict fast direct}; do
             inputs+=("$o")
         done
     else
-        inputs=(-include "$old/trace.h" "$old/runtime.c" "$mode"/*.c)
+        inputs=(${PE_COUNT:+-DPE_COUNT} -include "$old/trace.h" "$old/runtime.c" "$mode"/*.c)
     fi
     "${cc[@]}" "${inputs[@]}" "$old/browser.c" "$src/web.c" -o "web/$mode.js" \
         -sGLOBAL_BASE=33554432 -sINITIAL_MEMORY=100663296 -sSTACK_SIZE=2097152 \
