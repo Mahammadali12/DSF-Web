@@ -1,0 +1,242 @@
+commit 24f3eda454a45b0df7ff3a2badd0077efe6cea28 measure/full 2d73a551c4110b1b9ea9a313059fd5d59277cec6 external lift.py sha256 9dd75a004caf01ce49ef1abc856b31cbb62893a07895254c12015acb47b5dd78
+LLVM version 21.1.8
+pefile 2024.8.26
+
+ xaos.exe i386 PE32 sha256 2b1ad73b560f319af73de36f183ecd7f963b60878a2b94b581aa33438fd5cf3b
+directories excluded by blindpe: ['IMAGE_DIRECTORY_ENTRY_TLS']
+IMPORT 10 DLLs 263 slots
+COMDLG32.DLL 2
+  GetOpenFileNameA GetSaveFileNameA
+GDI32.dll 18
+  CreateDCA CreateFontA CreateFontIndirectA CreatePalette DeleteDC DeleteObject ExtTextOutA
+  GetDeviceCaps GetStockObject GetTextMetricsA RealizePalette SelectObject SelectPalette SetBkColor
+  SetPaletteEntries SetTextColor StretchDIBits UnrealizeObject
+KERNEL32.dll 35
+  AttachConsole DeleteCriticalSection EnterCriticalSection FreeLibrary GetCurrentProcess
+  GetCurrentProcessId GetCurrentThread GetCurrentThreadId GetFileAttributesA GetLastError
+  GetModuleFileNameA GetModuleHandleA GetProcAddress GetStartupInfoA GetSystemTimeAsFileTime
+  GetTickCount GetUserDefaultLangID GetVersion GlobalAlloc GlobalLock GlobalUnlock
+  InitializeCriticalSection LeaveCriticalSection LoadLibraryA MulDiv QueryPerformanceCounter
+  QueryPerformanceFrequency SetThreadPriority SetUnhandledExceptionFilter Sleep TerminateProcess
+  TlsGetValue UnhandledExceptionFilter VirtualProtect VirtualQuery
+msvcrt.dll 92
+  __getmainargs __initenv __lconv_init __p__acmdln __p__fmode __set_app_type __setusermatherr
+  _amsg_exit _assert _cexit _errno _fileno _fileno _findclose _findfirst _findnext _fmode _fpreset
+  _fullpath _get_osfhandle _getcwd _initterm _iob _onexit _setjmp3 _stat _strdup _stricmp _stricmp
+  abort atan atan2 atof atol calloc cos exit exp fclose feof fflush fopen fprintf fputs free freopen
+  fwrite getc getenv isalnum isalpha isprint ispunct isspace log log10 longjmp malloc mbstowcs
+  memset memcmp memcpy pow printf putc putchar puts qsort rand realloc setlocale signal sin sprintf
+  sqrt srand sscanf strcat strchr strcmp strcpy strerror strlen strncmp strncpy system time tolower
+  toupper ungetc vfprintf wcstombs
+SHELL32.dll 1
+  ShellExecuteA
+USER32.dll 60
+  AppendMenuA BeginPaint CheckMenuItem ClientToScreen CloseClipboard CreateMenu CreatePopupMenu
+  CreateWindowExA DefWindowProcA DeleteMenu DestroyMenu DestroyWindow DialogBoxParamA
+  DispatchMessageA EmptyClipboard EndDialog EndPaint GetClientRect GetClipboardData GetCursorPos
+  GetDC GetDlgItem GetDlgItemTextA GetMessageA GetSystemMetrics GetUpdateRect GetWindow
+  GetWindowRect GetWindowTextA GetWindowTextLengthA IsWindowVisible LoadCursorA LoadIconA
+  MessageBoxA OpenClipboard PeekMessageA RegisterClassA RegisterClipboardFormatA
+  RegisterWindowMessageA ReleaseCapture ReleaseDC SendDlgItemMessageA SendMessageA SetCapture
+  SetClipboardData SetCursor SetDlgItemTextA SetFocus SetMenu SetRect SetWindowPos SetWindowTextA
+  ShowWindow SystemParametersInfoA TrackPopupMenu TranslateMessage UnregisterClassA UpdateWindow
+  WinHelpA wsprintfA
+libgsl-25.dll 26
+  gsl_complex_abs gsl_complex_add gsl_complex_arccos gsl_complex_arccot gsl_complex_arcsin
+  gsl_complex_arctan gsl_complex_arg gsl_complex_cos gsl_complex_cosh gsl_complex_cot
+  gsl_complex_coth gsl_complex_div gsl_complex_exp gsl_complex_inverse gsl_complex_log
+  gsl_complex_log10 gsl_complex_log_b gsl_complex_mul gsl_complex_pow gsl_complex_pow_real
+  gsl_complex_sin gsl_complex_sinh gsl_complex_sqrt gsl_complex_sub gsl_complex_tan gsl_complex_tanh
+libiconv-2.dll 3
+  libiconv libiconv_close libiconv_open
+libintl-8.dll 10
+  __printf__ libintl_bindtextdomain libintl_fprintf libintl_gettext libintl_setlocale
+  libintl_sprintf libintl_textdomain libintl_vprintf libintl_vsnprintf libintl_vsprintf
+libpng16-16.dll 16
+  png_create_info_struct png_create_write_struct png_destroy_write_struct png_init_io png_set_IHDR
+  png_set_PLTE png_set_bgr png_set_longjmp_fn png_set_packing png_set_sBIT png_set_shift
+  png_set_swap png_write_end png_write_image png_write_info png_write_rows
+DELAY_IMPORT 0 DLLs 0 slots
+x87 10098 {'fadd': 1801, 'faddl': 37, 'faddp': 1490, 'fadds': 123, 'fdiv': 96, 'fdivl': 15, 'fdivp': 52, 'fdivr': 53, 'fdivrl': 78, 'fdivrp': 113, 'fdivrs': 36, 'fdivs': 40, 'fmul': 2739, 'fmull': 43, 'fmulp': 1246, 'fmuls': 218, 'fsqrt': 5, 'fsub': 944, 'fsubl': 4, 'fsubp': 372, 'fsubr': 100, 'fsubrl': 1, 'fsubrp': 390, 'fsubrs': 9, 'fsubs': 93}
+SSE 0 {}
+
+ powder-v100.1.400-x86-windows-mingw.exe i386 PE32 sha256 3ed87b4fc85f6ad78198d14b99a2b1eb3fbbaaa14cd095e5def031b9b203212f
+directories excluded by blindpe: ['IMAGE_DIRECTORY_ENTRY_BASERELOC', 'IMAGE_DIRECTORY_ENTRY_TLS']
+IMPORT 14 DLLs 519 slots
+ADVAPI32.dll 13
+  CryptAcquireContextA CryptCreateHash CryptDestroyHash CryptGenRandom CryptGetHashParam
+  CryptHashData CryptReleaseContext RegCloseKey RegCreateKeyExW RegDeleteKeyW RegOpenKeyExW
+  RegQueryValueExW RegSetValueExW
+CRYPT32.dll 5
+  CertCloseStore CertEnumCertificatesInStore CertFreeCertificateContext CertOpenSystemStoreW
+  CryptBinaryToStringA
+GDI32.dll 32
+  BitBlt ChoosePixelFormat CombineRgn CreateBitmap CreateCompatibleBitmap CreateCompatibleDC
+  CreateDCW CreateDIBSection CreateFontIndirectW CreateFontW CreatePen CreateRectRgn
+  CreateSolidBrush DeleteDC DeleteObject DescribePixelFormat ExtTextOutW GetDIBits GetDeviceCaps
+  GetDeviceGammaRamp GetICMProfileW GetPixelFormat GetTextExtentPoint32A GetTextExtentPoint32W
+  GetTextMetricsW Rectangle SelectObject SetBkMode SetDeviceGammaRamp SetPixelFormat SetTextColor
+  SwapBuffers
+IMM32.DLL 10
+  ImmAssociateContext ImmGetCandidateListW ImmGetCompositionStringW ImmGetContext ImmGetIMEFileNameA
+  ImmNotifyIME ImmReleaseContext ImmSetCandidateWindow ImmSetCompositionStringW
+  ImmSetCompositionWindow
+KERNEL32.dll 124
+  AllocConsole CloseHandle CompareStringA CreateDirectoryW CreateEventA CreateFileW CreateMutexA
+  CreateSemaphoreA CreateSemaphoreW CreateThread DeleteCriticalSection DuplicateHandle
+  EnterCriticalSection EnumResourceNamesW ExitProcess FileTimeToSystemTime FindClose FindFirstFileW
+  FindNextFileW FormatMessageA FormatMessageW FreeLibrary GetACP GetCPInfo GetCommandLineW
+  GetCurrentProcess GetCurrentProcessId GetCurrentThread GetCurrentThreadId GetEnvironmentVariableA
+  GetFileAttributesW GetFileInformationByHandle GetFileSizeEx GetLastError GetModuleFileNameA
+  GetModuleFileNameW GetModuleHandleA GetModuleHandleExA GetModuleHandleExW GetModuleHandleW
+  GetProcAddress GetProcessAffinityMask GetProcessHeap GetProcessTimes GetStartupInfoA
+  GetSystemDirectoryA GetSystemInfo GetSystemTimeAdjustment GetSystemTimeAsFileTime GetTempPathA
+  GetThreadContext GetThreadPriority GetThreadTimes GetTickCount GetTimeZoneInformation GlobalAlloc
+  GlobalFree GlobalLock GlobalMemoryStatusEx GlobalSize GlobalUnlock HeapAlloc HeapFree
+  InitializeCriticalSection InitializeCriticalSectionAndSpinCount IsDBCSLeadByte IsDebuggerPresent
+  IsProcessorFeaturePresent LeaveCriticalSection LoadLibraryA LoadLibraryExA LoadLibraryExW
+  LoadLibraryW LocalFree MoveFileExA MoveFileExW MulDiv MultiByteToWideChar OpenProcess
+  OutputDebugStringA OutputDebugStringW QueryPerformanceCounter QueryPerformanceFrequency
+  RaiseException ReadFile ReleaseMutex ReleaseSemaphore ResetEvent ResumeThread RtlUnwind
+  SetConsoleCP SetConsoleOutputCP SetEnvironmentVariableA SetErrorMode SetEvent SetFilePointer
+  SetFilePointerEx SetLastError SetProcessAffinityMask SetSystemTime SetThreadContext
+  SetThreadExecutionState SetThreadPriority SetUnhandledExceptionFilter Sleep SleepEx SuspendThread
+  TerminateProcess TlsAlloc TlsFree TlsGetValue TlsSetValue TryEnterCriticalSection
+  VerSetConditionMask VerifyVersionInfoW VirtualAlloc VirtualFree VirtualProtect VirtualQuery
+  WaitForMultipleObjects WaitForSingleObject WaitForSingleObjectEx WideCharToMultiByte WriteFile
+msvcrt.dll 183
+  _XcptFilter __DestructExceptionObject __fpecode __getmainargs __lc_codepage __p__iob __p___initenv
+  __p___mb_cur_max __p__acmdln __p__commode __p__fmode __pxcptinfoptrs __set_app_type
+  __setusermatherr _assert _amsg_exit _beginthreadex _cexit _close _endthreadex _errno
+  _filelengthi64 _exit _fdopen _fileno _fileno _findclose _fstati64 _get_osfhandle _hypot _i64toa
+  _initterm _isctype _itoa _lock _ltoa _lseeki64 _open _pclose _popen _read _read _open _setjmp3
+  _setmode _setmode _stati64 _strdup _stricmp _strlwr _strnicmp _strrev _strupr _sys_errlist
+  _sys_nerr _ui64toa _ultoa _unlink _unlock _vsnprintf _wchdir _wcsicmp _wcsnicmp _wfindnext
+  _wfindfirst _wfopen _wgetcwd _wmkdir _wremove _wrename _wrmdir _wstat _write abort asin atan
+  atexit acos atof atoi difftime bsearch calloc clearerr clock cosh exit fclose feof ferror fflush
+  fgetc fgetpos fgets fopen fputc fputs free fprintf fread freopen fseek fsetpos ftell fwrite getc
+  getenv getwc gmtime isalnum isalpha iscntrl isdigit isgraph islower ispunct localtime isspace
+  isupper iswctype isxdigit localeconv log10 longjmp malloc memchr memcmp memcpy memmove memset
+  mktime perror putc putchar puts putwc qsort rand setlocale realloc remove rename setbuf setvbuf
+  signal sinh strchr strcmp strcoll strcpy strcspn strerror strftime strlen strncmp strncpy strpbrk
+  strrchr strspn strstr strtol strtoul strxfrm system tan tanh time tmpnam tolower toupper towlower
+  towupper ungetc ungetwc vfprintf wcscmp wcscoll wcsftime wcslen wcsncmp wcsstr wcstombs wcsxfrm
+ole32.dll 3
+  CoCreateInstance CoInitializeEx CoUninitialize
+OLEAUT32.dll 1
+  SysFreeString
+SHELL32.dll 6
+  CommandLineToArgvW DragAcceptFiles DragFinish DragQueryFileW SHGetFolderPathW ShellExecuteW
+USER32.dll 105
+  AdjustWindowRectEx AttachThreadInput CallNextHookEx CallWindowProcW ChangeDisplaySettingsExW
+  ClientToScreen ClipCursor CloseClipboard CopyImage CreateIconFromResource CreateIconIndirect
+  CreateWindowExW DefWindowProcW DestroyIcon DestroyWindow DialogBoxIndirectParamW DispatchMessageW
+  DrawTextW EmptyClipboard EndDialog EnumDisplayDevicesW EnumDisplayMonitors EnumDisplaySettingsW
+  FillRect FlashWindowEx GetAsyncKeyState GetClassInfoExW GetClientRect GetClipCursor
+  GetClipboardData GetClipboardOwner GetClipboardSequenceNumber GetCursorPos GetDC GetDlgItem
+  GetDoubleClickTime GetFocus GetForegroundWindow GetKeyState GetKeyboardLayout GetKeyboardState
+  GetMenu GetMessageExtraInfo GetMessageTime GetMonitorInfoW GetParent GetPropW GetRawInputData
+  GetSystemMetrics GetUpdateRect GetWindowLongW GetWindowRect GetWindowTextLengthW GetWindowTextW
+  GetWindowThreadProcessId IntersectRect InvalidateRect IsClipboardFormatAvailable IsIconic
+  KillTimer LoadCursorW LoadIconW MapVirtualKeyW MonitorFromPoint MonitorFromRect MonitorFromWindow
+  MsgWaitForMultipleObjects OpenClipboard PeekMessageW PostMessageW PtInRect RegisterClassExW
+  RegisterClassW RegisterClipboardFormatW RegisterRawInputDevices RegisterWindowMessageA
+  ReleaseCapture ReleaseDC RemovePropW ScreenToClient SendMessageW SetActiveWindow SetCapture
+  SetClipboardData SetCursor SetCursorPos SetFocus SetForegroundWindow SetLayeredWindowAttributes
+  SetPropW SetTimer SetWindowLongW SetWindowPos SetWindowRgn SetWindowTextW SetWindowsHookExW
+  ShowWindow SystemParametersInfoA SystemParametersInfoW ToUnicode TrackMouseEvent TranslateMessage
+  UnhookWindowsHookEx UnregisterClassW ValidateRect
+VERSION.dll 3
+  GetFileVersionInfoA GetFileVersionInfoSizeA VerQueryValueA
+WINMM.DLL 2
+  timeBeginPeriod timeEndPeriod
+WS2_32.dll 10
+  WSACloseEvent WSACreateEvent WSAEnumNetworkEvents WSAEventSelect WSAIoctl WSAResetEvent
+  WSASetEvent WSAWaitForMultipleEvents freeaddrinfo getaddrinfo
+WSOCK32.DLL 22
+  WSACleanup WSAGetLastError WSASetLastError WSAStartup __WSAFDIsSet accept bind closesocket connect
+  getpeername getsockname getsockopt htonl htons ioctlsocket listen ntohs recv select send
+  setsockopt socket
+DELAY_IMPORT 0 DLLs 0 slots
+x87 55951 {'fadd': 6259, 'faddl': 52, 'faddp': 9746, 'fadds': 2817, 'fdiv': 18, 'fdivl': 13, 'fdivp': 9, 'fdivr': 6, 'fdivrl': 4, 'fdivrp': 15, 'fdivrs': 10, 'fdivs': 40, 'fmul': 8712, 'fmull': 58, 'fmulp': 4535, 'fmuls': 5462, 'fsqrt': 7, 'fsub': 4285, 'fsubl': 17, 'fsubp': 4665, 'fsubr': 1133, 'fsubrl': 17, 'fsubrp': 4799, 'fsubrs': 670, 'fsubs': 2602}
+SSE 33199 {'addpd': 13, 'addps': 10408, 'addsd': 172, 'addss': 896, 'divps': 7, 'divsd': 34, 'divss': 136, 'mulpd': 6, 'mulps': 9347, 'mulsd': 252, 'mulss': 1038, 'sqrtsd': 7, 'sqrtss': 21, 'subpd': 4, 'subps': 10338, 'subsd': 82, 'subss': 438}
+
+ pvengine32.exe i386 PE32 sha256 634ad0ae8f1ea1c2bb8e765ef4b9de6dd5ecf4d821dabea1bba255e8bcc2c074
+directories excluded by blindpe: ['IMAGE_DIRECTORY_ENTRY_BASERELOC', 'IMAGE_DIRECTORY_ENTRY_DEBUG', 'IMAGE_DIRECTORY_ENTRY_TLS']
+IMPORT 8 DLLs 362 slots
+GDI32.dll 30
+  GetDeviceCaps GetSystemPaletteEntries DeleteObject SelectObject GetTextExtentPoint32A
+  CreateSolidBrush SetStretchBltMode BitBlt StretchDIBits CreatePen SetROP2 GetDIBits
+  CreateCompatibleDC DeleteDC CreateFontIndirectA GetTextMetricsA SetBkMode SetTextColor
+  GetTextExtentPointA ExtTextOutA SetBkColor MoveToEx LineTo GetStockObject GetObjectA
+  CreateDIBitmap RealizePalette SelectPalette Polyline CreatePalette
+USER32.dll 111
+  GetDC ReleaseDC SetWindowPos GetWindowRect GetDlgItem SendMessageA SetWindowTextA LoadCursorA
+  ScreenToClient SetCursor CreateDialogParamA LoadStringA DrawTextA CloseClipboard SetClipboardData
+  EmptyClipboard OpenClipboard GetParent OffsetRect InsertMenuA RemoveMenu LoadAcceleratorsA
+  LoadMenuA GetMenuStringA ModifyMenuA CheckMenuRadioItem CheckMenuItem EnableMenuItem AppendMenuA
+  DeleteMenu IsMenu GetMenuItemID GetMenuItemCount IsChild PeekMessageA MsgWaitForMultipleObjects
+  MonitorFromWindow GetMonitorInfoA FillRect SetTimer SetWindowPlacement LoadIconA FindWindowA
+  UnregisterClassA DestroyIcon DestroyMenu RegisterClassExA DispatchMessageA TranslateMessage
+  TranslateAcceleratorA GetMessageA CallWindowProcA TrackMouseEvent PtInRect KillTimer SetMenu
+  CreateMenu ShowScrollBar GetCursorPos GetFocus SetForegroundWindow GetMenuItemInfoA GetWindowTextA
+  MoveWindow GetSystemMetrics PostQuitMessage DrawMenuBar GetWindowLongA LoadBitmapA EndPaint
+  BeginPaint ScrollWindow UpdateWindow GetSubMenu TrackPopupMenu ClientToScreen PostMessageA
+  MessageBoxA ReleaseCapture SetCapture MessageBeep FlashWindow IsIconic IsZoomed ShowWindow
+  InvalidateRect SetClassLongA GetForegroundWindow GetWindowPlacement SetScrollPos SetScrollRange
+  CreateWindowExA AdjustWindowRectEx DestroyWindow SetWindowLongA IsWindowVisible DialogBoxParamA
+  GetClientRect GetDlgItemInt SetDlgItemInt GetDesktopWindow IsDlgButtonChecked CheckDlgButton
+  GetSysColor EndDialog GetDlgItemTextA DefWindowProcA SetFocus SendDlgItemMessageA SetDlgItemTextA
+  EnableWindow
+KERNEL32.dll 199
+  LocalAlloc SetFilePointer lstrlenA DebugBreak RtlCaptureStackBackTrace SetThreadIdealProcessor
+  GetTempFileNameW GetTempPathW CreateDirectoryW SetEndOfFile HeapSize WriteConsoleW
+  SetEnvironmentVariableW SetEnvironmentVariableA FreeEnvironmentStringsW GetEnvironmentStringsW
+  GetCommandLineW GetCommandLineA GetOEMCP IsValidCodePage FindNextFileW FindNextFileA
+  FindFirstFileExW FindFirstFileExA FindClose GetTimeZoneInformation SetConsoleCtrlHandler
+  GetProcessHeap ReadConsoleW SetFilePointerEx GetConsoleMode GetConsoleCP FlushFileBuffers
+  DeleteFileW SetStdHandle EnumSystemLocalesW GetUserDefaultLCID IsValidLocale GetTimeFormatW
+  GetDateFormatW GetCurrentDirectoryW SetCurrentDirectoryW GetACP WriteFile GetStdHandle HeapReAlloc
+  ResumeThread ExitThread HeapFree HeapAlloc ReadFile GetModuleHandleExW GetFullPathNameW
+  FileTimeToSystemTime SystemTimeToTzSpecificLocalTime PeekNamedPipe GetFileType GetDriveTypeW
+  CreateFileW RtlUnwind RaiseException WaitForMultipleObjectsEx UnregisterWaitEx QueryDepthSList
+  InterlockedFlushSList InterlockedPushEntrySList InterlockedPopEntrySList ReleaseSemaphore
+  SetProcessAffinityMask VirtualProtect UnmapViewOfFile VirtualAlloc GetVersionExW LoadLibraryExW
+  FreeLibraryAndExitThread GetThreadTimes OutputDebugStringW UnregisterWait
+  RegisterWaitForSingleObject SetThreadAffinityMask GetProcessAffinityMask GetNumaHighestNodeNumber
+  DeleteTimerQueueTimer ChangeTimerQueueTimer CreateTimerQueueTimer GetLogicalProcessorInformation
+  GetThreadPriority CreateThread SwitchToThread SignalObjectAndWait CreateTimerQueue
+  ExpandEnvironmentStringsA InitializeSListHead GetStartupInfoW UnhandledExceptionFilter
+  IsDebuggerPresent IsProcessorFeaturePresent ResetEvent SetEvent GetCPInfo GetStringTypeW
+  GetLocaleInfoW LCMapStringW CompareStringW MultiByteToWideChar GlobalAlloc GlobalLock GlobalUnlock
+  GlobalFree GlobalReAlloc OpenFile _lclose _lwrite _lread _llseek GetLastError GetModuleHandleA
+  GetModuleHandleW GetProcAddress LoadLibraryW SetLastError GetModuleFileNameW OutputDebugStringA
+  LoadLibraryA FreeLibrary LoadLibraryExA GetCurrentThreadId GetTickCount GetProcessTimes
+  GetCurrentProcess SetPriorityClass FindResourceA LoadResource LockResource FreeResource
+  GetSystemTime SystemTimeToFileTime GetModuleFileNameA GetFullPathNameA ExitProcess CreateProcessA
+  CloseHandle SetCurrentDirectoryA GetCurrentDirectoryA MulDiv GetTempPathA IsBadReadPtr
+  SetThreadExecutionState DeleteCriticalSection QueryPerformanceCounter GetNativeSystemInfo
+  GetVersionExA GlobalMemoryStatusEx CreateFileA GetCurrentProcessId SetUnhandledExceptionFilter
+  GetCurrentThread GetSystemInfo CreateDirectoryA SetThreadPriority QueryPerformanceFrequency
+  InitializeCriticalSection Sleep WritePrivateProfileStringA GetPrivateProfileIntA
+  GetPrivateProfileStringA lstrcpynA EnterCriticalSection LeaveCriticalSection GetLocaleInfoA
+  GlobalSize CreateFileMappingA GetFileSize MapViewOfFile HeapQueryInformation CreateSemaphoreA
+  VirtualFree DecodePointer EncodePointer GetSystemTimeAsFileTime TlsFree TlsSetValue TlsGetValue
+  TlsAlloc CreateEventW InitializeCriticalSectionAndSpinCount GetExitCodeThread
+  WaitForSingleObjectEx DuplicateHandle WideCharToMultiByte FormatMessageW TryEnterCriticalSection
+  LocalFree FormatMessageA GetExitCodeProcess TerminateProcess WaitForSingleObject GetLongPathNameA
+  VirtualQuery
+ADVAPI32.dll 6
+  RegSetValueExA RegCloseKey RegOpenKeyExA RegQueryValueExA RegDeleteValueA RegCreateKeyExA
+SHELL32.dll 6
+  ShellExecuteA DragFinish DragAcceptFiles SHGetFolderPathA Shell_NotifyIconA DragQueryFileA
+WINMM.dll 1
+  PlaySoundA
+PSAPI.DLL 1
+  GetProcessMemoryInfo
+WININET.dll 8
+  InternetCloseHandle InternetReadFile InternetGetConnectedState InternetOpenA InternetConnectA
+  HttpOpenRequestA HttpSendRequestA HttpQueryInfoA
+DELAY_IMPORT 0 DLLs 0 slots
+x87 405 {'fadd': 17, 'faddl': 41, 'faddp': 66, 'fadds': 1, 'fdivl': 19, 'fdivp': 8, 'fdivr': 3, 'fdivrl': 6, 'fdivrp': 2, 'fdivrs': 3, 'fdivs': 8, 'fmul': 54, 'fmull': 41, 'fmulp': 32, 'fmuls': 16, 'fsqrt': 4, 'fsub': 8, 'fsubl': 16, 'fsubp': 6, 'fsubr': 6, 'fsubrl': 13, 'fsubrp': 27, 'fsubrs': 4, 'fsubs': 4}
+SSE 27793 {'addpd': 170, 'addps': 451, 'addsd': 6266, 'addss': 1267, 'divpd': 43, 'divsd': 1963, 'divss': 466, 'mulpd': 321, 'mulps': 554, 'mulsd': 9618, 'mulss': 1625, 'sqrtsd': 13, 'subpd': 67, 'subps': 153, 'subsd': 3825, 'subss': 991}

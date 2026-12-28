@@ -4579,3 +4579,37 @@ prior dispatcher calls 32146968 removed 31557259 at direct sites 31557259 additi
 round 2 x87 total 574137875 delta executed sites 0
 prior dispatcher calls 32146968 removed 32125464 at direct sites 32125464 additional 0 remaining 21504
 ```
+
+### Standalone selection with the generator frozen at 24f3eda — awaiting choice
+
+The generator source is pinned to 24f3eda454a45b0df7ff3a2badd0077efe6cea28. Use a clean git archive of its measure/full tree for generation and verify the external MIT lift.py digest with [inventory.py](measure/standalone/inventory.py). Keep runtime bindings separate. No candidate build, execution, translation or repair has occurred.
+
+[Static report](measure/standalone/imports.txt) lists every ordinary and delay import by DLL, executable hashes, incompatible directories and arithmetic mnemonic counts. These are official upstream i386 PE32 artifacts. Counts cover linear disassembly of add/subtract/multiply/divide/square root, including libraries and possible inline data. They cannot establish hot-path execution. Dynamic loads and transitive DLL dependencies are outside the import counts. All three have a TLS directory excluded by [blind discovery](measure/full/blindpe.py). B and C also have base relocations, C has debug metadata. A source build must preserve required thread initialization. Never strip live TLS to evade a check.
+
+- **A. [XaoS 3.7](https://github.com/xaos-project/XaoS/tree/release-3.7)**. GPL-2.0-or-later per README.md. Replay a procedural fractal zoom with palette changes. The i386 path in src/engine/fractal.c requests extended precision via _control87. Orbit decisions and reuse of previous rows in src/engine/zoom.c can propagate a single rounding discrepancy. The release EXE has no direct pthread creation import. Enable the experimental --with-pthread=yes path from configure.ac and verify actual worker activity in src/util/thread.c. Direct imports include StretchDIBits, complex GSL functions, PNG, iconv and gettext.
+- **B. [The Powder Toy v100.1.400](https://github.com/The-Powder-Toy/The-Powder-Toy/tree/v100.1.400)**. GPLv3 per LICENSE. Recommended. Use the non-Steam offline build with a seeded, locally generated particle field, heat, air and gravity. src/gui/game/GameView.cpp hands a simulation snapshot to a renderer thread. src/simulation/gravity/Fft.cpp uses a separate FFT worker. Synchronization, C++ exceptions, element callbacks and numerical drift all affect the state and pixel comparison. Imports include CreateThread, _beginthreadex, WaitForMultipleObjects, GDI, COM, sockets and certificate APIs. The proposed offline build uses x86_sse=none and disables HTTP.
+- **C. [POV-Ray v3.8.0-alpha.11272893](https://github.com/POV-Ray/povray/tree/v3.8.0-alpha.11272893)**. AGPL-3.0-or-later per source/core/render/trace.cpp. Use an original procedural scene with moving camera, reflections and refraction. Count only completed images as frames. source/backend/scene/view.cpp queues trace tasks and manages a control thread. Recursive rays, virtual intersections, exception handling and variable tile completion times stress both correctness and the frame budget. Windows imports include StretchDIBits, CreateThread, thread waits, timer queues, PSAPI and WinINet. The Win32 development binary is an update for an existing installation. Use the tagged source for the experiment. Its release binary has mostly SSE arithmetic, so explicitly select IA32 scalar math for the Win32 rebuild.
+
+No raylib dependency found in the inspected code or import lists. Use only offline procedural inputs with no DRM, user saves, external artwork, music, fonts or bundled sample scenes required for the benchmark. Keep third-party artifacts local. Use i686 -mfpmath=387 -mno-sse -mno-sse2 or the equivalent /arch:IA32 and verify the rebuilt application math in disassembly. The release inventory is separate from the chosen build's import list.
+
+After choice, hold back the map and symbols from discovery. Record the first attempt and raw evidence before any fixes, including any blocker and unmeasured gates. Score found, missed and false entries against the map, compare deterministic state and frames, then run three timing trials if possible. Require matching output, translated/original <= 5x in every trial and browser p95 <= 33.3 ms. Only runtime imports may be added.
+
+Reproduction from repository root (static inspection only)
+
+```sh
+mkdir -p .bench/shortlist2
+(
+  cd .bench/shortlist2
+  for ref in xaos-project/XaoS/release-3.7 The-Powder-Toy/The-Powder-Toy/v100.1.400 POV-Ray/povray/v3.8.0-alpha.11272893
+  do
+    curl -fsSL "https://codeload.github.com/${ref%/*}/tar.gz/refs/tags/${ref##*/}" -o "${ref##*/}.tar.gz"
+    tar xzf "${ref##*/}.tar.gz"
+  done
+  curl -fsSLO https://github.com/xaos-project/XaoS/releases/download/release-3.7/XaoS-3.7-win32.zip
+  curl -fsSLO https://github.com/The-Powder-Toy/The-Powder-Toy/releases/download/v100.1.400/powder-v100.1.400-x86-windows-mingw.exe
+  curl -fsSLO https://github.com/POV-Ray/povray/releases/download/v3.8.0-alpha.11272893/povray-3.8.0-alpha.11272893-av719-Win32.7z
+  unzip -jo '*.zip' '*.exe'
+  7z e -y '*.7z' '*.exe' -r
+)
+driver-wasm-port/.venv/bin/python measure/standalone/inventory.py .bench/shortlist2/{xaos,powder-*,pvengine32}.exe > measure/standalone/imports.txt
+```
