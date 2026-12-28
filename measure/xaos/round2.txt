@@ -1,0 +1,12 @@
+xaos.exe: OK
+Generating round2
++ '/home/maqa/Driver - San Francisco/driver-wasm-port/.venv/bin/python' '/home/maqa/Driver - San Francisco/measure/full/emit.py' ../round2 --pe xaos.exe
+preferred-base loader requirements {'base': 4194304, 'highlow': 14089, 'tls': {'template': 5238784, 'size': 4, 'zero': 0, 'index': 5210144, 'callbacks': [4719968, 4719888], 'characteristics': 0}}
+liveness rounds 8 opaque boundaries 6436 direct branches 16253 arithmetic writers 24583 defined bits 135947 dead defined bits 90826
+shard 0 Counter({'guest bytes': 23896, 'instructions': 6316, 'indirect calls': 220, 'indirect jumps': 12})
+shard 20 Counter({'guest bytes': 495768, 'instructions': 145340, 'indirect calls': 765, 'indirect jumps': 202, 'explicit traps': 46})
+TOTAL {'instructions': 145340, 'guest bytes': 495768, 'indirect calls': 765, 'indirect jumps': 202, 'explicit traps': 46} regions 2061 helpers 10449 sources 43
++ '/home/maqa/Driver - San Francisco/driver-wasm-port/.venv/bin/python' '/home/maqa/Driver - San Francisco/measure/full/fuse.py' ../round2 --pe xaos.exe fast
+PE mode fast status elision allowed False
+fused {'instructions': 7605, 'calls': 408, 'returns': 287, 'xmm locals': 0, 'external jump': 800, 'predicates': 91, 'no return': 1, 'entries': 278, 'external continuation': 113, 'opaque': 6, 'control state': 11, 'fault/atomic': 7, 'opaque CPU access': 1, 'direct call sites': 671}
+exit 0

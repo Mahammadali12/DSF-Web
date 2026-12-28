@@ -1,0 +1,22 @@
+predictions sha256 4a7a53106a60da5c537736b942e10b767293bf098bf2a572d058273ede34c078
+code 528612 routed 495768 unrouted 32844
+predicted 1219 evidence Counter({'direct': 675, 'isolated-relocated-target': 342, 'code-pointer': 300, 'aligned-after-terminator': 21, 'tls-callback': 2, 'entry': 1})
+GNU map total 553 found 499 missed 54 unmatched predictions 720
+map + local/link text labels total 1197 found 1117 missed 80 unmatched predictions 102
+trap sites 46 Counter({'frndint': 15, 'tzcnt': 6, 'fldpi': 3, 'fprem1': 3, 'fscale': 3, 'fcos': 2, 'fsincos': 2, 'f2xm1': 2, 'fsin': 2, 'fyl2xp1': 2, 'fyl2x': 2, 'ud2': 1, 'fpatan': 1, 'fldl2e': 1, 'fldln2': 1})
+entry 0x4014a0
+COMDLG32.DLL 2
+GDI32.dll 18
+KERNEL32.dll 37
+msvcrt.dll 85
+libwinpthread-1.dll 10
+SHELL32.dll 1
+USER32.dll 61
+IAT entries 214 static, reachability unknown
+TLS 0x480560 ['isolated-relocated-target', 'tls-callback'] ___dyn_tls_init@12
+TLS 0x480510 ['isolated-relocated-target', 'tls-callback'] ___dyn_tls_dtor@12
+router arms 145340
+public missed with route 13 without route 41
+combined missed with route 37 without route 43
+predictions absent from map confirmed by local/link labels 618
+unmatched by both, grouped by evidence Counter({'isolated-relocated-target': 102})

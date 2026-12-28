@@ -22,7 +22,15 @@ if standalone:
                 print('preferred-base loader requirements',plan,flush=True)
                 (out/'loader.json').write_text(json.dumps(plan,indent=2)+'\n')
     else:import raw
-    lo,data,marks,_=raw.read(sys.argv[3])
+    if sys.argv[2]=='--pe' and not image.OPTIONAL_HEADER.DATA_DIRECTORY[0].Size:
+        from blindpe import discover
+        (lo,data,marks,spans),why=discover(image)
+        (out/'predictions.json').write_text(json.dumps({
+            'sha256':hashlib.sha256(Path(sys.argv[3]).read_bytes()).hexdigest(),
+            'code_bytes':len(data),'routed_bytes':sum(marks),
+            'functions':{hex(p):sorted(why[p]) for p in spans}},indent=2)+'\n')
+    else:
+        lo,data,marks,_=raw.read(sys.argv[3])
     L=lift.RawLifter(data,lo,comments=False)
 else:
     a=Path('.bench/4a')
@@ -92,6 +100,10 @@ def translate(pc,raw):
     if m in ('nop','pause','fnop') or m.startswith('prefetch'):return None,';',False
     fp=x87.lower(L,i) if m.startswith('f') and not baseline_x87 else None
     if fp is not None:code=fp
+    elif standalone and not baseline_x87 and m in (
+        'f2xm1','fscale','fpatan','fyl2x','fyl2xp1','fprem','fprem1','fsin',
+        'fcos','fsincos','fptan','frndint','fldpi','fldl2e','fldl2t','fldlg2','fldln2'):
+        raise lift.Unsupported('no exact extended-precision lowering for '+m)
     elif m.startswith('lock ') or (m=='xchg' and any(x.type==lift.X86_OP_MEM for x in i.operands)):
         code=atomic(i)
     elif m=='movmskps':

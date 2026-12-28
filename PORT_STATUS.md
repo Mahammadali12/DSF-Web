@@ -4644,3 +4644,21 @@ setsid -w bash measure/xaos/attempt.sh round1
 bash measure/xaos/regress.sh 1 > .bench/xaos/regress1.log 2>&1
 bash measure/xaos/record.sh 1
 ```
+
+### XaoS round 2 of 2 — FAIL, repair limit reached
+
+The real mmap now uses a bounded find with an explicit unterminated-string error. Added file-backed-interface fixtures. For images with HIGHLOW relocations or TLS, discovery follows direct control from mandatory entry and TLS roots and considers indirect target hints from relocated data and instruction immediates. A failed speculative decode rolls back. Sparse marks govern fusion. Unrouted targets remain holes. The preferred base is required, with no rebasing. Legacy transcendental operations lacking exact extended lowering now produce explicit traps in standalone translation. No binary edits, new original builds, input changes or precision reductions after FIRST ATTEMPT.
+
+[Generation](measure/xaos/round2.txt) completed. [Scoring](measure/xaos/score.txt) reads saved predictions before opening the held-out map. The GNU .text map lists global definitions only. Of 553 addresses, 499 matched, 54 were missed and 720 predictions had no global label. The unstripped same-link nm listing confirms 618 of those extra entries. Including local and global underscore-prefixed text labels, excluding section labels and constructor/destructor list markers, gives 1117 found, 80 missed and 102 apparent false positives. All 102 came from isolated aligned relocation targets. These can be internal switch cases. The combined labels are a cross-check, not a perfect oracle. Of 80 missed, 37 still have generated switch arms and 43 do not. See [per-address evidence](measure/xaos/discovery.csv). No map or original symbols were input to generation.
+
+[Compilation](measure/xaos/units.txt) succeeded for 43/43 C units per target, then the runtime binding check failed. Both object sets require require_pe_tls, a guard introduced in round 1. The [TLS plan](measure/xaos/loader.json) preserves the template, index and two callback addresses. Neither host implements the required per-thread allocation, initialization and callback lifecycle. The standalone runtime also lacks the Windows/CRT/pthread adapters for this application. The [214 static import slots](measure/xaos/imports.txt) are not a count of executed imports. [46 explicit trap sites](measure/xaos/traps.tsv) include unsupported extended operations, TZCNT and an original UD2. None was dynamically tested. No executable was linked. No translated frames, speed ratios or browser p95 exist, and no projected performance is substituted. Gate failed before comparison.
+
+```sh
+setsid -w bash measure/xaos/attempt.sh round2
+driver-wasm-port/.venv/bin/python measure/xaos/score.py
+setsid --fork --wait prlimit --as=4294967296 python3 -u measure/xaos/units.py
+bash measure/xaos/regress.sh 2 > .bench/xaos/regress2.log 2>&1
+bash measure/xaos/record.sh 2
+```
+
+Build 2 regression round 2 — **FAIL**. Native and browser matched all vertices and pixels again. The three web/original ratios were 5.53670, 5.32489 and 5.37461, with browser p95 of 19.390, 18.235 and 19.730 ms. No invalid runs. The original took 2.666–2.736 ms wall, while the browser active time included 7.261–7.333 ms outside the render tick. Retained that cost and the original gates. Rebuilt native and Wasm hashes still match the pre-XaoS Build 2. [Full regression log](measure/xaos/regression2/log.txt), [all timing samples](measure/xaos/regression2/timings.csv) and [visibility](measure/xaos/regression2/visibility.csv). Stop after two rounds.

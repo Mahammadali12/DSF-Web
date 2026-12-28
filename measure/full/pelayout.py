@@ -27,7 +27,10 @@ def check_strings(pe):
         if cursor not in offsets:
             raise ValueError("orphan COFF string")
         offsets.remove(cursor)
-        cursor = data.index(b'\0', pos+cursor, pos+size)+1-pos
+        stop = data.find(b'\0', pos+cursor, pos+size)
+        if stop < 0:
+            raise ValueError("unterminated COFF section name")
+        cursor = stop+1-pos
     if offsets:
         raise ValueError("invalid long section name")
 

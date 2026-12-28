@@ -33,3 +33,29 @@ for corrupt in (lambda p:setattr(p.FILE_HEADER,'NumberOfSymbols',1),
     except ValueError:continue
     raise AssertionError("accepted malformed input")
 print("COFF names, preferred-base relocations, TLS template and ordered callbacks, 5 rejection cases passed")
+
+import mmap
+with mmap.mmap(-1,len(sample().__data__)) as buf:
+    pe=sample()
+    buf[:]=pe.__data__
+    pe.__data__=buf
+    assert layout(pe)==plan
+    buf[-1]=1
+    try:layout(pe)
+    except ValueError:pass
+    else:raise AssertionError('unterminated COFF name')
+print("mmap positive and negative fixtures passed")
+
+from reachable import follow
+for base in (0x405000,0x810000):
+    # Data embedded after a jump must not become an instruction or a root.
+    data=b'\xeb\x06'+b'\xff'*6+b'\xc3'+b'\xff'*7+b'\x31\xc0\xc3'
+    assert set(follow(data,base,[base],{base+16}))=={base,base+8,base+16,base+18}
+    for bad in (b'\xeb\xff',b'\xeb\x05',b'\xff'):
+        try:follow(bad,base,[base],set())
+        except ValueError:continue
+        raise AssertionError('invalid edge accepted')
+print('mixed-section branch, pointer, hole and overlap tests passed')
+
+assert set(follow(b'\xc3\x31\xc0\xff',base,[base],{base+1}))=={base}
+print("bad speculative target rolls back without discarding the entry")

@@ -1,0 +1,47 @@
+pc	bytes	assembly	reason
+0040e07d	0f0b	ud2	ud2
+00432df8	d9fc	frndint	no exact extended-precision lowering for frndint
+004331fc	d9fc	frndint	no exact extended-precision lowering for frndint
+00433286	d9fc	frndint	no exact extended-precision lowering for frndint
+004335c6	d9fc	frndint	no exact extended-precision lowering for frndint
+004338ae	d9fc	frndint	no exact extended-precision lowering for frndint
+004339aa	d9fc	frndint	no exact extended-precision lowering for frndint
+004765a8	d9f3	fpatan	no exact extended-precision lowering for fpatan
+00476674	d9ff	fcos	no exact extended-precision lowering for fcos
+00476680	d9eb	fldpi	no exact extended-precision lowering for fldpi
+00476686	d9f5	fprem1	no exact extended-precision lowering for fprem1
+00476693	d9ff	fcos	no exact extended-precision lowering for fcos
+004766a4	d9fb	fsincos	no exact extended-precision lowering for fsincos
+004766af	d9eb	fldpi	no exact extended-precision lowering for fldpi
+004766b5	d9f5	fprem1	no exact extended-precision lowering for fprem1
+004766c2	d9fb	fsincos	no exact extended-precision lowering for fsincos
+00476870	d9ea	fldl2e	no exact extended-precision lowering for fldl2e
+0047688b	d9fc	frndint	no exact extended-precision lowering for frndint
+0047688f	d9fc	frndint	no exact extended-precision lowering for frndint
+004768b9	d9f0	f2xm1	no exact extended-precision lowering for f2xm1
+004768c1	d9fd	fscale	no exact extended-precision lowering for fscale
+00476ad6	d9fc	frndint	no exact extended-precision lowering for frndint
+00476c29	d9fc	frndint	no exact extended-precision lowering for frndint
+00476dd2	d9fc	frndint	no exact extended-precision lowering for frndint
+00476e69	d9fc	frndint	no exact extended-precision lowering for frndint
+00476f09	d9fc	frndint	no exact extended-precision lowering for frndint
+00476fe3	d9fc	frndint	no exact extended-precision lowering for frndint
+00477254	d9fe	fsin	no exact extended-precision lowering for fsin
+00477260	d9eb	fldpi	no exact extended-precision lowering for fldpi
+00477266	d9f5	fprem1	no exact extended-precision lowering for fprem1
+00477273	d9fe	fsin	no exact extended-precision lowering for fsin
+0047a3da	d9fc	frndint	no exact extended-precision lowering for frndint
+0047a3e7	d9f0	f2xm1	no exact extended-precision lowering for f2xm1
+0047a3ed	d9fd	fscale	no exact extended-precision lowering for fscale
+0047a410	d9ed	fldln2	no exact extended-precision lowering for fldln2
+0047a431	d9f9	fyl2xp1	no exact extended-precision lowering for fyl2xp1
+0047a436	d9f1	fyl2x	no exact extended-precision lowering for fyl2x
+0047a46b	d9fd	fscale	no exact extended-precision lowering for fscale
+0047a4f8	d9f9	fyl2xp1	no exact extended-precision lowering for fyl2xp1
+0047a4fd	d9f1	fyl2x	no exact extended-precision lowering for fyl2x
+0047c1ab	f30fbc00	tzcnt eax,[eax]	tzcnt
+0047ce3a	f30fbccb	tzcnt ecx,ebx	tzcnt
+0047ce82	f30fbcf7	tzcnt esi,edi	tzcnt
+0047d9c9	f30fbcc9	tzcnt ecx,ecx	tzcnt
+0047ea18	f30fbccb	tzcnt ecx,ebx	tzcnt
+0047ef79	f30fbcca	tzcnt ecx,edx	tzcnt

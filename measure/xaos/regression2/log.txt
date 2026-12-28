@@ -1,0 +1,99 @@
+two bases, 6 disjoint span checks and 12 negative cases passed
+two bases, 4 direct tails and 16 negative checks passed
+COFF names, preferred-base relocations, TLS template and ordered callbacks, 5 rejection cases passed
+mmap positive and negative fixtures passed
+mixed-section branch, pointer, hole and overlap tests passed
+bad speculative target rolls back without discarding the entry
+liveness rounds 4 opaque boundaries 1341 direct branches 378 arithmetic writers 977 defined bits 5616 dead defined bits 2411
+shard 0 Counter({'guest bytes': 25602, 'instructions': 7339, 'indirect calls': 192, 'explicit traps': 9, 'indirect jumps': 6})
+TOTAL {'instructions': 9295, 'guest bytes': 31657, 'indirect calls': 192, 'explicit traps': 9, 'indirect jumps': 7} regions 124 helpers 1982 sources 7
+pc	bytes	assembly	reason
+010029c7	0f0b	ud2	ud2
+0100637a	0f0b	ud2	ud2
+010063c4	0f0b	ud2	ud2
+010063e8	0f0b	ud2	ud2
+01006533	0f0b	ud2	ud2
+01006639	0f0b	ud2	ud2
+0100669a	0f0b	ud2	ud2
+010066bd	0f0b	ud2	ud2
+01006746	0f0b	ud2	ud2
+PE mode fast status elision allowed True
+fused {'external continuation': 4, 'instructions': 7174, 'calls': 400, 'returns': 84, 'relaxed bodies': 30, 'max depth': 7, 'xmm locals': 0, 'external jump': 4, 'predicates': 25, 'strict fallback': 4, 'opaque': 3, 'entries': 83, 'inline leaf clones': 9, 'direct call sites': 271}
+70 IAT bindings, no code mapped
+a1ee367148ae73bb72593e662a8b2f2002ef4dc8e49ceb098f090f8d7d10b83b  web/fast.wasm
+b3822bf8a2c094f72f8bfcf1b97afe994bcf7887aaf06ec67228cff9c00dc686  .bench/lights2-xaos-2/timed/fast.exe
+a1ee367148ae73bb72593e662a8b2f2002ef4dc8e49ceb098f090f8d7d10b83b  .bench/lights2-xaos-2/web/fast.wasm
+native-fast BENCH 768 17 1 24 2800000 4560489 10000000  exit 0 leftovers 0 ms cpu 11.66667 wall 19.00204
+native-fast PATHS 4224 5282874 38401
+native-fast 24 frames 631296 identical vertices, worst fraction/MAE/peak 0.0 0.0 0.0 sha256 97f12b64e668d07cb3f1179f751328cae86336c81ffbfa76e7cc749f1f9f8dc8
+browser-fast GPU ANGLE (Intel, Mesa Intel(R) Iris(R) Xe Graphics (TGL GT2), OpenGL 4.6) PATHS 4224 5282874 38401
+browser-fast completed 24 visible, profile removed
+browser-fast 24 frames 631296 identical vertices, worst fraction/MAE/peak 0.0 0.0 0.0 sha256 97f12b64e668d07cb3f1179f751328cae86336c81ffbfa76e7cc749f1f9f8dc8
+trial1-win-original-1 BENCH 768 17 0 120 2500000 3199657 10000000  exit 0 leftovers 0 ms cpu 2.08333 wall 2.66638
+trial1-win-original-1 X11 31 samples, focus lost 0 invisible 0 covered 0 max gap ms 10.768 window 1798461817442.0764 1798461817762.0757
+trial1-win-original-1 VALID
+trial1-win-fast-1 BENCH 768 17 0 120 8400000 8626932 10000000  exit 0 leftovers 0 ms cpu 7.00000 wall 7.18911
+trial1-win-fast-1 PATHS 21504 28273823 205497
+trial1-win-fast-1 X11 84 samples, focus lost 0 invisible 0 covered 0 max gap ms 10.579 window 1798461822655.0652 1798461823518.0632
+trial1-win-fast-1 VALID
+trial1-web-direct-1 GPU ANGLE (Intel, Mesa Intel(R) Iris(R) Xe Graphics (TGL GT2), OpenGL 4.6)
+trial1-web-direct-1 completed 132 visible, profile removed
+trial1-web-direct-1 DOM 133 callbacks, events [[1798461828086.22, 'focus', True, 'visible'], [1798461828086.2651, 'focus', True, 'visible']] canvas intersections [[1798461828153.2551, 1, True]]
+trial1-web-direct-1 X11 195 samples, focus lost 0 invisible 0 covered 0 max gap ms 10.864 window 1798461828332.135 1798461830334.77
+trial1-web-direct-1 {"active": 10.906124999932945, "p95": 17.144999999552965, "peak": 18.400000002235174, "tick": 2.1549999999503293, "verify": 8.751124999982617, "paths": null}
+trial1-web-direct-1 VALID
+trial1-web-fast-1 GPU ANGLE (Intel, Mesa Intel(R) Iris(R) Xe Graphics (TGL GT2), OpenGL 4.6) PATHS 21504 28273823 205497
+trial1-web-fast-1 completed 132 visible, profile removed
+trial1-web-fast-1 DOM 133 callbacks, events [[1798461831449.57, 'focus', True, 'visible'], [1798461831449.6, 'focus', True, 'visible']] canvas intersections [[1798461831464.475, 1, True]]
+trial1-web-fast-1 X11 195 samples, focus lost 0 invisible 0 covered 0 max gap ms 10.721 window 1798461831785.39 1798461833786.225
+trial1-web-fast-1 {"active": 14.76295833348607, "p95": 19.390000000596046, "peak": 25.25499999895692, "tick": 7.430458333498488, "verify": 7.332499999987582, "paths": [21504, 28273823, 205497], "gl": 0.8936249983496964, "guest": 6.536833335148792}
+trial1-web-fast-1 VALID
+trial 1 native/orig 2.69621 web/orig 5.53670 web/direct 1.35364 p95 19.39000 FAIL
+trial2-win-original-1 BENCH 768 17 0 120 2600000 3282967 10000000  exit 0 leftovers 0 ms cpu 2.16667 wall 2.73581
+trial2-win-original-1 X11 31 samples, focus lost 0 invisible 0 covered 0 max gap ms 10.604 window 1798461835127.038 1798461835455.0376
+trial2-win-original-1 VALID
+trial2-win-fast-1 BENCH 768 17 0 120 8900000 9079869 10000000  exit 0 leftovers 0 ms cpu 7.41667 wall 7.56656
+trial2-win-fast-1 PATHS 21504 28273823 205497
+trial2-win-fast-1 X11 88 samples, focus lost 0 invisible 0 covered 0 max gap ms 11.229 window 1798461840375.027 1798461841283.025
+trial2-win-fast-1 VALID
+trial2-web-direct-1 GPU ANGLE (Intel, Mesa Intel(R) Iris(R) Xe Graphics (TGL GT2), OpenGL 4.6)
+trial2-web-direct-1 completed 132 visible, profile removed
+trial2-web-direct-1 DOM 133 callbacks, events [] canvas intersections [[1798461845839.325, 1, True]]
+trial2-web-direct-1 X11 194 samples, focus lost 0 invisible 0 covered 0 max gap ms 11.577 window 1798461846097.835 1798461848097.72
+trial2-web-direct-1 {"active": 10.977250000027318, "p95": 17.41999999806285, "peak": 18.470000002533197, "tick": 2.2658333332277834, "verify": 8.711416666799535, "paths": null}
+trial2-web-direct-1 VALID
+trial2-web-fast-1 GPU ANGLE (Intel, Mesa Intel(R) Iris(R) Xe Graphics (TGL GT2), OpenGL 4.6) PATHS 21504 28273823 205497
+trial2-web-fast-1 completed 132 visible, profile removed
+trial2-web-fast-1 DOM 133 callbacks, events [[1798461849260.5798, 'focus', True, 'visible'], [1798461849260.605, 'focus', True, 'visible']] canvas intersections [[1798461849272.69, 1, True]]
+trial2-web-fast-1 X11 195 samples, focus lost 0 invisible 0 covered 0 max gap ms 11.016 window 1798461849581.25 1798461851583.9548
+trial2-web-fast-1 {"active": 14.56787499996523, "p95": 18.234999999403954, "peak": 28.515000000596046, "tick": 7.306750000113, "verify": 7.26112499985223, "paths": [21504, 28273823, 205497], "gl": 0.8747916666790843, "guest": 6.431958333433916}
+trial2-web-fast-1 VALID
+trial 2 native/orig 2.76575 web/orig 5.32489 web/direct 1.32710 p95 18.23500 FAIL
+trial3-win-original-1 BENCH 768 17 0 120 2500000 3258748 10000000  exit 0 leftovers 0 ms cpu 2.08333 wall 2.71562
+trial3-win-original-1 X11 32 samples, focus lost 0 invisible 0 covered 0 max gap ms 10.502 window 1798461852975.0 1798461853300.9993
+trial3-win-original-1 VALID
+trial3-win-fast-1 BENCH 768 17 0 120 8400000 8672804 10000000  exit 0 leftovers 0 ms cpu 7.00000 wall 7.22734
+trial3-win-fast-1 PATHS 21504 28273823 205497
+trial3-win-fast-1 X11 84 samples, focus lost 0 invisible 0 covered 0 max gap ms 10.635 window 1798461858140.9888 1798461859007.9868
+trial3-win-fast-1 VALID
+trial3-web-direct-1 GPU ANGLE (Intel, Mesa Intel(R) Iris(R) Xe Graphics (TGL GT2), OpenGL 4.6)
+trial3-web-direct-1 completed 132 visible, profile removed
+trial3-web-direct-1 DOM 133 callbacks, events [[1798461863598.7449, 'focus', True, 'visible'], [1798461863598.77, 'focus', True, 'visible']] canvas intersections [[1798461863668.785, 1, True]]
+trial3-web-direct-1 X11 194 samples, focus lost 0 invisible 0 covered 0 max gap ms 10.822 window 1798461863843.22 1798461865845.115
+trial3-web-direct-1 {"active": 11.017791666897635, "p95": 17.030000001192093, "peak": 18.144999999552965, "tick": 2.1990416665871937, "verify": 8.818750000310441, "paths": null}
+trial3-web-direct-1 VALID
+trial3-web-fast-1 GPU ANGLE (Intel, Mesa Intel(R) Iris(R) Xe Graphics (TGL GT2), OpenGL 4.6) PATHS 21504 28273823 205497
+trial3-web-fast-1 completed 132 visible, profile removed
+trial3-web-fast-1 DOM 133 callbacks, events [[1798461866906.1702, 'focus', True, 'visible'], [1798461866906.225, 'focus', True, 'visible']] canvas intersections [[1798461866919.1802, 1, True]]
+trial3-web-fast-1 X11 195 samples, focus lost 0 invisible 0 covered 0 max gap ms 10.550 window 1798461867210.9001 1798461869211.8352
+trial3-web-fast-1 {"active": 14.595416666660459, "p95": 19.729999996721745, "peak": 26.070000000298023, "tick": 7.319624999848505, "verify": 7.275791666811954, "paths": [21504, 28273823, 205497], "gl": 0.8977916677792867, "guest": 6.421833332069218}
+trial3-web-fast-1 VALID
+trial 3 native/orig 2.66139 web/orig 5.37461 web/direct 1.32471 p95 19.73000 FAIL
+trial original_ms native_ms direct_ms fast_ms native/orig fast/orig fast/direct GL_ms guest_ms verify_ms p95_ms max_ms
+1 2.66638 7.18911 10.90612 14.76296 2.69621 5.53670 1.35364 0.89362 6.53683 7.33250 19.39000 25.25500
+  p95/active ratio checks True False dispatched, relaxed (includes direct), imports [21504, 28273823, 205497]
+2 2.73581 7.56656 10.97725 14.56787 2.76575 5.32489 1.32710 0.87479 6.43196 7.26112 18.23500 28.51500
+  p95/active ratio checks True False dispatched, relaxed (includes direct), imports [21504, 28273823, 205497]
+3 2.71562 7.22734 11.01779 14.59542 2.66139 5.37461 1.32471 0.89779 6.42183 7.27579 19.73000 26.07000
+  p95/active ratio checks True False dispatched, relaxed (includes direct), imports [21504, 28273823, 205497]
+invalid attempts 0

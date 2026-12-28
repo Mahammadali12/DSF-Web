@@ -1,0 +1,6 @@
+native compiled 43 of 43 failed []
+native requires __divdi3 __moddi3 __udivdi3 fault g_mem invoke popret require_pe_tls tail wait_x87
+native BLOCKED: no PE TLS loader binding for this host
+wasm compiled 43 of 43 failed []
+wasm requires __ashlti3 __fpclassify __indirect_function_table __lshrti3 __multi3 __stack_pointer fault invoke popret require_pe_tls tail wait_x87
+wasm BLOCKED: no PE TLS loader binding for this host

@@ -1,0 +1,15 @@
+{
+  "base": 4194304,
+  "highlow": 14089,
+  "tls": {
+    "template": 5238784,
+    "size": 4,
+    "zero": 0,
+    "index": 5210144,
+    "callbacks": [
+      4719968,
+      4719888
+    ],
+    "characteristics": 0
+  }
+}

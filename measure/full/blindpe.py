@@ -1,4 +1,4 @@
-"""Stripped, fixed i386 PE discovery for fully decodable, pure code sections.
+"""Stripped, preferred-base i386 PE discovery, including mixed code/data.
 No symbol inputs. Infer entry candidates, then validate internal control flow.
 Never use inferred bounds to discard instructions from the page router.
 """
@@ -6,6 +6,7 @@ from collections import defaultdict
 from iced_x86 import Decoder,FlowControl as F,Mnemonic as M,OpKind as K,Register as R
 import pefile
 from pelayout import layout
+from reachable import follow,data_targets
 
 def direct_tails(code, evidence, imports, pe):
     """Conservative sibling calls for the fixed, caller-cleanup PE frontend."""
@@ -28,7 +29,7 @@ def direct_tails(code, evidence, imports, pe):
         seen={}
         while pending:
             p,depth=pending.pop()
-            if not root<=p<limit or depth<0:return False
+            if p not in code or not root<=p<limit or depth<0:return False
             if p in seen:
                 if seen[p]!=depth:return False
                 continue
@@ -93,15 +94,19 @@ def discover(pe):
     data=sec.get_data()[:sec.Misc_VirtualSize]
     assert not base%256 and len(data)==sec.Misc_VirtualSize
     marks=bytearray(len(data))
-    code={}
-    for i in Decoder(32,data,ip=base):
-        assert not i.is_invalid,hex(i.ip)
-        code[i.ip]=i
-        marks[i.ip-base]=i.len
     evidence=defaultdict(set)
     evidence[h.ImageBase+h.AddressOfEntryPoint].add('entry')
     if plan['tls']:
         for fn in plan['tls']['callbacks']:evidence[fn].add('tls-callback')
+    mixed=bool(plan['highlow'] or plan['tls'])
+    if mixed:
+        pointers=data_targets(pe,base,len(data))
+        code=follow(data,base,evidence,pointers)
+    else:
+        code={i.ip:i for i in Decoder(32,data,ip=base)}
+    for p,i in code.items():
+        assert not i.is_invalid,hex(i.ip)
+        marks[p-base]=i.len
     # A tail JMP through a known, fixed IAT cell cannot fall through.
     # Reject register jumps, table indexing and other memory operands.
     imports={sym.address for dll in getattr(pe,'DIRECTORY_ENTRY_IMPORT',())
@@ -110,7 +115,15 @@ def discover(pe):
            if i.flow_control in (F.CONDITIONAL_BRANCH,F.UNCONDITIONAL_BRANCH)}
     boundary='aligned-after-terminator'
     padding={M.INT3,M.NOP}
+    prev=None
     for p,i in code.items():
+        if mixed and (prev is None or prev.next_ip!=p):
+            boundary=None
+            # An isolated aligned indirect target can be a callback. Exclude
+            # ordinary direct branches and dense switch cases inside functions.
+            if p in pointers and p not in edges and not p%16 and i.mnemonic not in padding:
+                evidence[p].add('isolated-relocated-target')
+        prev=i
         # An incoming intra-image branch can start a continuation, even
         # through an alignment NOP. Do not split this off as a new function.
         if p in edges:boundary=None
@@ -126,7 +139,7 @@ def discover(pe):
             boundary='aligned-after-import-tail'
         if i.flow_control==F.CALL:evidence[i.near_branch_target].add('direct')
         if i.mnemonic in (M.PUSH,M.MOV) and i.op_count and i.op_kind(i.op_count-1)==K.IMMEDIATE32:
-            if i.immediate32 in code:evidence[i.immediate32].add('code-pointer')
+            if i.immediate32 in code and code[i.immediate32].mnemonic not in padding:evidence[i.immediate32].add('code-pointer')
         if i.flow_control in (F.CONDITIONAL_BRANCH,F.UNCONDITIONAL_BRANCH):
             assert i.near_branch_target in code
     for p in list(direct_tails(code,evidence,imports,pe)):
@@ -136,11 +149,11 @@ def discover(pe):
     spans={}
     for start,end in zip(roots,roots[1:]+[base+len(data)]):
         p=last=start
-        while p<end:
+        while p<end and p in code:
             i=code[p]
             p=i.next_ip
             if i.mnemonic not in padding:last=p
-        assert p==end and last>start
+        assert (p==end or mixed and p<end) and last>start
         spans[start]=[(start,last)]
     return (base,data,marks,spans),evidence
 

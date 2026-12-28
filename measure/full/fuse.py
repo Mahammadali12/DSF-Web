@@ -40,7 +40,14 @@ if sys.argv[2:3]==['--pe'] and sys.argv[4:]:
     import fast
     mode,=sys.argv[4:]
     if mode not in fast.modes:raise ValueError(mode)
-    ins={i.ip:i for i in Decoder(32,data,ip=base)}
+    ins={}
+    for offset,n in enumerate(marks):
+        if 0<n<=15:
+            decoder.position=offset
+            decoder.ip=base+offset
+            i=decoder.decode()
+            assert not i.is_invalid and i.len==n
+            ins[i.ip]=i
     live=(out/'live.bin').read_bytes()
     allow_fp=not fast.observable(ins.values())
     print('PE mode',mode,'status elision allowed',allow_fp)
@@ -274,7 +281,7 @@ for unit,path in enumerate(files):
         if page not in guards:return m[0]
         return (f'static int slow{page}(Thread*);\n'+m[0]+''.join(guards[page])+
                 f'return slow{page}(t);}}\nstatic __attribute__((noinline)) int slow{page}(Thread*t){{CPU*c=&t->cpu;')
-    text=re.sub(r'int page(\d+)\(Thread\*t\)\{CPU\*c=&t->cpu;',add_guards,text)
+    text=re.sub(r'int page(\d+)\(Thread\*t\)\{(?:require_pe_tls\(t\);)?CPU\*c=&t->cpu;',add_guards,text)
     # Match parity8 with a single population-count operation on Wasm.
     loc=['#undef RG_','#define RG_(x) _r_##x']
     ctx=['#undef RG_','#define RG_(x) c->x']
