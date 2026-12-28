@@ -4632,3 +4632,15 @@ bash measure/xaos/check.sh
 ### XaoS 3.7 FIRST ATTEMPT — FAIL at discovery
 
 One invocation of `setsid -w bash measure/xaos/attempt.sh first` on the hash-locked original, using the git archive of 24f3eda. [Full traceback](measure/xaos/first.txt). emit.py:16 → flatpe.py:12 → blindpe.py:89. The COFF check rejected PointerToSymbolTable 0xDC800 with zero symbols. GNU strip retained the 14-byte string table containing the long section name .eh_frame. The generator never reached the TLS or relocation check. No predictions or generated code, so discovery counts, frame comparison, ratios and browser p95 are unavailable. No map supplied, no program changes or retries. This result stands independently of later rounds.
+
+### XaoS round 1 of 2 — FAIL
+
+Added section-name-only COFF validation, preferred-base relocation validation and TLS loader metadata with callback discovery and a required runtime binding. No rebasing or automatic TLS initialization is assumed. The synthetic fixtures passed. The [real attempt](measure/xaos/round1.txt) failed earlier in that new code at pelayout.py:30. File-backed pefile uses mmap, which lacks the bytearray test fixture's index method. The SHA-256 check passed. No predictions or executable were produced. Matching output, three speed ratios and browser cadence are blocked.
+
+Build 2 regression also **FAIL**. Both regenerated fast artifacts match the previous hashes. Native and browser matched all 24 frames and 631296 vertices, but all three valid web/original ratios exceeded 5. Browser p95 passed in each. [Commands and metrics](measure/xaos/regression1/log.txt), [raw timings](measure/xaos/regression1/timings.csv) and [visibility](measure/xaos/regression1/visibility.csv). The XaoS frontend failure does not explain timing variation in byte-identical Build 2 artifacts.
+
+```sh
+setsid -w bash measure/xaos/attempt.sh round1
+bash measure/xaos/regress.sh 1 > .bench/xaos/regress1.log 2>&1
+bash measure/xaos/record.sh 1
+```

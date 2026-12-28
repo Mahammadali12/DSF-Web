@@ -10,8 +10,17 @@ sample=out.name.startswith('sample')
 out.mkdir(parents=True,exist_ok=True)
 standalone=sys.argv[2:3] in (['--raw'],['--pe'])
 baseline_x87=sys.argv[2:3]==['--raw'] and sys.argv[4:]==['--mit-x87']
+tls_required=False
 if standalone:
-    if sys.argv[2]=='--pe':import flatpe as raw
+    if sys.argv[2]=='--pe':
+        import flatpe as raw, json, pelayout
+        image=pefile.PE(sys.argv[3])
+        if not image.OPTIONAL_HEADER.DATA_DIRECTORY[0].Size:
+            plan=pelayout.layout(image)
+            tls_required=bool(plan['tls'])
+            if tls_required or plan['highlow']:
+                print('preferred-base loader requirements',plan,flush=True)
+                (out/'loader.json').write_text(json.dumps(plan,indent=2)+'\n')
     else:import raw
     lo,data,marks,_=raw.read(sys.argv[3])
     L=lift.RawLifter(data,lo,comments=False)
@@ -200,6 +209,12 @@ for shard in range(0,len(chosen),100):
     arities=dict(templates.values())
     with (out/f'code{shard//100:04}.c').open('w') as file:
         print('#include "runtime.h"',file=file)
+        if tls_required:
+            # Require a loader binding on every possible entrance, including
+            # callbacks on secondary threads. Missing bindings fail at link.
+            print('void require_pe_tls(Thread*);',file=file)
+            lines=[s.replace('CPU*c=&t->cpu;', 'require_pe_tls(t);CPU*c=&t->cpu;')
+                   if s.startswith('int page') else s for s in lines]
         for idx in sorted(used):print(decl(idx,arities[idx])+';',file=file)
         print(*lines,sep='\n',file=file)
     if shard%2000==0:print('shard',shard//100,stats,flush=True)

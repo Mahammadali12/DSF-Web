@@ -5,6 +5,7 @@ Never use inferred bounds to discard instructions from the page router.
 from collections import defaultdict
 from iced_x86 import Decoder,FlowControl as F,Mnemonic as M,OpKind as K,Register as R
 import pefile
+from pelayout import layout
 
 def direct_tails(code, evidence, imports, pe):
     """Conservative sibling calls for the fixed, caller-cleanup PE frontend."""
@@ -86,8 +87,7 @@ def direct_tails(code, evidence, imports, pe):
 def discover(pe):
     h=pe.OPTIONAL_HEADER
     assert pe.FILE_HEADER.Machine==0x14c and h.Magic==267
-    assert not pe.FILE_HEADER.NumberOfSymbols and not pe.FILE_HEADER.PointerToSymbolTable
-    assert not any(h.DATA_DIRECTORY[i].Size for i in (0,5,6,9,13))
+    plan=layout(pe)
     sec,=[s for s in pe.sections if s.Characteristics&0x20000000]
     base=h.ImageBase+sec.VirtualAddress
     data=sec.get_data()[:sec.Misc_VirtualSize]
@@ -100,6 +100,8 @@ def discover(pe):
         marks[i.ip-base]=i.len
     evidence=defaultdict(set)
     evidence[h.ImageBase+h.AddressOfEntryPoint].add('entry')
+    if plan['tls']:
+        for fn in plan['tls']['callbacks']:evidence[fn].add('tls-callback')
     # A tail JMP through a known, fixed IAT cell cannot fall through.
     # Reject register jumps, table indexing and other memory operands.
     imports={sym.address for dll in getattr(pe,'DIRECTORY_ENTRY_IMPORT',())
