@@ -3613,3 +3613,52 @@ trial 2 native CPU/CPU 4.51163x native wall/wall 3.57287x fast Wasm active/origi
 ### Build 1 decision — FAIL, waived by the user for Build 2 only
 
 Trial 2's fast Wasm / original elapsed ratio was 5.00138× against the unchanged 5× limit. The failure stands. No retry or third trial. The user authorized Build 2 after investigating the direct Wasm stalls. A direct-only diagnostic cannot replace any gate sample. Build 2 retains both limits, at most 5× original in every trial and browser p95 at most 33.3 ms.
+
+### Direct-only stall diagnostic — Build 1 result unchanged
+
+The repeatable cause is background presentation stalling synchronous WebGL verification. A temporary fullscreen Wayland surface covered the X11 Chrome window for 12 seconds. Chrome reported the document visible throughout, including while unfocused. The same direct module then produced the distinctive one- and two-second active times with sub-millisecond waits after active work. In the control the pauses were inside readPixels and getError. The longest readPixels took 2010.295 ms. The final delayed getError returned as focus came back. A smaller overlay that did not take focus produced no such pauses. All runs used the same Intel GPU, 12 warmup and 120 measured frames.
+
+This is a controlled reproduction. The old run has no per-call or focus trace to identify the covering window or attribute individual old samples with certainty. It recorded eight active times over 1000 ms, two more just under 1000 ms and a final 728.885 ms in frames 47–59. The interval minus active time was only 0.26–0.91 ms for these eleven frames. The kernel journal had no events in the trial window. The user journal reported 3.090 CPU seconds for that Chrome scope over 17.676 seconds of wall time. Those data support waiting. They alone cannot distinguish GC from a GPU wait. The diagnostic times below measure the latter directly. Retain all original samples and use focus checks in addition to visibility for future measurements.
+
+The unobstructed repeat had zero stalls and p95 interval 19.015 ms. It is diagnostic only. Commands and unfiltered output follow. The original samples remain in build1-times.csv. The three new CSV files include all measured frames. Timestamps are page-relative milliseconds. The event log includes all wrapped calls taking over 25 ms.
+
+```sh
+journalctl -k --since @1798402860 --until @1798402898
+journalctl --since @1798402860 --until @1798402898 -o short-unix | grep Chrome-24718
+python3 measure/lights/stalls.py covered
+python3 measure/lights/stalls.py occluded
+python3 measure/lights/stalls.py visible
+python3 measure/lights/stalls.py report speed2-direct diagnostic-covered diagnostic-occluded diagnostic-visible
+```
+
+```text
+-- No entries --
+1798402871.103251 fedora systemd[3120]: Started app-com.google.Chrome-24718.scope.
+1798402888.778857 fedora systemd[3120]: app-com.google.Chrome-24718.scope: Consumed 3.090s CPU time, 181.1M memory peak.
+speed2-direct 120 active mean 133.46829 p95 1006.73000 interval p95 1007.02000 max 2005.80000 active >1s 8
+47 1988.135 1988.695 0.56
+48 1009.875 1010.345 0.47
+49 2005.54 2005.8 0.26
+50 2001.89 2002.28 0.39
+52 993.705 994.08 0.375
+53 1008.5 1008.795 0.295
+54 995.665 996.575 0.91
+55 2001.925 2002.21 0.285
+56 1003.15 1003.735 0.585
+58 1006.73 1007.02 0.29
+59 728.885 729.5 0.615
+diagnostic-covered 120 active mean 12.33450 p95 17.23000 interval p95 18.14000 max 22.61000 active >1s 0
+events [[217.59499999997206, 'focus', 'visible'], [217.61999999999534, 'focus', 'visible'], [224.80499999999302, 'pageshow', 'visible']]
+diagnostic-occluded 120 active mean 110.05579 p95 997.03000 interval p95 997.58000 max 2014.37000 active >1s 6
+events [[194.5100000000093, 'focus', 'visible'], [194.72000000003027, 'focus', 'visible'], [207.8850000000093, 'pageshow', 'visible'], [1437.890000000014, 'blur', 'visible'], [1653.7700000000186, 'readPixels', 993.25, 68], [2651.0950000000303, 'readPixels', 1000.5249999999651, 69], [3651.640000000014, 'getError', 993.6699999999837, 69], [4648.515000000014, 'readPixels', 2010.2949999999837, 70], [6671.835000000021, 'getError', 991.7550000000047, 71], [7678.975000000035, 'readPixels', 1999.9649999999674, 73], [9690.934999999998, 'getError', 991.4150000000373, 74], [10700.51000000001, 'readPixels', 1995.0900000000256, 76], [12707.900000000023, 'getError', 786.8899999999558, 77], [13495.320000000007, 'focus', 'visible'], [13519.655000000028, 'readPixels', 28.824999999953434, 79]]
+68 997.03 997.58 0.55 0 1650.66 3.06 3.11 993.25
+69 1997.05 1997.7 0.65 0 2648.255 2.815 2.84 1000.525
+70 2013.385 2014.37 0.985 0 4645.96 2.525 2.555 2010.295
+71 1003.245 1003.855 0.61 0 6660.32 2.995 3.025 8.48
+73 2003.39 2003.72 0.33 0 7675.985 2.965 2.99 1999.965
+74 1002.635 1003.165 0.53 0 9679.715 3.62 3.645 7.575
+76 1997.95 1998.345 0.395 0 10698.125 2.365 2.385 1995.09
+77 798.34 799.02 0.68 0 12696.475 2.835 2.865 8.56
+diagnostic-visible 120 active mean 12.58304 p95 18.67500 interval p95 19.01500 max 34.06500 active >1s 0
+events [[197.2050000000163, 'focus', 'visible'], [197.23500000004424, 'focus', 'visible'], [214.74499999999534, 'pageshow', 'visible']]
+```
