@@ -3938,3 +3938,55 @@ map 94 found 94 missed 0 false 0
 0x1008b30 _ColorAlpha aligned-after-terminator,direct
 /home/maqa/Driver - San Francisco/.bench/lights2/predictions.json: OK
 ```
+
+### Build 2 — translation and compilation
+
+Source PE unchanged. Both builds cover all 9295 instructions including all nine original UD2 guards. The generator script rejects any other explicit trap. The PE imports 62 GL functions, window operations, benchmark hooks and ExitProcess. Native GL pointer arguments are rebased except GL buffer offsets. Shader source arrays are unpacked with a checked count. The native compiler's signed and unsigned division helpers are supplied locally. The guest stack callback and return validation are shared with Build 1. Wasm uses a WebGL2 platform with GL submission from the guest. The direct reference compiles the same raylib, example and freestanding math sources to Wasm.
+
+Fast mode's existing image-wide safety check disables relaxed FP for this PE. FABS, FCMOVB, FCMOVNBE, FIADD, FIDIV, FIDIVR, FIMUL and FIST are outside its allowlist. No change to that check. Both modes still fuse 62 entries. The 16 direct leaf call sites reported below avoid the invoke counter. Compilation alone says nothing about output or speed.
+
+```sh
+setsid --fork --wait prlimit --as=6442450944 bash measure/lights2/generate.sh
+setsid --fork --wait prlimit --as=6442450944 bash measure/lights2/native.sh
+setsid --fork --wait prlimit --as=6442450944 bash measure/lights2/web.sh
+sha256sum .bench/lights2/{blind/lights,strict,fast}.exe
+```
+
+```text
+liveness rounds 4 opaque boundaries 1341 direct branches 378 arithmetic writers 977 defined bits 5616 dead defined bits 2411
+shard 0 Counter({'guest bytes': 25602, 'instructions': 7339, 'indirect calls': 192, 'explicit traps': 9, 'indirect jumps': 6})
+TOTAL {'instructions': 9295, 'guest bytes': 31657, 'indirect calls': 192, 'explicit traps': 9, 'indirect jumps': 7} regions 124 helpers 1982 sources 7
+pc	bytes	assembly	reason
+010029c7	0f0b	ud2	ud2
+0100637a	0f0b	ud2	ud2
+010063c4	0f0b	ud2	ud2
+010063e8	0f0b	ud2	ud2
+01006533	0f0b	ud2	ud2
+01006639	0f0b	ud2	ud2
+0100669a	0f0b	ud2	ud2
+010066bd	0f0b	ud2	ud2
+01006746	0f0b	ud2	ud2
+fused {'external continuation': 12, 'instructions': 2695, 'calls': 166, 'returns': 63, 'xmm locals': 0, 'external jump': 3, 'opaque': 2, 'direct leaf calls': 16, 'entries': 62}
+liveness rounds 4 opaque boundaries 1341 direct branches 378 arithmetic writers 977 defined bits 5616 dead defined bits 2411
+shard 0 Counter({'guest bytes': 25602, 'instructions': 7339, 'indirect calls': 192, 'explicit traps': 9, 'indirect jumps': 6})
+TOTAL {'instructions': 9295, 'guest bytes': 31657, 'indirect calls': 192, 'explicit traps': 9, 'indirect jumps': 7} regions 124 helpers 1982 sources 7
+pc	bytes	assembly	reason
+010029c7	0f0b	ud2	ud2
+0100637a	0f0b	ud2	ud2
+010063c4	0f0b	ud2	ud2
+010063e8	0f0b	ud2	ud2
+01006533	0f0b	ud2	ud2
+01006639	0f0b	ud2	ud2
+0100669a	0f0b	ud2	ud2
+010066bd	0f0b	ud2	ud2
+01006746	0f0b	ud2	ud2
+PE mode fast status elision allowed False
+fused {'external continuation': 12, 'instructions': 2695, 'calls': 166, 'returns': 63, 'xmm locals': 0, 'external jump': 3, 'predicates': 11, 'opaque': 2, 'direct leaf calls': 16, 'entries': 62}
+70 IAT bindings, no code mapped
+9f4b4f68b591d146f7691c66ff501d54063621508da22a2de11c28a1f4858fd2  web/strict.wasm
+f75199c99a4c70411f87e90971aadc47eea698aa80309287b20a8ffc13ac3290  web/fast.wasm
+19dbffd5ae9b33fc85bbcf7b6e5faa23c1e4aac594ce4be97477d1f56d354b5d  web/direct.wasm
+47a1cb96cea3ff0b030ad92f0abd94f82b59ba46c4bdb0ab685b58ed7db782bd  .bench/lights2/blind/lights.exe
+ec885513ef609431a59bd9dce0705874076b499b02fe66865e492047f39c17c5  .bench/lights2/strict.exe
+99f648cba24d2eb242f70617f476654eb006aa572b481941ff10ab5da6f60504  .bench/lights2/fast.exe
+```

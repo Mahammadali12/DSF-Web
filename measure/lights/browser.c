@@ -2,8 +2,16 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include "bench.h"
+#ifdef STATIC_RAYLIB
+extern double host_ms;
+void capture_screen(void);
+EM_JS(void,detail,(double host,double tick),{
+    Module.split.push([host,tick,document.hasFocus(),document.visibilityState]);
+});
+#else
 #include "raylib.h"
 #include "rlgl.h"
+#endif
 
 EM_JS(int,config,(int i),{return Module.params[i];});
 EM_ASYNC_JS(void,vsync,(void),{
@@ -55,11 +63,15 @@ void BenchInspect(U frame,void*p,U stride,U vertexBytes,U countOff,U start){
         append((char*)&n,4);
         append(base+start,32*n);
     }
+#ifdef STATIC_RAYLIB
+    capture_screen();
+#else
     rlDrawRenderBatchActive();
     Image img=LoadImageFromScreen();
     if(!img.data || img.width!=800 || img.height!=450 || img.format!=PIXELFORMAT_UNCOMPRESSED_R8G8B8A8)abort();
     append(img.data,800*450*4);
     UnloadImage(img);
+#endif
 }
 void BenchLoop(FrameFn tick){
     gpu();
@@ -71,12 +83,21 @@ void BenchLoop(FrameFn tick){
     }
     vsync();
     for(U i=0;i<n;i++){
+#ifdef STATIC_RAYLIB
+        host_ms=0;
+#endif
         double start=emscripten_get_now();
         tick(i);
+#ifdef STATIC_RAYLIB
+        double drawn=emscripten_get_now();
+#endif
 #ifndef REPLAY
         verify_frame();
 #endif
         double end=emscripten_get_now();
+#ifdef STATIC_RAYLIB
+        detail(host_ms,drawn-start);
+#endif
         vsync();
         record(end-start,emscripten_get_now()-start);
     }

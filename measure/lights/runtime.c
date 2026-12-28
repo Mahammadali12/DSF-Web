@@ -1,5 +1,19 @@
 #include "runtime.h"
 #include "bench.h"
+#ifdef STATIC_RAYLIB
+#include "platform.h"
+#include <GLES2/gl2.h>
+#ifdef __wasm__
+#include <emscripten.h>
+extern double host_ms;
+#define BEGIN_GL double before=emscripten_get_now()
+#define END_GL (host_ms+=emscripten_get_now()-before)
+#else
+#define BEGIN_GL
+#define END_GL
+#endif
+static void *nullable(U a);
+#else
 #include "raylib.h"
 #include "rlgl.h"
 #if defined(__wasm__) && (!defined(REPLAY) || defined(REPAIRED))
@@ -10,6 +24,7 @@
 #include "aliases.inc"
 #endif
 _Static_assert(sizeof(void*)==4 && sizeof(Image)==20 && sizeof(RenderTexture2D)==44,"x86 ABI");
+#endif
 #ifdef __wasm__
 #include <stdio.h>
 extern void finish(U);
@@ -44,6 +59,9 @@ static void*ptr(U a){
     if(a>=32u<<20)fault(0,a,HOLE);
     return (void*)((uintptr_t)g_mem+a);
 }
+#ifdef STATIC_RAYLIB
+static void *nullable(U a){return a?ptr(a):0;}
+#endif
 #include "image.inc"
 static Thread thread;
 static U callback,guestCalls,imports;
