@@ -4236,3 +4236,60 @@ counts {'static': 32146835, 'strict': 411817494, 'relaxed': 162320381, 'to fused
 target counts [('_rlVertex3f', 7370576), ('_rlVertex2f', 7370576), ('_rlTexCoord2f', 7128224), ('_rlSetTexture', 1756712), ('_CheckCollisionPointRec', 1723392), ('_CheckCollisionRecs', 1723392), ('_rlColor4ub', 1158856), ('_rlBegin', 880600), ('_rlEnd', 878356), ('_DrawTriangleFan', 865552), ('_ComputeShadowVolumeForEdge', 578669), ('_sinf', 282744), ('_cosf', 282744), ('_rlDrawRenderBatch', 18882), ('_rlMatrixMultiply', 12066)]
 top x87 [(('_rlVertex3f', 'strict'), 147411520), (('_DrawTriangleFan', 'strict'), 90017408), (('_UpdateLight', 'strict'), 73281724), (('_ComputeShadowVolumeForEdge', 'relaxed'), 67125604), (('_rlVertex2f', 'strict'), 44223456), (('_CheckCollisionRecs', 'relaxed'), 34467840), (('_CheckCollisionPointRec', 'relaxed'), 29297664), (('_rlTexCoord2f', 'relaxed'), 28512896), (('_cosf', 'strict'), 22054032), (('_sinf', 'strict'), 21771288), (('_DrawCircleSector', 'strict'), 4189548), (('_DrawCircleGradient', 'strict'), 3249312), (('_rlMatrixMultiply', 'strict'), 2871708), (('_rlEnd', 'relaxed'), 2641800), (('_DrawTexturePro', 'strict'), 1277760)]
 ```
+
+### Build 2 repair — profile before the first performance round
+
+Of the 32,146,968 invocations through the guest dispatcher, 32,146,835 executed immediate CALLs. 24,139,363 went to already fused entries. The remaining 133 are initial entry and frame callbacks. The static count is an upper bound on replaceable invocations. It excludes direct leaves that already bypass invoke, GL imports and intra-function routing. The totals and per-target counts above come from executed PCs, with targets looked up from instruction bytes.
+
+The CPU profile uses an instrumented -O2 DWARF build (Emscripten reported limited Binaryen post-link optimization for DWARF). Chrome provided real post-initialization RAM, the current thread and callback. Node's V8 replayed that same module and sequence with graphics output suppressed. Its JS adapter allows only the output commands seen below, deterministic input, clock and a successful GL error check. No absent return data was guessed for shader, buffer or texture initialization. The host checker must reset between warmup and frame 0. The first diagnostic replay exposed this with an abort. The corrected replay re-instantiates host globals, copying back the warmed guest RAM and thread. This is CPU attribution only. All gate runs use real Chrome rendering.
+
+120 timed callbacks in V8 TurboFan with SIGRT samples every 73391 ns. Per-sample JIT function and nearest recorded source position are matched against DWARF. Wall ms per category use sample fractions of the profiled interval. Mixed lines are charged once. These are statistical estimates, especially within inlined code. 33,859 samples have an exact JIT position. 95.5% are assigned, including 0.096% other router work. The largest two exclusive functions are quotient87 and fx_real_store. First priorities are integer-operand division, float transfers, keeping the stack in locals and eliminating repeated router transitions. No part of this replay is used as a gate trial.
+
+```sh
+BUILD=lights2-prof PE_SAMPLE=1 setsid --fork --wait prlimit --as=6442450944 bash measure/lights2/variant.sh
+BUILD=lights2-prof PYTHONPATH=measure/lights2 python3 -u -c "from check import b; b.browser('fast','snapshot',False,120,snapshot=True)"
+bash measure/lights2/sample.sh
+python3 measure/lights2/attribute.py
+```
+
+```text
+frames 120 elapsed ms 10732.798574999999 mean 89.43998812499999 warmup [ 2923448, 1095500, 18576 ] all [ 29216473, 10949337, 185824 ]
+imports {
+  config: 396,
+  emscripten_get_now: 407744,
+  glUseProgram: 23500,
+  glBindFramebuffer: 4752,
+  glViewport: 4752,
+  glClearColor: 2508,
+  glClear: 2508,
+  glBlendFunc: 9240,
+  glBlendEquation: 9240,
+  glBindBuffer: 52294,
+  glBufferSubData: 19016,
+  glUniformMatrix4fv: 4754,
+  glVertexAttribPointer: 19016,
+  glEnableVertexAttribArray: 19016,
+  glUniform4f: 4754,
+  glUniform1i: 4754,
+  glActiveTexture: 4754,
+  glBindTexture: 11884,
+  glDrawArrays: 2244,
+  glDrawElements: 4886,
+  glGetError: 132
+}
+samples 146037 JIT source position exact 33859 mapped 139498
+x87-arithmetic 48819 33.429% 29.8991 ms/frame
+x87-conversion 22884 15.670% 14.0152 ms/frame
+dispatch 17911 12.265% 10.9695 ms/frame
+x87-stack 12986 8.892% 7.9532 ms/frame
+guest-memory 11121 7.615% 6.8110 ms/frame
+registers 7928 5.429% 4.8555 ms/frame
+unknown 6571 4.500% 4.0244 ms/frame
+x87-flags 5309 3.635% 3.2515 ms/frame
+calls 5238 3.587% 3.2080 ms/frame
+router-helper-setup 3701 2.534% 2.2667 ms/frame
+integer-flags 1938 1.327% 1.1869 ms/frame
+relaxed-fp 1491 1.021% 0.9132 ms/frame
+router-other 140 0.096% 0.0857 ms/frame
+functions [('quotient87', 29262), ('fx_real_store', 22007), ('page52', 11057), ('page51', 7098), ('page101', 6884), ('', 6539), ('fx_soft', 6355), ('result87', 4831), ('slow52', 3241), ('plus87', 3059), ('op991', 2158), ('invoke', 1834), ('page4', 1801), ('op407', 1582), ('page50', 1506), ('op989', 1486), ('tail', 1375), ('page49', 1134), ('op22', 1126), ('slow49', 1024), ('op162', 914), ('op963', 907)]
+```

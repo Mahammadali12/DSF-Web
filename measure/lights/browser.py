@@ -42,7 +42,7 @@ def fresh_profile():
             if not Path(profile).exists():break
         assert not Path(profile).exists(),profile
 
-def browser(mode,label,check,frames):
+def browser(mode,label,check,frames,snapshot=False):
     assert mode in ('strict','fast','direct','replay','repaired')
     cfg=[768,17,int(check),frames]
     result={}
@@ -68,7 +68,7 @@ def browser(mode,label,check,frames):
             length=int(self.headers['Content-Length'])
             if not 0<length<100_000_000:return self.send_error(400)
             payload=self.rfile.read(length)
-            if self.path=='/pixels' and check:(d/(label+'.bin')).write_bytes(payload)
+            if self.path=='/pixels' and (check or snapshot):(d/(label+'.bin')).write_bytes(payload)
             elif self.path=='/done':
                 result.update(json.loads(payload))
                 # Preserve the log even if profile cleanup later raises.

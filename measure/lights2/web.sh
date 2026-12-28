@@ -18,7 +18,7 @@ for mode in ${MODES:-strict fast direct}; do
             inputs+=("$o")
         done
     else
-        inputs=(${PE_COUNT:+-DPE_COUNT} -include "$old/trace.h" "$old/runtime.c" "$mode"/*.c)
+        inputs=(${PE_SAMPLE:+-g3 -DPE_SAMPLE} ${PE_COUNT:+-DPE_COUNT} -include "$old/trace.h" "$old/runtime.c" "$mode"/*.c)
     fi
     "${cc[@]}" "${inputs[@]}" "$old/browser.c" "$src/web.c" -o "web/$mode.js" \
         -sGLOBAL_BASE=33554432 -sINITIAL_MEMORY=100663296 -sSTACK_SIZE=2097152 \

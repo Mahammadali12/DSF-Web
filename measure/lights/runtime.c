@@ -118,6 +118,24 @@ static void frame(U f){
         fault(t->source,c->eip,TEST_FAILURE);
     c->esp=sp;
 }
+#ifdef PE_SAMPLE
+// Capture the complete guest and the per-thread CPU just before warmup.
+// Replay same callbacks in a V8 process with executable PC sampling.
+#define PRE_LOOP snapshot
+static void snapshot(void){
+    EM_ASM({
+        Module.parts.push(HEAPU8.slice(0,33554432));
+        Module.parts.push(HEAPU8.slice($0,$0+$1));
+        Module.parts.push(new Uint32Array([$2,$3,$4,$5]));
+    },&thread,sizeof(thread),callback,guestCalls,relaxed,imports);
+}
+EMSCRIPTEN_KEEPALIVE void replay(U f){frame(f);}
+EMSCRIPTEN_KEEPALIVE U state(void){return (U)&thread;}
+EMSCRIPTEN_KEEPALIVE void resume_guest(U addr){callback=addr;}
+EMSCRIPTEN_KEEPALIVE U calls(U k){return k==0?guestCalls:k==1?relaxed:imports;}
+#else
+#define PRE_LOOP() ((void)0)
+#endif
 int popret(Thread*t,U src,U bytes){
     CPU*c=&t->cpu;
     t->source=src;

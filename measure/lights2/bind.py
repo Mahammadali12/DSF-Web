@@ -9,7 +9,7 @@ assert not any(opt.DATA_DIRECTORY[i].Size for i in (0,5,6,9,13))
 host={
     'ExitProcess':'finish(MR32(sp+4));return UNWIND;',
     'BenchConfig':'c->eax=BenchConfig(MR32(sp+4));',
-    'BenchLoop':'callback=MR32(sp+4);BenchLoop(frame);',
+    'BenchLoop':'callback=MR32(sp+4);PRE_LOOP();BenchLoop(frame);',
     'BenchInspect':'BenchInspect(MR32(sp+4),ptr(MR32(sp+8)),MR32(sp+12),MR32(sp+16),MR32(sp+20),MR32(sp+24));',
     'BenchFinish':'report();c->eax=BenchFinish(MR32(sp+4));',
     'PlatformOpen':'PlatformOpen(MR32(sp+4),MR32(sp+8),ptr(MR32(sp+12)));',

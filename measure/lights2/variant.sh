@@ -15,7 +15,7 @@ ln -s ../lights2/sys "$d/sys"
 export MODES=fast
 bash measure/lights2/generate.sh | tee "$d/generate.log"
 bash measure/lights2/web.sh | tee "$d/web.log"
-if [[ -z ${PE_COUNT:-} ]]; then
+if [[ -z ${PE_COUNT:-}${PE_SAMPLE:-} ]]; then
     bash measure/lights2/native.sh
     cp "$d/fast.exe" "$d/timed/"
 fi
