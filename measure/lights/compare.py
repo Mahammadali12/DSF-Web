@@ -2,13 +2,13 @@ import hashlib,struct
 import numpy as np
 from trial import d,trial
 
-def records(path,frames=24,lights=17):
+def records(path,frames=24,lights=17,boxes=768):
     with path.open('rb') as file:
         for frame in range(frames):
             quads=[]
             for slot in range(lights):
                 n,=struct.unpack('<I',file.read(4))
-                assert 0<n<=768*3,(frame,slot,n)
+                assert 0<n<=boxes*3,(frame,slot,n)
                 buf=file.read(32*n)
                 assert len(buf)==32*n and np.isfinite(np.frombuffer(buf,'<f4')).all()
                 quads.append(buf)

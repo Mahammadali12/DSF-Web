@@ -3662,3 +3662,43 @@ events [[194.5100000000093, 'focus', 'visible'], [194.72000000003027, 'focus', '
 diagnostic-visible 120 active mean 12.58304 p95 18.67500 interval p95 19.01500 max 34.06500 active >1s 0
 events [[197.2050000000163, 'focus', 'visible'], [197.23500000004424, 'focus', 'visible'], [214.74499999999534, 'pageshow', 'visible']]
 ```
+
+### Build 2 — original static PE and reference capture
+
+The original runs under the existing standalone 32-bit Wine setup. The guest uses raylib 5.5 from the pinned upstream source files in measure/lights2/raylib.sha256. It links the example, rshapes, rlgl ES2, raymath, rprand, and the needed functions from rcore, rtext (including the built-in font) and rtextures. prepare.py selects these at source build time. The custom fixed-size platform handles initialization, external frame control and teardown. EndDrawing flushes the guest batch before swapping. The guest uses a bounded allocation arena and freestanding trigonometry for the range used by raylib's circles. The direct build must share those sources. No raylib DLL, CRT or imported math. The host supplies WGL, the window, 62 GL symbols, process exit and the benchmark interface for input, callback timing and capture. Both shader generation and GL submission are in the PE. The host captures the default framebuffer after a guest flush, with vertical flip and opaque alpha as in raylib's screen capture.
+
+Same seed 1234, 768 boxes, 17 moving lights, 800×450 and the same deterministic input and overlay sequence. The 3 ms CPU calibration passed without raising counts further. The Build 2 original is the reference for both translations. Shadow vertices agree with the prior DLL capture. The fixed GLES2 configuration and the previous desktop renderer do not give interchangeable reference images. The prior reference differs by up to 10.788333% of pixels over 3, MAE 1.09249 and peak 32. This is a cross-build observation, separate from each translation's comparison against its own PE. Retain the per-frame tolerance of at most 0.5% over 3 and MAE at most 0.5. Wine logged EGL initialization warnings on the NVIDIA adapter and selected Mesa Intel Iris Xe. Each frame passed the host GL error check. All 24 captured images are distinct.
+
+```sh
+setsid --fork --wait prlimit --as=6442450944 bash measure/lights2/build.sh
+python3 -u measure/lights2/original.py
+```
+
+```text
+config.h: OK
+raylib.h: OK
+raymath.h: OK
+rlgl.h: OK
+utils.h: OK
+rcore.c: OK
+rshapes.c: OK
+rtext.c: OK
+rtextures.c: OK
+external/rprand.h: OK
+GL imports 62 other ['BenchConfig', 'BenchFinish', 'BenchInspect', 'BenchLoop', 'ExitProcess', 'PlatformClose', 'PlatformOpen', 'PlatformSwap']
+  Machine: IMAGE_FILE_MACHINE_I386 (0x14C)
+  SymbolCount: 0
+  Name: kernel32.dll
+  Name: window.dll
+x87 arithmetic 590 SIMD 0
+47a1cb96cea3ff0b030ad92f0abd94f82b59ba46c4bdb0ab685b58ed7db782bd  blind/lights.exe
+1256633c1c192c06969b2d28959fd06c81ac7fe120a138b3c94c97e5c904f654  window.dll
+calibrate-768 BENCH 768 17 0 120 4100000 5749911 10000000  exit 0 leftovers 0 ms cpu 3.41667 wall 4.79159
+selected 768 17
+original-check BENCH 768 17 1 24 1500000 3142914 10000000  exit 0 leftovers 0 ms cpu 6.25000 wall 13.09548
+original 97f12b64e668d07cb3f1179f751328cae86336c81ffbfa76e7cc749f1f9f8dc8 39612000 bytes
+frames 24 vertices 631296
+vs Build 1 original geometry True
+unique images 24
+vs prior reference pixel differences (fraction >3, MAE, max), maxima over 24 [ 0.10788333  1.09249097 32.        ]
+```
