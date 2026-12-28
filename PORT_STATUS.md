@@ -4014,3 +4014,100 @@ browser-fast GPU ANGLE (Intel, Mesa Intel(R) Iris(R) Xe Graphics (TGL GT2), Open
 browser-fast completed 24 visible, profile removed
 browser-fast 24 frames 631296 identical vertices, worst fraction/MAE/peak 0.0 0.0 0.0 sha256 97f12b64e668d07cb3f1179f751328cae86336c81ffbfa76e7cc749f1f9f8dc8
 ```
+
+### Build 2 — untuned timing procedure
+
+The three requested trials use the same original and native fast EXEs and the same direct and fast Wasm artifacts as built above. Each has 12 warmup and 120 measured frames, the same seed, input sequence, 768 boxes and 17 lights. The timing harness adds two wall-clock timestamps to the window DLL outside the Wine timed loop. They bracket QPC and CPU measurement for correlation with window samples. The hashes below include this DLL. Executable guest code, translator, flags, workload, synchronous browser readback and the gates are unchanged.
+
+The external watcher samples X11 focus, mapped state, bounds and the stacking order of overlapping viewable windows about every 10 ms. It also listens for visibility and focus loss events. The harness rejects gaps over 100 ms. Chrome additionally records focus, document visibility, a canvas hit test at animation callbacks and IntersectionObserver visibility and coverage changes. A hidden, unfocused or obscured window invalidates the attempt. The runner retains logs, stops on invalidity and on resumption preserves completed valid measurements. These are window-system and browser observations. The monitor cannot see every compositor-only Wayland overlay or guarantee no brief obstruction between samples. No desktop pixels were captured for monitoring.
+
+The unchanged ratio uses mean fast Wasm active time divided by original QPC time per frame. Active time includes verification. P95 uses the 114th sorted interval to the next animation callback. Native translation / original and translated / direct Wasm use corresponding elapsed measurements. Timing inside the translated Wasm GL adapters measures wall time to marshal and issue the GL calls. GPU work can overlap or block later on readback. The guest column is tick minus those GL adapters, so it includes dispatch, non-GL runtime and platform overhead, including the platform error check. Verification covers the post-tick default framebuffer check and synchronous readback. These are elapsed components, not GPU timestamp measurements. No outliers were removed.
+
+```sh
+setsid --fork --wait prlimit --as=6442450944 bash measure/lights2/monitor.sh
+set -o pipefail
+python3 -u measure/lights2/trials.py 2>&1 | tee -a .bench/lights2/trials.log
+python3 measure/lights2/report.py
+```
+
+```text
+99f648cba24d2eb242f70617f476654eb006aa572b481941ff10ab5da6f60504  .bench/lights2/timed/fast.exe
+47a1cb96cea3ff0b030ad92f0abd94f82b59ba46c4bdb0ab685b58ed7db782bd  .bench/lights2/timed/original.exe
+dc02f633888daf2d7a4c3c67e0810bf1e3f7b2e1bd8be4a1f245cfc24730efd8  .bench/lights2/timed/window.dll
+f75199c99a4c70411f87e90971aadc47eea698aa80309287b20a8ffc13ac3290  .bench/lights2/web/fast.wasm
+19dbffd5ae9b33fc85bbcf7b6e5faa23c1e4aac594ce4be97477d1f56d354b5d  .bench/lights2/web/direct.wasm
+trial1-win-original-1 BENCH 768 17 0 120 4500000 6088882 10000000  exit 0 leftovers 0 ms cpu 3.75000 wall 5.07407
+trial1-win-original-1 X11 58 samples, focus lost 0 invisible 0 covered 0 max gap ms 10.840 window 1798440191711.466 1798440192320.4646
+trial1-win-original-1 VALID
+trial1-win-fast-1 BENCH 768 17 0 120 136100000 137097274 10000000  exit 0 leftovers 0 ms cpu 113.41667 wall 114.24773
+trial1-win-fast-1 PATHS 32146968 0 205497
+trial1-win-fast-1 X11 1323 samples, focus lost 0 invisible 0 covered 0 max gap ms 11.731 window 1798440198692.4507 1798440212402.4204
+trial1-win-fast-1 VALID
+trial1-web-direct-1 GPU ANGLE (Intel, Mesa Intel(R) Iris(R) Xe Graphics (TGL GT2), OpenGL 4.6)
+trial1-web-direct-1 completed 132 visible, profile removed
+trial1-web-direct-1 DOM 133 callbacks, events [[1798440217068.4448, 'focus', True, 'visible'], [1798440217068.5298, 'focus', True, 'visible']] canvas intersections [[1798440217162.72, 1, True]]
+trial1-web-direct-1 X11 192 samples, focus lost 0 invisible 0 covered 0 max gap ms 11.262 window 1798440217338.1199 1798440219341.21
+trial1-web-direct-1 {"active": 12.567916666663951, "p95": 18.679999999934807, "peak": 23.419999999925494, "tick": 3.1665416666675203, "verify": 9.401374999996431, "paths": null}
+trial1-web-direct-1 VALID
+trial1-web-fast-1 GPU ANGLE (Intel, Mesa Intel(R) Iris(R) Xe Graphics (TGL GT2), OpenGL 4.6) PATHS 32146968 0 205497
+trial1-web-fast-1 completed 132 visible, profile removed
+trial1-web-fast-1 DOM 133 callbacks, events [[1798440220511.15, 'focus', True, 'visible'], [1798440220511.195, 'focus', True, 'visible']] canvas intersections [[1798440220527.935, 1, True]]
+trial1-web-fast-1 X11 1277 samples, focus lost 0 invisible 0 covered 0 max gap ms 12.813 window 1798440222034.2551 1798440235373.105
+trial1-web-fast-1 {"active": 110.65816666668204, "p95": 121.69499999983236, "peak": 179.93500000005588, "tick": 99.6776666666905, "verify": 10.980499999991537, "paths": [32146968, 0, 205497], "gl": 1.4717083335272036, "guest": 98.2059583331633}
+trial1-web-fast-1 VALID
+trial 1 native/orig 22.51600 web/orig 21.80857 web/direct 8.80481 p95 121.69500 FAIL
+trial2-win-original-1 BENCH 768 17 0 120 4100000 5829483 10000000  exit 0 leftovers 0 ms cpu 3.41667 wall 4.85790
+trial2-win-original-1 X11 56 samples, focus lost 0 invisible 0 covered 0 max gap ms 11.069 window 1798440236963.3662 1798440237546.365
+trial2-win-original-1 VALID
+trial2-win-fast-1 BENCH 768 17 0 120 138200000 139077167 10000000  exit 0 leftovers 0 ms cpu 115.16667 wall 115.89764
+trial2-win-fast-1 PATHS 32146968 0 205497
+trial2-win-fast-1 X11 1342 samples, focus lost 0 invisible 0 covered 0 max gap ms 12.585 window 1798440243947.3508 1798440257855.32
+trial2-win-fast-1 VALID
+trial2-web-direct-1 GPU ANGLE (Intel, Mesa Intel(R) Iris(R) Xe Graphics (TGL GT2), OpenGL 4.6)
+trial2-web-direct-1 completed 132 visible, profile removed
+trial2-web-direct-1 DOM 133 callbacks, events [[1798440262533.0999, 'focus', True, 'visible'], [1798440262533.135, 'focus', True, 'visible']] canvas intersections [[1798440262622.345, 1, True]]
+trial2-web-direct-1 X11 192 samples, focus lost 0 invisible 0 covered 0 max gap ms 11.342 window 1798440262791.0598 1798440264793.67
+trial2-web-direct-1 {"active": 12.670791666671478, "p95": 17.760000000009313, "peak": 23.705000000074506, "tick": 3.05845833333636, "verify": 9.612333333335119, "paths": null}
+trial2-web-direct-1 VALID
+trial2-web-fast-1 GPU ANGLE (Intel, Mesa Intel(R) Iris(R) Xe Graphics (TGL GT2), OpenGL 4.6) PATHS 32146968 0 205497
+trial2-web-fast-1 completed 132 visible, profile removed
+trial2-web-fast-1 DOM 133 callbacks, events [[1798440265992.02, 'focus', True, 'visible'], [1798440265992.08, 'focus', True, 'visible']] canvas intersections [[1798440266249.8699, 1, True]]
+trial2-web-fast-1 X11 1284 samples, focus lost 0 invisible 0 covered 0 max gap ms 11.426 window 1798440267506.175 1798440280951.215
+trial2-web-fast-1 {"active": 111.5512499999934, "p95": 123.55500000016764, "peak": 133.21500000008382, "tick": 100.83808333333776, "verify": 10.713166666655638, "paths": [32146968, 0, 205497], "gl": 1.4145416667510289, "guest": 99.42354166658673}
+trial2-web-fast-1 VALID
+trial 2 native/orig 23.85755 web/orig 22.96284 web/direct 8.80381 p95 123.55500 FAIL
+trial3-win-original-1 BENCH 768 17 0 120 4200000 5219066 10000000  exit 0 leftovers 0 ms cpu 3.50000 wall 4.34922
+trial3-win-original-1 X11 50 samples, focus lost 0 invisible 0 covered 0 max gap ms 10.716 window 1798440282586.2654 1798440283109.2644
+trial3-win-original-1 VALID
+trial3-win-fast-1 BENCH 768 17 0 120 133100000 133970044 10000000  exit 0 leftovers 0 ms cpu 110.91667 wall 111.64170
+trial3-win-fast-1 PATHS 32146968 0 205497
+trial3-win-fast-1 X11 1292 samples, focus lost 0 invisible 0 covered 0 max gap ms 11.181 window 1798440289428.2505 1798440302825.2185
+trial3-win-fast-1 VALID
+trial3-web-direct-1 GPU ANGLE (Intel, Mesa Intel(R) Iris(R) Xe Graphics (TGL GT2), OpenGL 4.6)
+trial3-web-direct-1 completed 132 visible, profile removed
+trial3-web-direct-1 DOM 133 callbacks, events [[1798440307483.485, 'focus', True, 'visible'], [1798440307483.5151, 'focus', True, 'visible']] canvas intersections [[1798440307497.4202, 1, True]]
+trial3-web-direct-1 X11 191 samples, focus lost 0 invisible 0 covered 0 max gap ms 11.445 window 1798440307762.71 1798440309761.83
+trial3-web-direct-1 {"active": 12.46212500000062, "p95": 18.455000000074506, "peak": 22.604999999981374, "tick": 3.1098333333289094, "verify": 9.35229166667171, "paths": null}
+trial3-web-direct-1 VALID
+trial3-web-fast-1 GPU ANGLE (Intel, Mesa Intel(R) Iris(R) Xe Graphics (TGL GT2), OpenGL 4.6) PATHS 32146968 0 205497
+trial3-web-fast-1 completed 132 visible, profile removed
+trial3-web-fast-1 DOM 133 callbacks, events [[1798440310929.05, 'focus', True, 'visible'], [1798440310929.0952, 'focus', True, 'visible']] canvas intersections [[1798440311196.1902, 1, True]]
+trial3-web-fast-1 X11 1282 samples, focus lost 0 invisible 0 covered 0 max gap ms 11.530 window 1798440312493.125 1798440325877.79
+trial3-web-fast-1 {"active": 111.0571666666714, "p95": 121.73999999999069, "peak": 133.74500000011176, "tick": 100.32550000001017, "verify": 10.73166666666124, "paths": [32146968, 0, 205497], "gl": 1.3749166667170356, "guest": 98.95058333329312}
+trial3-web-fast-1 VALID
+trial 3 native/orig 25.66935 web/orig 25.53495 web/direct 8.91158 p95 121.74000 FAIL
+trial original_ms native_ms direct_ms fast_ms native/orig fast/orig fast/direct GL_ms guest_ms verify_ms p95_ms max_ms
+1 5.07407 114.24773 12.56792 110.65817 22.51600 21.80857 8.80481 1.47171 98.20596 10.98050 121.69500 179.93500
+  p95/active ratio checks False False strict dispatcher share 100.00000%
+2 4.85790 115.89764 12.67079 111.55125 23.85755 22.96284 8.80381 1.41454 99.42354 10.71317 123.55500 133.21500
+  p95/active ratio checks False False strict dispatcher share 100.00000%
+3 4.34922 111.64170 12.46213 111.05717 25.66935 25.53495 8.91158 1.37492 98.95058 10.73167 121.74000 133.74500
+  p95/active ratio checks False False strict dispatcher share 100.00000%
+invalid attempts 0
+```
+
+### Build 2 gate — FAIL in all three trials, stopped
+
+Both unchanged gates failed each time. Fast Wasm took 21.80857×, 22.96284× and 25.53495× the original against the limit of 5×. Its browser p95 intervals were 121.695, 123.555 and 121.740 ms against 33.3 ms. All 12 target runs were valid on their first attempt. The 720 browser samples are in [timings.csv](measure/lights2/timings.csv) and the per-run coverage checks are in [visibility.csv](measure/lights2/visibility.csv). Each raw X11 trace remains under .bench/lights2. No frame exceeded one second.
+
+In every trial the timed workload plus warmup produced 32,146,968 dispatched guest calls, 0 relaxed entries and 205,497 host transitions in both native and Wasm. This is 100% non-relaxed among counted invocations, including ineligible functions. The image safety guard prevented relaxed FP generation. This does not measure the speedup that relaxing it might give. Tick time outside the timed GL adapters alone averaged 98.206–99.424 ms per frame. Even removing both GL adapter time and post-tick verification would leave that component above the frame budget. No performance tuning or gate changes.
