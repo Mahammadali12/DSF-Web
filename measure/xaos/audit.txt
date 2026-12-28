@@ -1,0 +1,42 @@
+8b63f58f71873e6d827694c33c28f74b9eaa0892ee65bc335eaa6f6c51511860  blind/xaos.exe
+3d5d4d2f6b395edecee904a479d1db721c7fd1f39404901b3232abdeaa36d7be  libwinpthread-1.dll
+  Machine: IMAGE_FILE_MACHINE_I386 (0x14C)
+  PointerToSymbolTable: 0xDC800
+  SymbolCount: 0
+  StringTableSize: 14
+    ExportTableSize: 0x0
+    ImportTableSize: 0x17C0
+    ResourceTableSize: 0x246B0
+    ExceptionTableSize: 0x0
+    CertificateTableSize: 0x0
+    BaseRelocationTableSize: 0x733C
+    DebugSize: 0x0
+    TLSTableSize: 0x18
+    LoadConfigTableSize: 0x0
+  Name: COMDLG32.DLL
+  Name: GDI32.dll
+  Name: KERNEL32.dll
+  Name: msvcrt.dll
+  Name: libwinpthread-1.dll
+  Name: SHELL32.dll
+  Name: USER32.dll
+x87 arithmetic 9986 SIMD/MXCSR 0 fldcw 442
+  Machine: IMAGE_FILE_MACHINE_I386 (0x14C)
+  PointerToSymbolTable: 0x3C400
+  SymbolCount: 1957
+  StringTableSize: 10194
+    ExportTableSize: 0x111F
+    ImportTableSize: 0x93C
+    ResourceTableSize: 0x450
+    ExceptionTableSize: 0x0
+    CertificateTableSize: 0x0
+    BaseRelocationTableSize: 0x5E0
+    DebugSize: 0x0
+    TLSTableSize: 0x18
+    LoadConfigTableSize: 0x0
+  Name: KERNEL32.dll
+  Name: msvcrt.dll
+x87 arithmetic 0 SIMD/MXCSR 0 fldcw 0
+da09788729247b4ffe19284849b8ad256d0d151db30b8dcd7673b950a14f032e  run1.bin
+da09788729247b4ffe19284849b8ad256d0d151db30b8dcd7673b950a14f032e  run2.bin
+da09788729247b4ffe19284849b8ad256d0d151db30b8dcd7673b950a14f032e  run3.bin

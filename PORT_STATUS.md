@@ -4613,3 +4613,18 @@ mkdir -p .bench/shortlist2
 )
 driver-wasm-port/.venv/bin/python measure/standalone/inventory.py .bench/shortlist2/{xaos,powder-*,pvengine32}.exe > measure/standalone/imports.txt
 ```
+
+### XaoS 3.7 step 1 — original PASS
+
+Tagged release-3.7 archive with MinGW GCC 12 i686, -O2 -mfpmath=387 -mno-sse -mno-sse2 -mno-mmx, pthreads and long double. The tag's configure script still prints 3.6. No PNG writer, translations or optional user formula parser. The Windows UI, built-in formulas, filters, engine and pthread scheduler are linked. A benchmark branch in ui_init runs after parameter parsing and thread startup. [Replay](measure/xaos/replay.c) drives the existing uih context, renderer and palette, copies every 32-bit row and presents it with StretchDIBits. No external scene. The two-thread zoom uses the same 320×180 client area for 60 frames, centered at (-0.743643887037151, 0.13182590420533), width parameter 0.65 multiplied by 0.96 each step. Constant 33333 µs step, 170 iterations, interior mode 1, no guessing or time-dependent interruption. Full recalculation follows the upstream slow animation path.
+
+Calibration at 480×270 completed the images but failed on exit. Returning from ui_init ran into the uninitialized interactive driver. The benchmark branch now exits with the replay status. [Calibration](measure/xaos/calibration.csv) also showed main CW 0f7f and worker 037f. The pthread predates make_fractalc, so replay copies the exact engine-selected word to the existing worker once. The engine's extended precision and rounding toward zero are retained. Every frame samples both words and thread IDs through XaoS's own dispatch. Both threads accumulate CPU time. The timing window covers view setup through row copy, excluding display, capture writes and clock probes on other threads. Wine CPU counters have 10 ms granularity, so use run averages. Wall is QPC elapsed per render, not browser cadence.
+
+[Raw summary](measure/xaos/original.txt), [run 1](measure/xaos/run1.csv), [run 2](measure/xaos/run2.csv), [run 3](measure/xaos/run3.csv) and [disassembly and hash checks](measure/xaos/audit.txt). SSE check covers the final linked image and supplied winpthread DLL, not Wine system libraries. Each run has 60 distinct frames and an identical complete byte stream. No leftover processes. Keep .bench/xaos/blind/xaos.exe unchanged from here on. The oracle map and unstripped image stay outside blind.
+
+```sh
+bash measure/xaos/tools.sh
+setsid -w bash measure/xaos/build.sh
+python3 measure/xaos/original.py
+bash measure/xaos/check.sh
+```
