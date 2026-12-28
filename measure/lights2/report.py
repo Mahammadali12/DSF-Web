@@ -27,7 +27,7 @@ for k in range(1,4):
     print(k,*('%.5f'%v for v in [o['wall'],n['wall'],w['active'],a,n['wall']/o['wall'],
            a/o['wall'],a/w['active'],x['gl'],x['guest'],x['verify'],x['p95'],x['peak']]))
     print('  p95/active ratio checks',x['p95']<=33.3,a/o['wall']<=5,
-          'strict dispatcher share %.5f%%'%(100*(1-x['paths'][1]/x['paths'][0])))
+          'dispatched, relaxed (includes direct), imports',x['paths'])
 print('invalid attempts',len(list(d.glob('trial*.invalid'))))
 # Cross-check raw captures against the persisted accepted results.
 import re

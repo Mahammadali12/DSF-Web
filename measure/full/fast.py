@@ -31,8 +31,11 @@ def observable(ins):
                names[i.mnemonic].startswith(('XSAVE','XRSTOR')) or
                names[i.mnemonic] in ('WAIT','EMMS') for i in ins)
 
+# Integer operands through 32 bits widen exactly to binary64. Never
+# pre-round them to float. Mixed integer bodies only get a PC53 clone.
+integer_ops=set('FIADD FISUB FISUBR FIMUL FIDIV FIDIVR FILD'.split())
 def eligible(ins,pcs):
-    return all(names[ins[p].mnemonic] in math or
+    return all(names[ins[p].mnemonic] in math|integer_ops or
                not names[ins[p].mnemonic].startswith('F') for p in pcs)
 
 def count_fp(i,relaxed):
@@ -51,6 +54,10 @@ def lower(s,d,typ,local):
     def operand(x):
         m=re.fullmatch(r'FX_REG\((\d)\)',x)
         if m:return slot(m[1])
+        m=re.fullmatch(r'fx_integer_load\((MR(16|32)\(.+\)),\2\)',x)
+        if m:
+            need(typ=='double')
+            return f'((int{m[2]}_t)({m[1]}))'
         m=re.fullmatch(r'fx_unpack\(MR(32|64)\((.+)\),\1\)',x)
         need(m)
         return f'MRF{m[1]}({m[2]})'
@@ -81,7 +88,7 @@ def lower(s,d,typ,local):
     if expr=='FX_ROOT();':
         fn='__builtin_sqrtf' if typ=='float' else '__builtin_sqrt'
         return finish(f'{a}={fn}({a});')
-    m=re.fullmatch(r'FX_OP\((\d),(.+),FX_(ADD|SUB|MUL),([01])\);',expr)
+    m=re.fullmatch(r'FX_OP\((\d),(.+),FX_(ADD|SUB|MUL|QUOTIENT),([01])\);',expr)
     if m:idx,src,op,rev=m.groups()
     else:
         m=re.fullmatch(r'FX_DIV\((\d),(.+),([01])\);',expr)
@@ -91,7 +98,7 @@ def lower(s,d,typ,local):
     dest=slot(idx)
     x,y=cast(dest),cast(operand(src))
     if rev=='1':x,y=y,x
-    sign={'ADD':'+','SUB':'-','MUL':'*','DIV':'/'}[op]
+    sign={'ADD':'+','SUB':'-','MUL':'*','DIV':'/','QUOTIENT':'/'}[op]
     return finish(f'{dest}={x}{sign}{y};')
 
 def specialize(ins,lines,typ,local):
@@ -107,7 +114,15 @@ def specialize(ins,lines,typ,local):
         need(pc in result)
         i=ins[pc]
         name=names[i.mnemonic]
-        if name in math:
+        if i.flow_control in (F.CALL,F.INDIRECT_CALL):
+            # No virtual slot may cross a call. The wrapper saves all
+            # GPRs and flags, and exits immediately on an unwind.
+            need(d==0 and 'invoke(' in result[pc] and 'LR_FF;' in result[pc])
+            cw=639 if typ=='double' else 127
+            result[pc]+=f'if(c->top || t->x87_busy || c->fcw!={cw}u)return tail(t,{pc}u,{i.next_ip}u);'
+            todo.append((i.next_ip,d))
+            continue
+        if name in math|integer_ops:
             result[pc],d=lower(result[pc],d,typ,local)
         else:
             need(not name.startswith('F') and not re.search(r'FX_|c->(?:st|top|fcw|fsw)',result[pc]))
@@ -141,6 +156,7 @@ def versions(root,lines,labels,ins,mode,save,stats):
     if not any(names[ins[p].mnemonic] in math for p,s in lines):return '',''
     prefix=guard=''
     for typ,cw in [('float',127),('double',639)]:
+        if typ=='float' and any(names[ins[p].mnemonic] in integer_ops for p,s in lines):continue
         local=mode!='plain'
         result,n=specialize(ins,lines,typ,local)
         name=f'relaxed{cw}_{root}'
@@ -152,9 +168,10 @@ def versions(root,lines,labels,ins,mode,save,stats):
             prefix+='#undef RG_\n#define RG_(x) c->x\n'
         if local:init+=typ+' '+','.join(f's{k}' for k in range(n))+';'
         init+=f'\n#ifdef TRACE_RELAXED\nTRACE_RELAXED(t,{root}u);\n#endif\n'
-        prefix+=f'static inline int {name}(Thread*restrict t){{CPU*c=&t->cpu;{init}\n{body}\n}}\n'
+        qual='' if 'invoke(' in body else 'restrict '
+        prefix+=f'static inline int {name}(Thread*{qual}t){{CPU*c=&t->cpu;{init}\n{body}\n}}\n'
         if mode=='context':prefix+='#undef RG_\n#define RG_(x) _r_##x\n'
         guard+=f'if(c->fcw=={cw}u)return {name}(t);'
-    stats['relaxed leaves']+=1
+    stats['relaxed bodies']+=1
     stats['max depth']=max(n,stats['max depth'])
     return prefix,'if(!c->top && !t->x87_busy){'+guard+'}\n'

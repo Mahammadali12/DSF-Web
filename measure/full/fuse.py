@@ -9,11 +9,13 @@ from iced_x86 import Decoder, FlowControl as F, Mnemonic as M
 import pefile
 
 out=Path(sys.argv[1])
+wide=sys.argv[2:3]==['--pe'] and sys.argv[4:]==['fast']
+limit=4096 if wide else 512
 if sys.argv[2:3] in (['--raw'],['--pe']):
     if sys.argv[2]=='--pe':import flatpe as raw
     else:import raw
     base,data,marks,blocks=raw.read(sys.argv[3])
-    sizes={pc:end-pc for pc,[(start,end)] in blocks.items() if end-pc<=512}
+    sizes={pc:end-pc for pc,[(start,end)] in blocks.items() if end-pc<=limit}
     decoder=Decoder(32,data,ip=base)
     stats=collections.Counter()
 else:
@@ -104,7 +106,7 @@ fp_only={M.FLD,M.FST,M.FSTP,M.FLD1,M.FLDZ,M.FXCH,M.FSQRT,M.FDIV,M.FDIVR,M.FDIVP,
 def generate(root,arms):
     spans=blocks[root]
     require(spans and spans[0][0]==root and sum(b-a for a,b in spans)==sizes[root],'ownership')
-    require(spans[-1][1]-root<=512,'span')
+    require(spans[-1][1]-root<=limit,'span')
     pcs=[]
     for low,high in spans:
         p=low
@@ -163,7 +165,7 @@ def generate(root,arms):
     prefix=guard=''
     if mode=='fast':
         lines=fast.predicates(lines,labels,live,base,ins,stats)
-    if mode and allow_fp and not calls and fast.eligible(ins,pcs):
+    if mode and allow_fp and (not calls or wide) and fast.eligible(ins,pcs):
         try:prefix,guard=fast.versions(root,lines,labels,ins,mode,save,stats)
         except fast.Strict:stats['strict fallback']+=1
     # Leaf XMM state, including high lanes and NaN bits, stays in typed
@@ -226,6 +228,7 @@ print('entry\tbytes\tunit',file=records)
 files=sorted(out.glob('code*.c'))
 byunit=collections.defaultdict(list)
 for root in sorted(sizes):byunit[(root-base)//25600].append(root)
+all_bodies=set()
 for unit,path in enumerate(files):
     text=path.read_text()
     arms=getarms(text)
@@ -240,9 +243,13 @@ for unit,path in enumerate(files):
         bodies[root]=body
         guards[(root-base)//256].append(f'if(c->eip=={root}u)return body{root}(t);')
         print(f'{root:08x}',sizes[root],path.name,sep='\t',file=records)
+    if wide:
+        # Emit a uniform, separately addressable C entry for each body.
+        # Bind static calls in a second pass after all units are known.
+        all_bodies.update(bodies)
     leaves={r for r,b in bodies.items() if 'invoke(' not in b}
     bound=set()
-    callers=[direct.sub(bind,b) for r,b in bodies.items() if r not in leaves]
+    callers=[b if wide else direct.sub(bind,b) for r,b in bodies.items() if r not in leaves]
     if mode:
         # Count every executed router instruction as strict. No increments
         # on an unselected switch arm or in its unused optimized sibling.
@@ -273,4 +280,27 @@ for unit,path in enumerate(files):
     path.write_text(text.replace('#include "runtime.h"','#include "runtime.h"\n'+intro,1))
     stats['entries']+=len(bodies)
 records.close()
+if wide:
+    sites=set()
+    def bind_body(m):
+        pc,dst,ret=map(int,m.groups())
+        if dst not in all_bodies:return m[0]
+        sites.add(pc)
+        return f'enter{dst}(t,{pc}u,{ret}u)'
+    for unit,path in enumerate(files):
+        text=direct.sub(bind_body,path.read_text())
+        used={int(x) for x in re.findall(r'enter(\d+)\(t,',text)}
+        declarations=''.join(f'int enter{x}(Thread*,U,U);\n' for x in sorted(used))
+        text=text.replace('#include "runtime.h"','#include "runtime.h"\n'+declarations,1)
+        for dst in sorted(set(byunit[unit])&all_bodies):
+            wrapper=entry(dst).replace('static inline int enter','int enter')
+            wrapper=wrapper.replace('    if(rc==UNWIND)',"""    while(rc==NEXT){
+        U page=(c->eip-first)>>8;
+        if(page>=count || !regions[page])fault(t->source,c->eip,HOLE);
+        rc=regions[page](t);
+    }
+    if(rc==UNWIND)""")
+            text+='\n'+wrapper+'\n'
+        path.write_text(text)
+    stats['direct call sites']=len(sites)
 print('fused',dict(stats))
