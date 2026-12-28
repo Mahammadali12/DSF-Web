@@ -4662,3 +4662,11 @@ bash measure/xaos/record.sh 2
 ```
 
 Build 2 regression round 2 — **FAIL**. Native and browser matched all vertices and pixels again. The three web/original ratios were 5.53670, 5.32489 and 5.37461, with browser p95 of 19.390, 18.235 and 19.730 ms. No invalid runs. The original took 2.666–2.736 ms wall, while the browser active time included 7.261–7.333 ms outside the render tick. Retained that cost and the original gates. Rebuilt native and Wasm hashes still match the pre-XaoS Build 2. [Full regression log](measure/xaos/regression2/log.txt), [all timing samples](measure/xaos/regression2/timings.csv) and [visibility](measure/xaos/regression2/visibility.csv). Stop after two rounds.
+
+## Standalone closeout
+
+The separate local repository `standalone-pe-wasm` has a fresh root `a1f814a` and evidence commit `f4e5a79`. See its REPORT.md, FILES.txt and evidence/clone.txt. No remote or publication. No further repairs or speed trials.
+
+The Build 2 ratio regression stands. In the saved passing set versus the pooled later sets, mean original elapsed time dropped more in percentage terms than mean translated Wasm active time. The timed artifacts have identical hashes. The reason for the absolute timing shifts is unestablished. Run `python3 summarize.py` in the new repository to verify every trial from the archived samples without running a benchmark.
+
+The clean clone built both raylib configurations and passed the native and Chrome strict and fast comparisons. This closes packaging and correctness checks only. Build 1 remains failed with its limited waiver, Build 2 regression remains failed without a waiver, and XaoS remains blocked at runtime binding. No earlier gate decision changed.
