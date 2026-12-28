@@ -3702,3 +3702,126 @@ vs Build 1 original geometry True
 unique images 24
 vs prior reference pixel differences (fraction >3, MAE, max), maxima over 24 [ 0.10788333  1.09249097 32.        ]
 ```
+
+### Build 2 — blind discovery, two merged entries, stopped before translation
+
+Discovery failed to separate two real functions. It found 92 of 94 distinct linker-map code addresses, missed 2 and reported 0 false positives. The fixed PE was the only file in the discovery working directory. The unmodified standalone detector read 31,657 bytes and decoded 9,295 instructions. COFF symbol count and symbol table pointer were zero. The detector rejects exports and debug directories. The script hashed the predictions before invoking the map scorer and verified the digest afterwards. The oracle counts distinct object code addresses, including static callbacks. It excludes imported symbols and source functions without an out-of-line body. Identical code folding was disabled.
+
+The detector clears a prospective boundary whenever a branch enters that address, to avoid splitting a local continuation. Both misses have incoming unconditional jumps after the callers restore their stacks, with no direct CALL to provide independent entry evidence. Their separate bodies are visible below. The Frame callback itself was found from its code pointer. The outgoing IAT jump in EndDrawing reaches PlatformSwap. The following CloseWindow entry was recognized. This is a merge in the inferred function ranges, not linker folding or missing decoded bytes. No discovered boundary was changed using the map.
+
+Stopped on the merged entries per the stop-on-failure instruction. No code generation, translated correctness tests, direct or translated speed trials, host-time split or tuning for Build 2. Neither speed gate has been evaluated. The original calibration is not a speed trial.
+
+```sh
+bash measure/lights2/discover.sh
+driver-wasm-port/.venv/bin/python measure/lights2/audit.py
+```
+
+```text
+prediction SHA256 e11d9a35430edd1dd0bc15c1e00b1d755e4a3cc78682b63aaa8def2164458e90
+map 94 found 92 missed 2 false 0
+0x1001000 _entry aligned-after-terminator,entry
+0x1001020 _ComputeShadowVolumeForEdge aligned-after-terminator,direct
+0x10011a0 _DrawLightMask aligned-after-terminator,direct
+0x1001320 _UpdateLight aligned-after-terminator,direct
+0x10015b0 _SetupBoxes aligned-after-terminator,direct
+0x1001700 _main aligned-after-terminator,direct
+0x1001a00 _Frame aligned-after-terminator,code-pointer
+0x10021a0 _GetScreenWidth direct
+0x10021b0 _GetScreenHeight aligned-after-terminator,direct
+0x10021c0 _ClearBackground aligned-after-terminator,direct
+0x10021f0 _BeginDrawing aligned-after-terminator,direct
+0x10022f0 _BeginTextureMode aligned-after-terminator,direct
+0x10023b0 _EndTextureMode direct
+0x1002540 _SetRandomSeed aligned-after-terminator,direct
+0x10026e0 _GetRandomValue aligned-after-terminator,direct
+0x1002770 _InitWindow aligned-after-terminator,direct
+0x10029d0 _EndDrawing MISSED
+0x10029e0 _CloseWindow aligned-after-import-tail,direct
+0x1002a00 _rlMatrixMode aligned-after-import-tail,direct
+0x1002a30 _rlLoadIdentity aligned-after-terminator,direct
+0x1002ab0 _rlMatrixMultiply aligned-after-terminator,direct
+0x1002d90 _rlMultMatrixf aligned-after-terminator,direct
+0x1002e90 _rlOrtho aligned-after-terminator,direct
+0x1003090 _rlViewport aligned-after-terminator,direct
+0x10030a0 _rlBegin aligned-after-import-tail,direct
+0x10031e0 _rlDrawRenderBatch aligned-after-terminator,direct
+0x1004130 _rlEnd direct
+0x1004150 _rlVertex3f aligned-after-terminator,direct
+0x1004490 _rlVertex2f aligned-after-terminator,direct
+0x10044c0 _rlTexCoord2f aligned-after-terminator,direct
+0x10044e0 _rlNormal3f aligned-after-terminator,direct
+0x10045a0 _rlColor4ub aligned-after-terminator,direct
+0x10045d0 _rlSetTexture aligned-after-terminator,direct
+0x1004730 _rlEnableFramebuffer aligned-after-terminator,direct
+0x1004750 _rlDisableFramebuffer aligned-after-terminator,direct
+0x1004770 _rlClearColor aligned-after-terminator,direct
+0x10047e0 _rlClearScreenBuffers MISSED
+0x10047f0 _rlSetBlendMode aligned-after-terminator,direct
+0x10048f0 _rlSetBlendFactors aligned-after-terminator,direct
+0x1004930 _rlglInit aligned-after-terminator,direct
+0x1004fa0 _rlLoadTexture aligned-after-terminator,direct
+0x10056d0 _rlLoadRenderBatch aligned-after-terminator,direct
+0x1005b80 _rlglClose aligned-after-terminator,direct
+0x1005c40 _rlUnloadRenderBatch aligned-after-terminator,direct
+0x1005d90 _rlSetFramebufferWidth aligned-after-terminator,direct
+0x1005da0 _rlSetFramebufferHeight aligned-after-terminator,direct
+0x1005db0 _rlGetShaderIdDefault aligned-after-terminator,direct
+0x1005dc0 _rlGetShaderLocsDefault aligned-after-terminator,direct
+0x1005dd0 _rlDrawRenderBatchActive aligned-after-terminator,direct
+0x1005de0 _rlLoadTextureDepth aligned-after-terminator,direct
+0x1005f30 _rlUnloadTexture aligned-after-terminator,direct
+0x1005f50 _rlLoadFramebuffer aligned-after-terminator,direct
+0x1005f80 _rlUnloadFramebuffer aligned-after-terminator,direct
+0x1006040 _rlFramebufferAttach aligned-after-terminator,direct
+0x1006140 _rlFramebufferComplete aligned-after-terminator,direct
+0x1006180 _rlCompileShader aligned-after-terminator,direct
+0x1006230 _rlLoadShaderProgram aligned-after-terminator,direct
+0x1006350 _ArenaAlloc aligned-after-terminator,direct
+0x1006380 _ArenaZero aligned-after-terminator,direct
+0x10063d0 _ArenaFree aligned-after-terminator,direct
+0x10063f0 _memcpy aligned-after-terminator,direct
+0x1006420 _abs aligned-after-terminator,direct
+0x1006430 _fabsf aligned-after-terminator,direct
+0x1006440 _sinf aligned-after-terminator,direct
+0x1006540 _cosf aligned-after-terminator,direct
+0x1006640 _ceilf aligned-after-terminator,direct
+0x10066a0 _powf aligned-after-terminator,direct
+0x10066c0 _acosf aligned-after-terminator,direct
+0x1006750 _SetShapesTexture aligned-after-terminator,direct
+0x1006820 _DrawCircle aligned-after-terminator,direct
+0x1006880 _DrawCircleSector aligned-after-terminator,direct
+0x1006ed0 _DrawCircleGradient aligned-after-terminator,direct
+0x10070c0 _DrawRectanglePro aligned-after-terminator,direct
+0x10073c0 _DrawRectangleRec aligned-after-terminator,direct
+0x1007410 _DrawRectangleLinesEx aligned-after-terminator,direct
+0x10075b0 _DrawTriangleFan aligned-after-terminator,direct
+0x1007780 _CheckCollisionPointRec aligned-after-terminator,direct
+0x10077d0 _CheckCollisionRecs aligned-after-terminator,direct
+0x1007820 _LoadFontDefault aligned-after-terminator,direct
+0x1007b60 _UnloadFontDefault aligned-after-terminator,direct
+0x1007c10 _GetFontDefault aligned-after-terminator,direct
+0x1007c30 _DrawText aligned-after-terminator,direct
+0x1007cd0 _DrawTextEx aligned-after-terminator,direct
+0x10080b0 _GetCodepointNext aligned-after-terminator,direct
+0x10081e0 _UnloadImage aligned-after-terminator,direct
+0x10081f0 _GenImageChecked aligned-after-terminator,direct
+0x10082d0 _ImageFromImage aligned-after-terminator,direct
+0x10084a0 _LoadTextureFromImage aligned-after-terminator,direct
+0x1008510 _LoadRenderTexture aligned-after-terminator,direct
+0x1008620 _UnloadTexture aligned-after-terminator,direct
+0x1008640 _UnloadRenderTexture aligned-after-terminator,direct
+0x1008670 _DrawTextureRec aligned-after-terminator,direct
+0x1008760 _DrawTexturePro aligned-after-terminator,direct
+0x1008b30 _ColorAlpha aligned-after-terminator,direct
+/home/maqa/Driver - San Francisco/.bench/lights2/predictions.json: OK
+_EndDrawing 0x010029d0 inside candidate _InitWindow [0x01002770,0x010029e0)
+  from _Frame 0x0100219b jmp near ptr 010029D0h
+  0x010029d0 call 01005DD0h _rlDrawRenderBatchActive
+  0x010029d5 jmp dword ptr ds:[100AB5Ch] PlatformSwap
+_rlClearScreenBuffers 0x010047e0 inside candidate _rlClearColor [0x01004770,0x010047f0)
+  from _ClearBackground 0x010021e2 jmp near ptr 010047E0h
+  0x010047e0 push 4100h
+  0x010047e5 call dword ptr ds:[100AB98h] glClear
+  0x010047eb add esp,4
+  0x010047ee ret
+```

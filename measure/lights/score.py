@@ -1,7 +1,8 @@
 """Post-hoc comparison only. This file is never imported by the translator."""
 from pathlib import Path
 import json,re,hashlib
-d=Path('.bench/lights')
+import sys
+d=Path(sys.argv[1]) if len(sys.argv)>1 else Path('.bench/lights')
 pred=(d/'predictions.json').read_bytes()
 print('prediction SHA256',hashlib.sha256(pred).hexdigest())
 report=json.loads(pred)
