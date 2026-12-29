@@ -12,7 +12,7 @@ inside the browser tab: x86 game execution, renderer, audio, input, saves.
 
 ### What's built (all files syntax-verified)
 - **index-native.html** — canvas + native-page.mjs entry point
-- **native-page.mjs** — creates x86 worker, posts `{kind:'start'}`, draws ImageBitmap frames to canvas, handles 'log' events
+- **native-page.mjs** — creates x86 worker, posts `{kind:'start'}`, draws ImageBitmap frames to canvas, handles 'log' events, draws diagnostic test patterns (red=canvas ready, green=entry reached, blue=renderer loaded, red+text=error)
 - **x86-worker.mjs** — loads driver.wasm + x86/regions.wasm + x86/link.wasm,
   verifies PE entry point at 0xc2fbd0, 99,208 translated blocks executed,
   793 API calls, cross-origin isolation + shared Wasm memory active
@@ -45,12 +45,6 @@ The translated Driver.exe IS EXECUTING in the browser:
 - Frame-queue slot acknowledgment bug FIXED (slot flag cleared after consumption)
 - Graphics counters logged every 10 slices
 - maxFrames limit added: when reached, play() breaks out of loop and shows last frame (no crash)
-
-### What happens at maxFrames
-When `maxFrames` slices are reached, `play()` posts `Reached maxFrames N, stopping` and exits the frame loop. The browser tab freezes on the last rendered frame. This is expected — it's a diagnostic limit, not a bug. For sustained driving (BN-4), remove the limit or set it very high (9000+ slices for 5 minutes at 30 FPS).
-
-### Visual verification NOT yet done
-We have counter numbers showing 8,140 D3D9 Present calls, but we have NOT actually seen game pixels on the canvas. The OffscreenCanvas is cleared to red before Emscripten starts and green after `M._start()`, but no game-rendered ImageBitmap has been visually confirmed on the page canvas. Next step: run the page and verify frames actually appear.
 
 ### Renderer connection (BN-2 partial)
 draw.mjs's createDraw() returns a renderer object compatible with
@@ -86,7 +80,7 @@ All files served with correct headers.
 
 **Created by GPT:**
 - `driver-wasm-port/html/index-native.html`
-- `driver-wasm-port/worker/native-page.mjs` (handles 'log' + 'frame' events)
+- `driver-wasm-port/worker/native-page.mjs` (handles 'log' + 'frame' events, draws diagnostic test patterns)
 - `driver-wasm-port/worker/x86-worker.mjs`
 - `driver-wasm-port/worker/shared.mjs`
 - `driver-wasm-port/worker/draw.mjs` (modified)
@@ -108,17 +102,48 @@ All files served with correct headers.
 
 ## Next steps
 
-1. **Refresh browser** (`http://localhost:5192/html/index-native.html`) and watch the status area for the graphics counters: `presents`, `draws`, `req`, `tex`, `serializer`, `skipped`, `uploads`.
+1. **Refresh browser** (`http://localhost:5192/html/index-native.html`) and watch the canvas for diagnostic colors:
+   - **RED** = canvas works, game not started yet
+   - **GREEN** = entry point reached, Emscripten renderer loaded
+   - **BLUE** = renderer module loaded
+   - **RED with error text** = worker error
+   - **Game scene** = full pipeline working
 
-2. **Diagnose based on counters:**
-   - `presents = 0`: Game hasn't reached D3D9 presentation yet — still loading.
-   - `presents > 0` then worker freezes: Frame-queue acknowledgment bug (now fixed).
-   - `presents > 0` but draws skipped/absent: D3D9 state translation or geometry serialization issue.
+2. **Watch the status area** for step-by-step log messages:
+   - `play() starting`
+   - `OffscreenCanvas created 960x540`
+   - `Canvas cleared to red (pre-Emscripten)`
+   - `Global canvas and document shim set`
+   - `Loading renderer module…`
+   - `Renderer module loaded`
+   - `Calling M._start()…`
+   - `M._start() completed`
+   - `GL context acquired`
+   - `Post-M._start() clear to green, bitmap 960x540`
+   - `WebGL2 extensions OK`
+   - `Shared buffer connected`
+   - `Creating draw serializer…`
+   - `Draw serializer created`
+   - `Draw renderer attached to D3D9`
+   - `Entering frame loop`
+   - `Frame posted #1, bitmap 960x540` ← first game frame posted
+   - `slice 10, blocks X, apiCalls Y, presents Z, ...`
 
-3. **BN-2.1 Complete**: Once `presents > 0` and frames appear in canvas, shared memory bridge is verified working.
+3. **Diagnose based on what you see:**
+   - Canvas stays RED: Emscripten GL context creation failed — patch adapted.cpp
+   - Canvas turns GREEN but no game frames: draw.present() → M._submit() not producing visible output
+   - Game frames appear: Everything works! Optimize for 30 FPS.
 
 4. **BN-3.x**: Add Web Audio, WebCodecs movies, IndexedDB saves.
 
 5. **BN-4**: Optimize translator for 30 FPS (need ≤1.8x slowdown from native 16-18ms/frame).
 
-**shortcut:** Diagnostic logging added instead of new subsystems. If `presents` stays 0 after many slices, investigate startup execution path before optimizing the translator.
+**shortcut:** Diagnostic test patterns on canvas instead of guessing. If canvas stays red after Emscripten loads, the WebGL context creation is the bottleneck.
+
+## shortlog
+- f6016c5: Browser-native translator build
+- 1403452: Fix frame-queue deadlock + graphics diagnostics
+- a93a2bb: Add maxFrames limit
+- d77a9a1: Document maxFrames behavior
+- 607c6b7: Add canvas diagnostic test patterns
+- fc2c7c7: Add canvas diagnostic test patterns (native-page.mjs)
