@@ -14,12 +14,15 @@ export async function play(cpu, hooks, options) {
 
         // ---- OffscreenCanvas for rendering (stays in this worker) ----
         const offscreen = new OffscreenCanvas(960, 540);
-        postMessage({event: 'log', message: 'OffscreenCanvas created'});
+        postMessage({event: 'log', message: 'OffscreenCanvas created 960x540'});
+
+        // ---- Verify canvas is writable: clear to bright red ----
+        const ctx2d = offscreen.getContext('2d');
+        ctx2d.fillStyle = '#ff0000';
+        ctx2d.fillRect(0, 0, 960, 540);
+        postMessage({event: 'log', message: 'Canvas cleared to red (pre-Emscripten)'});
 
         // ---- Give Emscripten access to the canvas BEFORE loading the module ----
-        // Emscripten's emscripten_webgl_create_context("#canvas") looks up
-        // document.querySelector("#canvas"). In a Worker there is no DOM, so we
-        // provide a minimal document shim that maps "#canvas" to our OffscreenCanvas.
         globalThis.canvas = offscreen;
         self.document = globalThis.document = {
             querySelector: s => s === '#canvas' ? offscreen : null,
@@ -55,6 +58,14 @@ export async function play(cpu, hooks, options) {
         const gl = M.ctx;
         postMessage({event: 'log', message: 'GL context acquired'});
 
+        // ---- Verify Emscripten is rendering to OUR canvas: clear to green ----
+        gl.clearColor(0, 1, 0, 1);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        gl.flush();
+        const testBitmap = offscreen.transferToImageBitmap();
+        postMessage({event: 'log', message: 'Post-M._start() clear to green, bitmap ' + testBitmap.width + 'x' + testBitmap.height});
+        postMessage({event: 'frame', bitmap: testBitmap}, [testBitmap]);
+
         // ---- WebGL2 capability check ----
         if (!gl.getExtension('WEBGL_compressed_texture_s3tc') ||
             !gl.getExtension('EXT_color_buffer_float')) {
@@ -67,6 +78,7 @@ export async function play(cpu, hooks, options) {
         let flagView = null;
 
         // ---- Fake renderer that draw.mjs posts to ----
+        let framesPosted = 0;
         const fakeRenderer = {
             postMessage(msg) {
                 if (msg.shared !== undefined) {
@@ -87,10 +99,10 @@ export async function play(cpu, hooks, options) {
                         M._free(ptr);
                         gl.flush();
                         const bitmap = offscreen.transferToImageBitmap();
+                        framesPosted++;
+                        postMessage({event: 'log', message: `Frame posted #${framesPosted}, bitmap ${bitmap.width}x${bitmap.height}`});
                         postMessage({event: 'frame', bitmap}, [bitmap]);
                     } finally {
-                        // Clear the slot so the producer can reuse it.
-                        // Without this the producer blocks forever on Atomics.wait.
                         flagView[slot] = 0;
                     }
                 }
@@ -106,20 +118,19 @@ export async function play(cpu, hooks, options) {
 
         // ---- Frame loop with per-call timeout ----
         postMessage({event: 'log', message: 'Entering frame loop'});
-        let frameCount = 0;
+        let sliceCount = 0;
         const maxFrames = options.maxFrames || 0;
         while (true) {
             const result = await Promise.race([
                 cpu.execute(100000),
                 new Promise((_, rej) => setTimeout(() => rej(new Error('execute timeout')), 30000))
             ]);
-            frameCount++;
+            sliceCount++;
 
-            if (maxFrames > 0 && frameCount >= maxFrames) {
+            if (maxFrames > 0 && sliceCount >= maxFrames) {
                 postMessage({event: 'log', message: `Reached maxFrames ${maxFrames}, stopping`});
                 break;
             }
-            frameCount++;
 
             if (result.reason === 'Unsupported instruction') {
                 postMessage({
@@ -142,13 +153,11 @@ export async function play(cpu, hooks, options) {
                 });
                 break;
             }
-            if (frameCount % 10 === 0) {
+            if (sliceCount % 10 === 0) {
                 const g = result.graphics || {};
                 const ds = draw.stats || {};
-                postMessage({event: 'log', message: `slice ${frameCount}, blocks ${result.blocks}, apiCalls ${result.apiCalls}, presents ${g.presents || 0}, draws ${g.draws || 0}, req ${g.requests || 0}, tex ${g.textures || 0}, serializer ${ds.frame || 0}/${ds.total || 0}, skipped ${ds.skipped || 0}, uploads ${ds.uploads || 0}`});
+                postMessage({event: 'log', message: `slice ${sliceCount}, blocks ${result.blocks}, apiCalls ${result.apiCalls}, presents ${g.presents || 0}, draws ${g.draws || 0}, req ${g.requests || 0}, tex ${g.textures || 0}, serializer ${ds.frame || 0}/${ds.total || 0}, skipped ${ds.skipped || 0}, uploads ${ds.uploads || 0}, framesPosted ${framesPosted}`});
             }
-            // Present is handled synchronously by draw.present() during
-            // cpu.execute().
         }
     } catch (e) {
         postMessage({
