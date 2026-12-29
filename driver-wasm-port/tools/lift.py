@@ -698,7 +698,7 @@ def emit(compiled,failures,offset=None):
         code.append(f'(func $b{va:x} (type $block) {LOCALS} {body})')
     code.append(f'(elem (i32.const {offset or 1}) '+ ' '.join(f'$b{va:x}' for va in compiled)+')')
     if offset is not None:return wasmtime.wat2wasm('\n'.join(code)+')')
-    code.append(f'''(func (export "run") (param $start i32)(param $fuel i32)(result i32)
+    code.append(f'''(func $run (export "run") (param $start i32)(param $fuel i32)(result i32)
         (local $slot i32)
         local.get $fuel global.set $budget
         local.get $start global.set $ip
@@ -717,12 +717,33 @@ def emit(compiled,failures,offset=None):
     # the full image. It needs its own copy of the text during parsing.
     instructions=sum(t[1] for t in compiled.values())
     addresses=list(compiled)
+    num_compiled=len(compiled)
     compiled.clear()
     EDGES.clear()
     entries.clear()
     wat='\n'.join(code).encode()
     code.clear()
     blob=wasmtime.wat2wasm(wat)
+    # Inject a name section entry for $run so the DevTools profiler shows it
+    # by name instead of wasm-function[N]. wat2wasm drops WAT labels for most
+    # functions; we add one custom section naming the run dispatcher.
+    # Wasm custom section: 0x00, uleb122 size, uleb122 name_len, bytes name,
+    # bytes content. size covers name_len+name+content.
+    def _uleb122(n):
+        out=bytearray()
+        while True:
+            b=n&0x7f; n>>=7
+            if n: out.append(b|0x80)
+            else: out.append(b); break
+        return bytes(out)
+    _run_index=6+len(groups)+num_compiled
+    _name=b'name'
+    _fn_content=_uleb122(1)                      # num functions
+    _fn_content+=_uleb122(_run_index)
+    _fn_content+=_uleb122(4)+b'$run'
+    _subsection=bytes([1])+_uleb122(len(_fn_content))+_fn_content
+    _name_section=_uleb122(len(_name))+_name+_subsection
+    blob=blob+bytes([0])+_uleb122(len(_name_section))+_name_section
     (OUT/'driver.wasm').write_bytes(blob)
     (OUT/'dispatch.bin').write_bytes(struct.pack(f'<{len(addresses)}I',*addresses))
     (OUT/'missing.json').write_text(json.dumps({hex(k):v for k,v in failures.items()},indent=1))

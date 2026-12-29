@@ -16,6 +16,12 @@ static std::unordered_map<unsigned,GLuint> textures;
 static std::unordered_map<unsigned,GLenum> specialTextures;
 static int w,h;
 static Input input;
+/* STAGE-0 measurement: frame timing and draws per frame */
+static unsigned drawsThisFrame = 0;
+static unsigned long long lastFlipTicks = 0;
+static unsigned frameCount = 0;
+static unsigned long long totalDraws = 0;
+static double totalFrameSec = 0.0;
 static const char *vs=R"(#version 330 core
 layout(location=0) in vec4 pos;
 layout(location=1) in vec2 uv;
@@ -172,6 +178,7 @@ static GLint loc(const char*name){return glGetUniformLocation(program,name);}
 #include "pipeline.hpp"
 #include "tone.hpp"
 static void draw(Header hd,unsigned char*p){
+    drawsThisFrame++;
     Pipeline state;
     if(hd.bytes<sizeof(state)+sizeof(Batch))return;
     memcpy(&state,p,sizeof(state));p+=sizeof(state);
@@ -322,6 +329,24 @@ static void flip(unsigned frame){
             for(int y=h-1;y>=0;y--)fwrite(rgb.data()+y*w*3,1,w*3,f);
             fclose(f);
         }
+    }
+    /* STAGE-0 measurement */
+    {
+        unsigned long long now = SDL_GetPerformanceCounter();
+        if (lastFlipTicks) {
+            double freq = (double)SDL_GetPerformanceFrequency();
+            double dt = (double)(now - lastFlipTicks) / freq;
+            totalFrameSec += dt;
+            frameCount++;
+            totalDraws += drawsThisFrame;
+            if (frameCount % 60 == 0) {
+                fprintf(stderr, "[perf] frame %u: %.2f fps, %.0f draws/frame, %.2f ms/frame (avg %.2f fps, %.0f avg draws/frame)\n",
+                    frame, 1.0/dt, (double)drawsThisFrame, dt*1000.0,
+                    (double)frameCount/totalFrameSec, (double)totalDraws/frameCount);
+            }
+        }
+        lastFlipTicks = now;
+        drawsThisFrame = 0;
     }
     SDL_GL_SwapWindow(window);
     SDL_GL_GetDrawableSize(window,&w,&h);
