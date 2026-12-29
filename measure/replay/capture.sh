@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euxo pipefail
 bash measure/build.sh
-src=.bench/src/native-port
+src="${DSF_BUILD_DIR:-.bench/src}/native-port"
 sed -i 's/CENTERED,1280,720,flags/CENTERED,960,540,flags/
     /^int main()/i#include "scale.hpp"\nextern void record(Header,const unsigned char*);
     /if(!receive(payload.data(),hd.bytes))break;/a\        scale_command(hd,payload.data());record(hd,payload.data());

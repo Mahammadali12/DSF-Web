@@ -56,15 +56,20 @@ static void write_all(const void *src,u32 n){
 }
 /* Batch command headers, constants and small meshes into a single write.
  * Large uploads go straight to the socket. */
-static u8 commands[65536];
+static u8 commands[262144];
+static void send_chunk(const void *p,u32 n){
+    if(!n)return;
+    if(graphics==2)write_all(&n,4);
+    write_all(p,n);
+}
 static u32 buffered;
 static void flush_commands(void){
-    write_all(commands,buffered);
+    send_chunk(commands,buffered);
     buffered=0;
 }
 static void send_bytes(const void *src,u32 n){
     if(n>sizeof(commands)-buffered)flush_commands();
-    if(n>=sizeof(commands)){write_all(src,n);return;}
+    if(n>=sizeof(commands)){send_chunk(src,n);return;}
     void *dst=commands+buffered;
     buffered+=n;
     __asm__ volatile("rep movsb":"+D"(dst),"+S"(src),"+c"(n)::"memory");
@@ -85,6 +90,7 @@ static void queue_input(InputQueue *q,u32 offset,u32 data){
 static void flip(void){
     if(!graphics)return;
     send_header(FLIP,frame_number,0);flush_commands();
+    if(graphics==2){u32 end=0;write_all(&end,4);}
     if(frame_number==3){push_msg(0x1c,1,0);push_msg(6,1,0);push_msg(7,0,0);}
     Input next;
     for(u32 i=0;i<sizeof(next);){
@@ -242,6 +248,7 @@ static u32 vertex_blocks(Pipeline *p,u32 first,u32 nv,const u8 **blocks){
     }
     return bytes;
 }
+#include "web_geometry.inc"
 static void record_draw(u32 type,const u8 *v,u32 stride,u32 nv,const u8*idx,u32 count,u32 element,u32 min,u32 first){
     draw_calls++;
     if(!graphics||!v||!nv||!stride||stride>256||nv>262144||count>1048576)return;
@@ -289,9 +296,16 @@ static void record_draw(u32 type,const u8 *v,u32 stride,u32 nv,const u8*idx,u32 
     const u8 *blocks[15];
     u32 extra=first==~0u?0:vertex_blocks(&state,first,nv,blocks);
     if(extra>128u*1024*1024)return;
-    send_header(DRAW,(u32)texture0,sizeof(b)+stride*nv+extra+count*element+4+sizeof(state)+16*(state.vc+state.pc));
+    u32 geometry=stride*nv+extra+count*element+4;
+    u32 tag=graphics==2?geometry_slot(&state,&b,v,blocks,min,idx,geometry):0;
+    int reuse=tag && !(tag&0x80000000u);
+    u32 bytes=sizeof(state)+16*(state.vc+state.pc)+sizeof(b)+(reuse?0:geometry);
+    send_header(tag?WEB_DRAW:DRAW,(u32)texture0,bytes+(tag?4:0));
+    if(tag)send_bytes(&tag,4);
     send_bytes(&state,sizeof(state));send_bytes(vc,state.vc*16);send_bytes(pc,state.pc*16);
-    send_bytes(&b,sizeof(b));send_bytes(v,stride*nv);
+    send_bytes(&b,sizeof(b));
+    if(reuse)return;
+    send_bytes(v,stride*nv);
     if(extra)for(u32 i=0;i<15;i++)
         if(state.extraStride[i])send_bytes(blocks[i],state.extraStride[i]*nv);
     send_bytes(&min,4);

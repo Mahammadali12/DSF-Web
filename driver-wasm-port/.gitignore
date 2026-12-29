@@ -15,3 +15,10 @@
 /.venv/
 __pycache__/
 !observed.txt
+!renderer/
+!renderer/*.cpp
+!renderer/*.sh
+!worker/
+!html/
+!x86/
+!x86/*.sh

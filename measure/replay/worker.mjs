@@ -30,7 +30,7 @@ function ring(first,total){
     return {bytes:new Uint8Array(slots[slot],0,length),release:()=>producer.postMessage({slot})};
   }
 }
-async function run({first,warm,count,backend}){
+export async function run({first,warm,count,backend},probe){
   const canvas=new OffscreenCanvas(960,540);
   if(backend==='gpu')return (await import('./gpu.mjs')).run({canvas,first,warm,count,get,send,log,dist,ring});
   const errors=[];
@@ -45,6 +45,7 @@ async function run({first,warm,count,backend}){
     timer:!!timer,bc:!!gl.getExtension('WEBGL_compressed_texture_s3tc'),float:!!gl.getExtension('EXT_color_buffer_float'),isolated:crossOriginIsolated};
   await log(JSON.stringify(info));
   if(/software|swiftshader|llvmpipe/i.test(info.device))throw Error('Software renderer');
+  if(probe)await probe(M,gl,log);
   let size=0,ptr=0;
   function play(id,bytes){
     if(bytes.length>size){M._free(ptr);ptr=M._malloc(size=bytes.length);if(!ptr)throw Error('allocation');}

@@ -42,6 +42,14 @@ class Handler(BaseHTTPRequestHandler):
             if a>b or b>=size or b-a>=1048576:return self.send_error(416)
         elif re.fullmatch(r'/build/cold(?:[.]bin|-[0-9]{1,3}[.]wasm)',uri):
             path=BUILD/uri.rsplit('/',1)[1]
+        elif re.fullmatch(r'/worker/[^/]+\.mjs',uri):
+            path=HERE/uri[1:]
+        elif re.fullmatch(r'/renderer/[^/]+\.mjs',uri):
+            path=HERE/uri[1:]
+        elif re.fullmatch(r'/html/[^/]+\.html',uri):
+            path=HERE/uri[1:]
+        elif re.fullmatch(r'/build/(?:x86|renderer)/.+',uri):
+            path=HERE/uri[1:]
         elif uri in public:
             path=HERE/public[uri]
         else:return self.send_error(404)

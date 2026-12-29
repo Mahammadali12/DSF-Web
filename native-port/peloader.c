@@ -1306,6 +1306,18 @@ static void ensure_parent_dirs(const char *path){
 }
 
 #include "checkpoints.inc"
+/* DGL2 adds an inherited checkpoint channel. The staging file supplies
+ * Win32 seek/read semantics while the browser owns the durable copy. */
+static int checkpoint_fd=-1;
+static volatile u32 checkpoint_lock;
+static int sync_browser_save(void){
+    u8 one=1,ack=0;
+    long n;
+    do n=sys_write(checkpoint_fd,&one,1);while(n==-4);
+    if(n!=1)return 0;
+    do n=sys_read(checkpoint_fd,&ack,1);while(n==-4);
+    return n==1&&ack==1;
+}
 EXPORT(CreateFileA,u32)(const char*path,u32 acc,u32 sh,void*sa,u32 disp,u32 fl,void*tm){
     (void)sh;(void)sa;(void)fl;(void)tm;
     long of=0;
@@ -1444,7 +1456,14 @@ EXPORT(CloseHandle,int)(u32 h){
         g_fd_used[h-0x100]=0;
         spin_unlock(&g_fd_lock);
         /* A slow directory sync must not stall asset streaming. */
+        int browser=staged&&checkpoint_fd>=0;
+        if(browser)spin_lock(&checkpoint_lock);
         int ok=staged?finish_save(&closing,fd):sys_close(fd)==0;
+        if(browser){
+            if(ok)ok=sync_browser_save();
+            spin_unlock(&checkpoint_lock);
+            putstr(ok?"[profile] Browser committed autosave\n":"[profile] Browser save failed\n");
+        }
         if(!ok)SetLastError(29);
         return ok;
     }
@@ -2556,7 +2575,9 @@ void _start(void){
     putstr("=== Driver: San Francisco — native PE32 loader/bridge ===\n");
     movie_player=movie_handshake();
     u32 signature=0,args[]={1,(u32)&signature,4,0x40};
-    graphics=sc3(102,10,(long)args,0)==4&&signature==0x314c4744;
+    if(sc3(102,10,(long)args,0)==4)
+        graphics=signature==0x324c4744?2:signature==0x314c4744;
+    if(graphics==2&&sys_read(1,&checkpoint_fd,4)!=4)sys_exit(1);
     install_crash_handlers();
     int rc=load_and_run();
     putstr("[loader] done rc="); putdec(rc); putstr("\n");

@@ -157,7 +157,7 @@ class Movie:
         self.source.close()
 
 
-def serve(sock):
+def serve(sock, audio=None):
     movies = {}
     try:
         with sock.makefile('rb') as stream:
@@ -165,6 +165,8 @@ def serve(sock):
                 op, ident, arg, muted = PACKET.unpack(data)
                 if op == 1 and 44 <= arg <= 256 << 20:
                     movies[ident] = Movie(stream, arg)
+                    if audio:
+                        movies[ident].output.write = audio
                 elif op == 2:
                     planes = movies[ident].frame(arg, muted)
                     sock.sendall(struct.pack('<I', int(bool(planes))))
@@ -209,6 +211,10 @@ def lock_profiles(root):
 
 
 def main():
+    if os.getenv('DSF_WS_PORT'):
+        import asyncio
+        import browser
+        return asyncio.run(browser.launch(sys.modules[__name__]))
     try:
         profile_fd = lock_profiles(ROOT)
     except BlockingIOError:

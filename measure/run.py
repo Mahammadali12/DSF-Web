@@ -8,7 +8,7 @@ dest.mkdir(mode=0o700)
 bin_dir = dest/'native-port'
 bin_dir.mkdir()
 for name in ['renderer','peloader','play.py']:
-    shutil.copy2(root/'.bench/src/native-port'/name, bin_dir/name)
+    shutil.copy2(root/os.getenv('DSF_BUILD_DIR','.bench/src')/'native-port'/name, bin_dir/name)
 for name in ['Driver.exe','Common','Input','Install','Locale','bin','gameconfig.txt',
              'OnlineConfig.ini','orbit_api.ini','media']:
     (dest/name).symlink_to(root/name)
@@ -21,6 +21,7 @@ if 'TRACE_FIRST' in os.environ:
     (dest/'trace').mkdir()
     env.update(DSF_TEST=os.environ["DRIVE_KEYS"],FIRST_SHOT='3700',STOP_FRAME=os.environ["TRACE_LAST"],
                TRACE_FIRST=os.environ['TRACE_FIRST'],TRACE_LAST=os.environ['TRACE_LAST'])
+
 if 'NO_VSYNC' in os.environ:
     env['vblank_mode']='0'
     ini=dest/'Ubisoft/Driver San Francisco/graphics.ini'

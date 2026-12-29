@@ -25,7 +25,14 @@ for name in ['drive1','drive2','drive3','cpu','waits','off','offcpu']:
             ns=after[label]-before[label]
             assert f'{label} {ns} ns {ns/150e6:.6f} ms/frame' in run
         print('verified',len(before),'thread deltas')
-assert lines==(root/'driving-perf.log').read_text().splitlines()
-diff=subprocess.check_output(['git','diff','--','driver-wasm-port/tools/lift.py'])
+historical=root/'live/historical.log'
+assert lines==(historical if historical.exists() else root/'driving-perf.log').read_text().splitlines()
+lift='driver-wasm-port/tools/lift.py'
+diff=subprocess.check_output(['git','diff','HEAD','--',lift])
+if not diff:
+    # The originally unstaged patch was committed with the measurement
+    # scripts. Require an exact match to the last change to this file.
+    revision=subprocess.check_output(['git','log','-1','--format=%H','--',lift],text=True).strip()
+    diff=subprocess.check_output(['git','diff',revision+'^',revision,'--',lift])
 assert diff==(root/'lift.diff').read_bytes()
-print('Full log and unstaged lift.py diff verified')
+print('Full log and lift.py patch verified')

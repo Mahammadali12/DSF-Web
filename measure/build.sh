@@ -1,10 +1,11 @@
 #!/bin/bash
 # Run via setsid --fork --wait prlimit --as=3221225472 bash measure/build.sh
 set -euxo pipefail
-mkdir -p .bench/src
+build=${DSF_BUILD_DIR:-.bench/src}
+mkdir -p "$build"
 # Reproduce against checked-in native code, leaving local experiments alone.
-git archive HEAD native-port | tar -x -C .bench/src
-src=.bench/src/native-port
+git archive HEAD native-port | tar -x -C "$build"
+src="$build/native-port"
 cp measure/timing.cpp "$src"
 python3 - "$src/renderer.cpp" <<'PY'
 import sys

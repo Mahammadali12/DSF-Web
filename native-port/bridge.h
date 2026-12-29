@@ -1,7 +1,7 @@
 /* Fixed-width messages between the i386 PE process and native GL host.
  * Both ends are little-endian. Resource ids are opaque to the host. */
 typedef struct { unsigned op,id,bytes; } Header;
-enum {UPLOAD=1,DRAW,FLIP,CLEAR,RELEASE,PROGRAM,TARGET,BLIT,FILL,VIEWPORT,UPLOAD_DDS,DEPTH_TARGET};
+enum {UPLOAD=1,DRAW,FLIP,CLEAR,RELEASE,PROGRAM,TARGET,BLIT,FILL,VIEWPORT,UPLOAD_DDS,DEPTH_TARGET,WEB_DRAW};
 typedef struct { unsigned width,height,format; } ImageInfo;
 typedef struct {
     unsigned type,stride,verts,indices,element,blend,src,dst,alphaTest,alphaRef;

@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Driver | San Francisco</title>
+<style>
+  * { box-sizing:border-box }
+  body { margin:0; background:#08090b; color:#faf6e9; font:16px system-ui; display:grid; height:100dvh; place-items:center; overflow:hidden }
+  canvas { width:min(100vw,177.77778vh); aspect-ratio:16/9; display:block; cursor:none }
+  output,button { position:absolute; background:#141619e6; padding:.7rem 1rem; border:0; color:inherit; font:inherit }
+  button { bottom:1rem; right:1rem; color:#141619; background:#ffbc35; cursor:pointer; font-weight:600 }
+  output:empty { display:none }
+</style>
+<canvas width="960" height="540" aria-label="Driving game"></canvas>
+<output>Starting renderer…</output>
+<button hidden>Enable sound</button>
+<script type="module">
+const canvas=document.querySelector('canvas'), status=document.querySelector('output');
+const sound=document.querySelector('button');
+const worker=new Worker('./renderer-worker.mjs',{type:'module'});
+const offscreen=canvas.transferControlToOffscreen();
+worker.postMessage({canvas:offscreen,token:location.hash.slice(1)},[offscreen]);
+let ctx,node,pcm;
+async function audio(){
+  if(!ctx){
+    ctx=new AudioContext({sampleRate:48000});
+    await ctx.audioWorklet.addModule('./pcm.mjs');
+    node=new AudioWorkletNode(ctx,'mixer',{outputChannelCount:[2]});
+    node.port.onmessage=({data})=>worker.postMessage({audio:data});
+    node.connect(ctx.destination);
+  }
+  await ctx.resume();
+  sound.hidden=ctx.state==='running';
+  canvas.focus();
+}
+sound.onclick=audio;
+worker.onerror=e=>status.textContent=e.message;
+worker.onmessage=({data})=>{
+  if('status' in data)status.textContent=data.status;
+  if(data.mute===false){
+    sound.hidden=false;
+    audio().catch(console.error);
+    pcm=new WebSocket('ws://'+location.host+'/audio?key='+encodeURIComponent(location.hash.slice(1)));
+    pcm.binaryType='arraybuffer';
+    pcm.onmessage=({data})=>{
+      if(node&&ctx.state==='running')
+        node.port.postMessage({stream:new Uint8Array(data)[3]&1,pcm:data},[data]);
+    };
+    pcm.onerror=()=>status.textContent='Audio connection failed';
+  }
+  if(data.pcm&&node&&ctx.state==='running')node.port.postMessage(data,[data.pcm]);
+};
+for(const name of ['keydown','keyup'])addEventListener(name,e=>{
+  if(e.metaKey||e.key==='F11'||e.key==='F12')return;
+  e.preventDefault();
+  if(!e.repeat)worker.postMessage({code:e.code,down:name==='keydown'});
+});
+addEventListener('blur',()=>worker.postMessage({blur:true}));
+for(const name of ['mousemove','mousedown','mouseup','wheel'])canvas.addEventListener(name,e=>{
+  e.preventDefault();
+  const box=canvas.getBoundingClientRect();
+  worker.postMessage({mouse:true,x:(e.clientX-box.left)*1280/box.width,y:(e.clientY-box.top)*720/box.height,
+    dx:e.movementX||0,dy:e.movementY||0,wheel:-120*Math.sign(e.deltaY||0),buttons:e.buttons});
+},{passive:false});
+canvas.oncontextmenu=e=>e.preventDefault();
+canvas.ondblclick=()=>canvas.requestFullscreen();
+</script>
+</html>

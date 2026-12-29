@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Driver | Browser native</title>
+<style>
+body{margin:0;height:100dvh;display:grid;place-items:center;background:#07090d;color:#ffcf69;font:16px system-ui;overflow:hidden}
+canvas{display:block;width:min(100vw,177.77778vh);aspect-ratio:16/9}
+output{position:absolute;padding:1rem;max-width:90vw;overflow-wrap:anywhere}
+</style>
+<canvas width="960" height="540" aria-label="Driving game"></canvas>
+<output>Loading translated game…</output>
+<script type="module" src="/worker/native-page.mjs"></script>
+</html>

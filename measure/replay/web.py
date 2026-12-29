@@ -82,3 +82,42 @@ edit('auto uniform=[&](const char*name){return glGetUniformLocation(pr.id,name);
         return it->second;
     };''')
 save('pipeline.hpp')
+
+# Optional hooks for the live host. Keep the reference replay reproducible.
+import sys
+if '--live' in sys.argv:
+    # The wrapper includes bridge.h before defining its geometry cache.
+    s=Path('renderer.cpp').read_text()
+    edit('#include "bridge.h"', "")
+    edit('GLuint vao;glGenVertexArrays', 'glGenVertexArrays')
+    edit('    // WebGL2 has no BGRA', '''    bool resident=bind_geometry(state,b,p,hd.bytes-sizeof(b),vao,vbo,ibo);
+    if(!resident){
+    // WebGL2 has no BGRA''')
+    edit('for(int i=0;i<16;i++)glDisableVertexAttribArray(i);', 'reset_attributes();\n    }')
+    edit('unsigned first;memcpy(&first,p,4);p+=4;', 'if(!resident){\n        unsigned first;memcpy(&first,p,4);p+=4;')
+    edit('glDrawElements(modes', '}\n        glDrawElements(modes')
+    edit('        glEnableVertexAttribArray(0);','        if(!resident){\n        glEnableVertexAttribArray(0);')
+    edit('    static GLenum modes[]', '    }\n    static GLenum modes[]')
+    edit('if(prog!=programs.end()){', 'if(prog!=programs.end() && linked(prog->second.id)){')
+    save('renderer.cpp')
+    s=Path('pipeline.hpp').read_text()
+    # Let the browser batch compiler work. Query one link status when a
+    # program is first needed, retaining the native fallback on failure.
+    section('    int ok=0;glGetShaderiv(s,', '    return s;', '')
+    section('        GLint ok;glGetProgramiv(prog,', '        programs[h.id]=compiled', '')
+    edit('struct Target {', '''static bool linked(GLuint id){
+    static std::unordered_map<GLuint,GLint> status;
+    auto [it,fresh]=status.try_emplace(id);
+    if(fresh){
+        glGetProgramiv(id,GL_LINK_STATUS,&it->second);
+        if(!it->second){
+            char log[1024]={};
+            glGetProgramInfoLog(id,sizeof(log),nullptr,log);
+            fprintf(stderr,"[sm3] link failed %s\\n",log);
+        }
+    }
+    return it->second;
+}
+struct Target {''')
+    edit('    for(unsigned i=0;i<s.declCount', '    if(!geometryBound)for(unsigned i=0;i<s.declCount')
+    save('pipeline.hpp')
