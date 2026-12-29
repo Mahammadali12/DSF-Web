@@ -34,13 +34,16 @@ The translated Driver.exe entry at 0xc2fbd0 was executed in the browser.
 Call target and return address verified on guest stack. 99,208 translated
 blocks + 793 API calls completed.
 
-### Menu/Gameplay running (BN-1.2 COMPLETE)
+### Guest execution progressing (BN-1.2 PARTIAL)
 The translated Driver.exe is EXECUTING in the browser:
-- Frame loop iteration 50 reached
-- 4,976,316 translated blocks executed
-- 23,685 D3D9 API calls made
-- Game is running but appears to be in a loading/menu state (no 3D renders yet)
+- Frame loop iteration 50+ reached
+- 4,976,316+ translated blocks executed
+- 23,685+ API calls made
+- No 3D frames rendered yet (game appears to be in loading/menu state)
 - No native peloader process — everything inside browser tab
+- `presents`, `draws`, `requests` graphics counters not yet confirmed >0
+- Frame-queue slot acknowledgment bug FIXED (slot flag cleared after consumption)
+- Graphics counters now logged every 10 slices for diagnosis
 
 ### Renderer connection (BN-2 partial)
 draw.mjs's createDraw() returns a renderer object compatible with
@@ -63,8 +66,8 @@ All files served with correct headers.
 | Gate | Status | Notes |
 |------|--------|-------|
 | BN-1.1 Entry point in Wasm | ✅ COMPLETE | 0xc2fbd0 verified, 99,208 blocks, 793 API calls |
-| BN-1.2 Menu/Gameplay running | ✅ COMPLETE | 4.9M blocks, 23K API calls in browser |
-| BN-2.1 Shared memory bridge | ⚠️ PARTIAL | draw.mjs + fakeRenderer wired, frames not yet visible |
+| BN-1.2 Guest execution progressing | 🔄 PARTIAL | 4.9M blocks, 23K API calls; no visible frames yet |
+| BN-2.1 Shared memory bridge | ⚠️ PARTIAL | draw.mjs + fakeRenderer wired; slot ack bug FIXED; frames pending |
 | BN-2.2 COOP/COEP | ✅ COMPLETE | server.py sets headers |
 | BN-3.1 Web Audio | ❌ NOT STARTED | |
 | BN-3.2 WebCodecs movies | ❌ NOT STARTED | |
@@ -98,12 +101,17 @@ All files served with correct headers.
 
 ## Next steps
 
-1. **Wait for gameplay frames**: The game is running (4.9M blocks) but appears to be in a loading/menu state. Wait for Present calls to trigger frame rendering via `draw.present()` → `M._submit()` → `transferToImageBitmap()`.
+1. **Refresh browser** (`http://localhost:5192/html/index-native.html`) and watch the status area for the graphics counters: `presents`, `draws`, `req`, `tex`, `serializer`, `skipped`, `uploads`.
 
-2. **If frames never appear**: Add logging to `draw.present()` to count Present calls, or check if `cpu.d3d9.stats.present` is incrementing.
+2. **Diagnose based on counters:**
+   - `presents = 0`: Game hasn't reached D3D9 presentation yet — still loading.
+   - `presents > 0` then worker freezes: Frame-queue acknowledgment bug (now fixed).
+   - `presents > 0` but draws skipped/absent: D3D9 state translation or geometry serialization issue.
 
-3. **BN-2.1 Complete**: Once frames appear, shared memory bridge is verified working.
+3. **BN-2.1 Complete**: Once `presents > 0` and frames appear in canvas, shared memory bridge is verified working.
 
 4. **BN-3.x**: Add Web Audio, WebCodecs movies, IndexedDB saves.
 
 5. **BN-4**: Optimize translator for 30 FPS (need ≤1.8x slowdown from native 16-18ms/frame).
+
+**shortcut:** Diagnostic logging added instead of new subsystems. If `presents` stays 0 after many slices, investigate startup execution path before optimizing the translator.

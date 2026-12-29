@@ -77,16 +77,22 @@ export async function play(cpu, hooks, options) {
                     const slot = msg.slot;
                     const size = flagView[slot];
                     if (!size || size > slotSize) return;
-                    const slotData = sharedBuffer.subarray(
-                        64 + slot * slotSize, 64 + slot * slotSize + size
-                    );
-                    const ptr = M._malloc(size);
-                    M.HEAPU8.set(slotData, ptr);
-                    M._submit(ptr, size);
-                    M._free(ptr);
-                    gl.flush();
-                    const bitmap = offscreen.transferToImageBitmap();
-                    postMessage({event: 'frame', bitmap}, [bitmap]);
+                    try {
+                        const slotData = sharedBuffer.subarray(
+                            64 + slot * slotSize, 64 + slot * slotSize + size
+                        );
+                        const ptr = M._malloc(size);
+                        M.HEAPU8.set(slotData, ptr);
+                        M._submit(ptr, size);
+                        M._free(ptr);
+                        gl.flush();
+                        const bitmap = offscreen.transferToImageBitmap();
+                        postMessage({event: 'frame', bitmap}, [bitmap]);
+                    } finally {
+                        // Clear the slot so the producer can reuse it.
+                        // Without this the producer blocks forever on Atomics.wait.
+                        flagView[slot] = 0;
+                    }
                 }
             }
         };
@@ -130,7 +136,9 @@ export async function play(cpu, hooks, options) {
                 break;
             }
             if (frameCount % 10 === 0) {
-                postMessage({event: 'log', message: `Frame loop iteration ${frameCount}, blocks: ${result.blocks}, apiCalls: ${result.apiCalls}`});
+                const g = result.graphics || {};
+                const ds = draw.stats || {};
+                postMessage({event: 'log', message: `slice ${frameCount}, blocks ${result.blocks}, apiCalls ${result.apiCalls}, presents ${g.presents || 0}, draws ${g.draws || 0}, req ${g.requests || 0}, tex ${g.textures || 0}, serializer ${ds.frame || 0}/${ds.total || 0}, skipped ${ds.skipped || 0}, uploads ${ds.uploads || 0}`});
             }
             // Present is handled synchronously by draw.present() during
             // cpu.execute().
