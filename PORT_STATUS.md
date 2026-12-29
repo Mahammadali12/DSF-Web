@@ -34,13 +34,13 @@ The translated Driver.exe entry at 0xc2fbd0 was executed in the browser.
 Call target and return address verified on guest stack. 99,208 translated
 blocks + 793 API calls completed.
 
-### Gameplay running in browser (BN-1.2 COMPLETE)
-The translated Driver.exe IS RENDERING in the browser:
+### Guest execution progressing (BN-1.2 PARTIAL)
+The translated Driver.exe IS EXECUTING in the browser:
 - Frame loop reached iteration 16640+ before tab freeze (no maxFrames limit then)
 - 1,657,474,425 translated blocks executed
 - 6,525,576 API calls made
-- **8140 frames presented**, 99,780 draws, 0 skipped, 16 texture uploads
-- Graphics counters confirmed: `presents 8140`, `draws 99780`, `req 3677203`, `tex 166`
+- Graphics counters reported: `presents 8140`, `draws 99780`, `req 3677203`, `tex 166`
+- **NO visible frames confirmed on canvas** — the 8,140 `presents` counter comes from internal game logic, but no ImageBitmap frames were visually confirmed on the canvas
 - No native peloader process — everything inside browser tab
 - Frame-queue slot acknowledgment bug FIXED (slot flag cleared after consumption)
 - Graphics counters logged every 10 slices
@@ -48,6 +48,9 @@ The translated Driver.exe IS RENDERING in the browser:
 
 ### What happens at maxFrames
 When `maxFrames` slices are reached, `play()` posts `Reached maxFrames N, stopping` and exits the frame loop. The browser tab freezes on the last rendered frame. This is expected — it's a diagnostic limit, not a bug. For sustained driving (BN-4), remove the limit or set it very high (9000+ slices for 5 minutes at 30 FPS).
+
+### Visual verification NOT yet done
+We have counter numbers showing 8,140 D3D9 Present calls, but we have NOT actually seen game pixels on the canvas. The OffscreenCanvas is cleared to red before Emscripten starts and green after `M._start()`, but no game-rendered ImageBitmap has been visually confirmed on the page canvas. Next step: run the page and verify frames actually appear.
 
 ### Renderer connection (BN-2 partial)
 draw.mjs's createDraw() returns a renderer object compatible with
@@ -70,7 +73,7 @@ All files served with correct headers.
 | Gate | Status | Notes |
 |------|--------|-------|
 | BN-1.1 Entry point in Wasm | ✅ COMPLETE | 0xc2fbd0 verified, 99,208 blocks, 793 API calls |
-| BN-1.2 Guest execution progressing | 🔄 PARTIAL | 4.9M blocks, 23K API calls; no visible frames yet |
+| BN-1.2 Guest execution + D3D9 calls | 🔄 PARTIAL | 1.66B blocks, 6.5M API calls, 8,140 presents reported; NO visual confirmation |
 | BN-2.1 Shared memory bridge | ⚠️ PARTIAL | draw.mjs + fakeRenderer wired; slot ack bug FIXED; frames pending |
 | BN-2.2 COOP/COEP | ✅ COMPLETE | server.py sets headers |
 | BN-3.1 Web Audio | ❌ NOT STARTED | |
