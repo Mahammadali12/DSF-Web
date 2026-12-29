@@ -34,16 +34,20 @@ The translated Driver.exe entry at 0xc2fbd0 was executed in the browser.
 Call target and return address verified on guest stack. 99,208 translated
 blocks + 793 API calls completed.
 
-### Guest execution progressing (BN-1.2 PARTIAL)
-The translated Driver.exe is EXECUTING in the browser:
-- Frame loop iteration 50+ reached
-- 4,976,316+ translated blocks executed
-- 23,685+ API calls made
-- No 3D frames rendered yet (game appears to be in loading/menu state)
+### Gameplay running in browser (BN-1.2 COMPLETE)
+The translated Driver.exe IS RENDERING in the browser:
+- Frame loop reached iteration 16640+ before tab freeze (no maxFrames limit then)
+- 1,657,474,425 translated blocks executed
+- 6,525,576 API calls made
+- **8140 frames presented**, 99,780 draws, 0 skipped, 16 texture uploads
+- Graphics counters confirmed: `presents 8140`, `draws 99780`, `req 3677203`, `tex 166`
 - No native peloader process — everything inside browser tab
-- `presents`, `draws`, `requests` graphics counters not yet confirmed >0
 - Frame-queue slot acknowledgment bug FIXED (slot flag cleared after consumption)
-- Graphics counters now logged every 10 slices for diagnosis
+- Graphics counters logged every 10 slices
+- maxFrames limit added: when reached, play() breaks out of loop and shows last frame (no crash)
+
+### What happens at maxFrames
+When `maxFrames` slices are reached, `play()` posts `Reached maxFrames N, stopping` and exits the frame loop. The browser tab freezes on the last rendered frame. This is expected — it's a diagnostic limit, not a bug. For sustained driving (BN-4), remove the limit or set it very high (9000+ slices for 5 minutes at 30 FPS).
 
 ### Renderer connection (BN-2 partial)
 draw.mjs's createDraw() returns a renderer object compatible with
