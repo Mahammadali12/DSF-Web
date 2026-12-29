@@ -107,11 +107,18 @@ export async function play(cpu, hooks, options) {
         // ---- Frame loop with per-call timeout ----
         postMessage({event: 'log', message: 'Entering frame loop'});
         let frameCount = 0;
+        const maxFrames = options.maxFrames || 0;
         while (true) {
             const result = await Promise.race([
                 cpu.execute(100000),
                 new Promise((_, rej) => setTimeout(() => rej(new Error('execute timeout')), 30000))
             ]);
+            frameCount++;
+
+            if (maxFrames > 0 && frameCount >= maxFrames) {
+                postMessage({event: 'log', message: `Reached maxFrames ${maxFrames}, stopping`});
+                break;
+            }
             frameCount++;
 
             if (result.reason === 'Unsupported instruction') {

@@ -39,5 +39,6 @@ worker.onmessage = ({data}) => report(data);
 worker.onerror = e => report({event: 'error', message: e.message});
 
 controls(worker);
-worker.postMessage({kind: 'start', entryOnly: params.has('entry')});
+const maxFrames = params.has('maxFrames') ? parseInt(params.get('maxFrames'), 10) : 0;
+worker.postMessage({kind: 'start', entryOnly: params.has('entry'), maxFrames});
 canvas.ondblclick = () => canvas.requestFullscreen();
