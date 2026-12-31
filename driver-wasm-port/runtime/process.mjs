@@ -710,6 +710,7 @@ export async function createProcess(module,layout,targets,file,assets,codec,down
         return 0xbb9700;
     }
     let pc=layout.entry,blocks=0,apiCalls=0,apiMs=0,wasmMs=0,apiCounts,run=e.run;
+    let observeFrame,reported=0;
     function countApis(){
         apiCounts=new Map();
         return ()=>{
@@ -779,6 +780,10 @@ export async function createProcess(module,layout,targets,file,assets,codec,down
                 if(out!==undefined)e.eax.value=out;
                 pc=u32(sp);e.esp.value=sp+4+impl.n*4;
                 apiCalls++;if(measure)apiMs+=performance.now()-t;
+                if(observeFrame&&reported!==d3d9.stats.presents){
+                    reported=d3d9.stats.presents;
+                    observeFrame({frame:reported,blocks,apiCalls,apiMs,wasmMs});
+                }
             }else{
                 try{pc=run(pc,Math.min(100000,stop-blocks-apiCalls))>>>0}
                 catch(x){pc=e.ip.value>>>0;return report(x.message)}
@@ -794,5 +799,7 @@ export async function createProcess(module,layout,targets,file,assets,codec,down
         }
         return report('Budget');
     }
-    return {...cpu,clock,activate(){interactive=true},setRunner(fn){run=fn},execute,countApis,services,files,input,d3d9,vm,tasks,sound,video};
+    return {...cpu,clock,activate(){interactive=true},setRunner(fn){run=fn},
+        onFrame(fn){if(!measure)throw Error('Profiling disabled');observeFrame=fn},
+        execute,countApis,services,files,input,d3d9,vm,tasks,sound,video};
 }

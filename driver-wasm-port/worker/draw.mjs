@@ -5,7 +5,7 @@ import {frameQueue,slotSize} from './shared.mjs';
 
 export function createDraw(cpu,renderer,canvas,options){
     const q=frameQueue();
-    renderer.postMessage({shared:q.buffer,canvas,audit:options.audit,benchmark:options.benchmark},[canvas]);
+    renderer.postMessage({shared:q.buffer,canvas,audit:options.audit,benchmark:options.benchmark,breakdown:options.breakdown},[canvas]);
     let slot=0,bytes=q.slots[slot],view=new DataView(bytes.buffer,bytes.byteOffset,slotSize);
     let pos=0,frame=0,draws=0,rt=-1,depth=-1;
     const obj=id=>cpu.d3d9.objects.get(id)?.data;
@@ -14,7 +14,9 @@ export function createDraw(cpu,renderer,canvas,options){
         Atomics.store(q.flags,slot,pos);
         renderer.postMessage({slot});
         slot^=1;
+        const start=options.breakdown?performance.now():0;
         bytes=q.acquire(slot);
+        if(options.breakdown)stats.waitMs+=performance.now()-start;
         view=new DataView(bytes.buffer,bytes.byteOffset,slotSize);
         pos=0;
     }
@@ -230,5 +232,18 @@ export function createDraw(cpu,renderer,canvas,options){
         draws=0;rt=-1;
         publish();
     }
-    return {flags:q.flags,indexed,release,present,clear,fill,stretch,stats};
+    const draw={flags:q.flags,indexed,release,present,clear,fill,stretch,stats};
+    if(options.breakdown){
+        stats.waitMs=stats.encodeMs=0;
+        for(const name of ['indexed','release','present','clear','fill','stretch']){
+            const fn=draw[name];
+            draw[name]=(...args)=>{
+                const start=performance.now();
+                const result=fn(...args);
+                stats.encodeMs+=performance.now()-start;
+                return result;
+            };
+        }
+    }
+    return draw;
 }

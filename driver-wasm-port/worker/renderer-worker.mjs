@@ -210,7 +210,7 @@ onmessage=({data:d})=>{
 
 // The translated game publishes one or more ordered chunks per Present.
 let ready,queue,stopped=false;
-async function setupShared({canvas,shared,audit,benchmark}){
+async function setupShared({canvas,shared,audit,benchmark,breakdown}){
   const {frameQueue}=await import('./shared.mjs');
   const q=queue=frameQueue(shared);
   const M=await create({printErr:console.warn});
@@ -234,8 +234,9 @@ async function setupShared({canvas,shared,audit,benchmark}){
   }
   let driving=false;
   const timer=audit&&gl.getExtension('EXT_disjoint_timer_query_webgl2');
+  if(breakdown&&!timer)throw Error('Per-frame GPU timer unavailable');
   const queries=[];
-  let last=0,ptr=0,capacity=0;
+  let last=0,ptr=0,capacity=0,cpuMs=0,bytes=0,activeQuery;
   return slot=>{
     const t=performance.now(),n=Atomics.load(q.flags,slot);
     if(!n||n>q.slots[slot].length)throw Error('Bad packet size '+n);
@@ -256,14 +257,18 @@ async function setupShared({canvas,shared,audit,benchmark}){
         gl.deleteQuery(q);
       }
     }
-    const qTime=timer&&last%30===29&&queries.length<4?gl.createQuery():null;
-    if(qTime)gl.beginQuery(timer.TIME_ELAPSED_EXT,qTime);
-    const frame=submit(M,ptr,n);
-    if(qTime){
-        gl.endQuery(timer.TIME_ELAPSED_EXT);
-        queries.push({q:qTime,frame});
+    if(!activeQuery&&timer&&(breakdown&&driving||last%30===29)&&queries.length<64){
+        activeQuery=gl.createQuery();
+        gl.beginQuery(timer.TIME_ELAPSED_EXT,activeQuery);
     }
-    if(frame===0)return;
+    const frame=submit(M,ptr,n);
+    bytes+=n;
+    if(frame===0){cpuMs+=performance.now()-t;return}
+    if(activeQuery){
+        gl.endQuery(timer.TIME_ELAPSED_EXT);
+        queries.push({q:activeQuery,frame});
+        activeQuery=null;
+    }
     if(frame!==last+1)throw Error('Unexpected frame '+frame+' after '+last);
     last=frame;
     gl.flush();
@@ -274,7 +279,8 @@ async function setupShared({canvas,shared,audit,benchmark}){
       driving=orange(735,473,135,14)>450;
       select=!driving&&orange(778,310,80,68)>130;
     }
-    postMessage({event:'frame',frame,time,cpuMs:time-t,bytes:n,draws,select,driving});
+    postMessage({event:'frame',frame,time,cpuMs:cpuMs+time-t,bytes,draws,select,driving});
+    bytes=cpuMs=0;
     if(audit&&(frame===1||frame===10||frame%60===0)){
       canvas.convertToBlob().then(body=>fetch('/shot/'+frame,{method:'POST',body}));
       if(gl.isContextLost())throw Error('WebGL context lost');

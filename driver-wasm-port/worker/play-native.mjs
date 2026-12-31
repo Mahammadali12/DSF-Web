@@ -17,6 +17,34 @@ export async function play(cpu,hooks,options){
     renderer.onmessage=({data})=>data.event==='error'?failed(data.message):postMessage(data);
     cpu.video.attach(cpu.d3d9.video,options.audit?m=>postMessage(m):undefined);
     cpu.d3d9.attach(draw);
+    if(options.breakdown){
+        let prev,anchor;
+        const trace=new Map([[0,true],[120,false],[300,true],[360,false],[540,true],
+            [600,false],[780,true],[840,false],[1020,true],[1080,false]]);
+        cpu.onFrame(current=>{
+            const {frame}=current;
+            // Apply the pedal changes at guest Present boundaries.
+            if(options.phase1&&cpu.startTrace!==undefined){
+                anchor??=frame;
+                const index=frame-anchor;
+                if(trace.has(index)){
+                    const down=trace.get(index);
+                    cpu.input.input({kind:'key',scan:200,vk:38,down});
+                    postMessage({event:'pedal',frame,index,down});
+                }
+            }
+            if(frame!==draw.stats.frame)throw Error('D3D and serializer frame numbers differ');
+            const {encodeMs,waitMs}=draw.stats;
+            if(prev&&(anchor!==undefined||draw.stats.draws>300)){
+                const queueMs=waitMs-prev.waitMs,encode=encodeMs-prev.encodeMs;
+                postMessage({event:'cost',frame,guestMs:current.wasmMs-prev.wasmMs,
+                    apiMs:current.apiMs-prev.apiMs-encode,serializeMs:encode-queueMs,queueMs,
+                    calls:current.apiCalls-prev.apiCalls,blocks:current.blocks-prev.blocks,
+                    clock:cpu.clock.stats(),draws:draw.stats.draws});
+            }
+            prev={...current,encodeMs,waitMs};
+        });
+    }
     cpu.activate();
     if(options.port){
         options.port.onmessage=({data})=>postMessage(data);
@@ -42,6 +70,11 @@ export async function play(cpu,hooks,options){
         }
         const now=performance.now();
         if(now-last>2000){
+            if(options.fixed)postMessage({event:'scheduler',frame:draw.stats.frame,
+                pc:r.pc,flags:Array.from(draw.flags),trace:r.trace,states:cpu.tasks.threads.map(t=>({
+                    id:t.id,pc:t===cpu.tasks.current?r.pc:'0x'+(t.pc>>>0).toString(16),
+                    state:t.exit!==undefined?'exited':t.suspended?'suspended':t.wait?'waiting':
+                        t===cpu.tasks.current?'running':'runnable',wait:t.wait?.reason,blocks:t.blocks}))});
             if(options.lowDetail&&!draw.stats.lowDetail)draw.stats.lowDetail=lowerModelDetail(cpu,draw.stats);
             const {blocks,pc,apiCalls,video}=r;
             const {wasmMs,apiMs}=options.breakdown?r:{};

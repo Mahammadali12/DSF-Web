@@ -3,6 +3,7 @@ import {controls} from '../runtime/controls.mjs';
 
 const params=new URLSearchParams(location.search);
 const dispatch=params.has('dispatch')&&params.has('audit');
+const phase1=params.has('audit')&&params.has('phase1');
 const fixed=params.has('audit')&&(params.has('benchmark')||params.has('phase1'));
 const benchmark=fixed||params.has('audit')&&params.has('free');
 const status=document.querySelector('output');
@@ -50,7 +51,7 @@ if(!muted&&!params.has('entry')){
 }
 if(params.has('audit'))report({event:'audioOutput',muted,connected:!!port});
 worker.postMessage({kind:'start',entryOnly:params.has('entry'),baseline:params.has('baseline'),input:input.buffer,
-    canvas:offscreen,benchmark,fixed,dispatch,audit:params.has('audit'),breakdown:params.has('breakdown'),
+    canvas:offscreen,benchmark,fixed,phase1,dispatch,audit:params.has('audit'),breakdown:params.has('breakdown'),
     lowDetail:params.has('lowDetail'),port},port?[offscreen,port]:[offscreen]);
 canvas.ondblclick=()=>canvas.requestFullscreen();
 
@@ -103,10 +104,19 @@ if(params.has('audit')&&(benchmark||params.has('drive')||params.has('menu')||cin
           (delta>=260&&frame-last>=(window.progress?.video.opened>=3?22:90)&&(benchmark||draws<1000)?'Enter':null);
         if(benchmark&&d.driving){
             if(started===undefined){
-                started=d.time;tap('ArrowUp',true);
+                started=d.time;
+                if(phase1){
+                    if(held){tap(held,false);held=null}
+                    worker.postMessage({kind:'phase1',frame});
+                }else tap('ArrowUp',true);
                 report({event:'throttle',frame});
             }
             world++;
+            if(phase1){
+                // Warm 180 driving Presents and leave time for GPU reports.
+                if(world===1200)report({event:'finished',frame,world,draws});
+                return;
+            }
             if(params.has('free')?world===120:world>=9001&&d.time-started>=300000)report({event:'finished',frame,world,draws});
             return;
         }

@@ -96,5 +96,6 @@ async function boot(options){
 onmessage=({data})=>{
     if(data.kind==='start')boot(data).catch(e=>postMessage({event:'error',message:String(e),stack:e.stack}));
     else if(data.kind==='count'&&cpu?.counts)cpu.startCount=true;
+    else if(data.kind==='phase1')cpu.startTrace=data.frame;
     else cpu?.input.input(data);
 };

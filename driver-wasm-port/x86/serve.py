@@ -41,20 +41,24 @@ def power_state():
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--port',type=int,default=5193)
-    parser.add_argument('--test',choices=['entry','menu','drive','free','benchmark','cinematic','story','packets'])
+    parser.add_argument('--test',choices=['entry','menu','drive','free','benchmark','cinematic','story','packets','phase1'])
     parser.add_argument('--out',type=Path)
     parser.add_argument('--timeout',type=int,default=150)
     parser.add_argument('--profile',action='store_true',help='Take a DevTools sample in the disposable driving test')
     parser.add_argument('--breakdown',action='store_true',help='Measure every guest and API call separately (adds substantial overhead)')
     parser.add_argument('--dispatch',action='store_true',help='Count indirect dispatcher entries over 90 driving frames')
     args=parser.parse_args()
+    if args.test=='phase1':
+        args.breakdown=True
+        if os.getenv('DSF_LOW_DETAIL')=='1' or os.getenv('DSF_MUTE')=='1':
+            parser.error('Use default detail and audio for Phase 1')
     if args.test=='benchmark' and args.breakdown:parser.error('Keep per-call profiling separate from gate measurements')
     if args.dispatch:
         if args.test not in ('drive','free'):parser.error('--dispatch requires a short driving test')
         subprocess.run([ROOT/'.venv/bin/python','-B','x86/count.py'],check=True,cwd=ROOT)
     if args.profile and (args.test not in ('drive','free') or not args.out):parser.error('--profile requires a short driving test and --out')
     profiler=None
-    if args.test in ('free','benchmark'):
+    if args.test in ('free','benchmark','phase1'):
         server.public['/tests/free-drive.mjs']='tests/free-drive.mjs'
     if args.test=='packets':
         server.public['/worker/native-page.mjs']='tests/packets.mjs'
@@ -68,7 +72,7 @@ def main():
         def log_message(self,*args):pass
         def do_GET(self):
             if self.path!='/tests/seed':return super().do_GET()
-            if (args.test not in ('free','benchmark') or self.headers.get('Sec-Fetch-Site')!='same-origin'
+            if (args.test not in ('free','benchmark','phase1') or self.headers.get('Sec-Fetch-Site')!='same-origin'
                     or self.headers.get('Host')!=origin[7:] or self.headers.get('X-Test-Seed')!='1'):
                 return self.send_error(403)
             seed=ROOT.parent/'Ubisoft/Driver San Francisco/player/savegames/autosave.dat'
@@ -101,7 +105,7 @@ def main():
                 if done:
                     successful=(data['event']=='startup' and args.test=='entry' and data['reason']=='Budget'
                                 or data['event']=='finished' and args.test!='entry')
-                    if successful and args.out and args.test in ('free','benchmark') and data['frame']%60==0:
+                    if successful and args.out and args.test in ('free','benchmark','phase1') and data['frame']%60==0:
                         final_shot=args.out/(str(data['frame'])+'.png')
                 if restarted and data['event']=='restored' and data['key'].endswith('autosave.dat'):
                     done=True
