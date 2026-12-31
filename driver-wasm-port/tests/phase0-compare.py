@@ -15,6 +15,32 @@ def require(ok, problem):
     if not ok:
         raise ValueError(problem)
 
+def p95(times):
+    return sorted(times)[math.ceil(.95*len(times))-1]
+
+def workload(rows, first, frames, times):
+    # The scheduler publishes cumulative counters about every two seconds.
+    # These observations diagnose the tail, never remove frames from it.
+    progress=[r for r in rows if r['event']=='progress' and first<=r['draw']['frame']<=first+1000]
+    stamps={f['frame']:f['time'] for f in frames}
+    high=[]
+    samples=[]
+    for a,b in zip(progress,progress[1:]):
+        start,end=a['draw']['frame'],b['draw']['frame']
+        if end<=start:continue
+        work=sum(b['threads'][1:3])-sum(a['threads'][1:3])
+        rate=work/(end-start)
+        if rate>=1e6:high.append((start-first,end-first))
+        samples.append((rate,(stamps[end]-stamps[start])/(end-start)))
+    require(samples,'No scheduler samples')
+    def group(busy):
+        return [ms for rate,ms in samples if (rate>=1e6)==busy]
+    return dict(firstHeavy=high[0] if high else None,heavyIntervals=sum(b-a for a,b in high),
+                heavyMeanMs=statistics.mean(group(True)) if group(True) else None,
+                otherMeanMs=statistics.mean(group(False)) if group(False) else None,
+                p95First800=p95(times[:800]),p95Last200=p95(times[800:]),
+                renderP95=p95([f['cpuMs'] for f in frames[1:]]))
+
 def motion(folder, first, last):
     # Match the existing tools/drive-report.py motion and HUD screen.
     previous = None
@@ -68,19 +94,21 @@ def read(path):
     for url in ['/worker/play-native.mjs','/worker/renderer-worker.mjs','/worker/shared.mjs','/worker/x86-worker.mjs']:
         expected=git('show',variant['revision']+':driver-wasm-port'+url)
         require(hashlib.sha256(expected).hexdigest()==files[url],'Worker mismatch '+url)
-    for name in ('x86/tuned','x86/link','x86/regions','renderer/host','renderer/movies'):
-        require('/build/'+name+'.wasm' in files,'Missing '+name)
+    # host.mjs resolves its Wasm relative to the /worker/ alias in server.py.
+    for name in ('build/x86/tuned','build/x86/link','build/x86/regions','worker/host','build/renderer/movies'):
+        require('/'+name+'.wasm' in files,'Missing '+name)
     graphics=next(r['hash'] for r in rows if r['event']=='saved' and r['key'].endswith('graphics.ini'))
     settings=dict(device=renderer['device'],seed=one('seed')['hash'],fixture=one('fixture')['sha'],
                   graphics=graphics,trace=trace,harness=variant['harness'])
     stats=dict(name=path.stem,revision=variant['revision'],first=first,last=last,presents=len(frames),
-               intervals=len(times),median=statistics.median(times),p95=sorted(times)[math.ceil(.95*len(times))-1],
+               intervals=len(times),median=statistics.median(times),p95=p95(times),
                fps=1000/statistics.mean(times),seconds=sum(times)/1000,draws=statistics.mean(r['draws'] for r in frames),
                motion=motion(path.with_suffix(''),first,last),audioWindows=len(audios),peak=max(audios),
+               workload=workload(rows,first,frames,times),
                startPower=throttle['power'],endPower=finish['power'],logSHA256=hashlib.sha256(path.read_bytes()).hexdigest())
     return test['run'],settings,files,stats
 
-def compare(root, partial):
+def compare(root, partial, midpoint):
     runs=set()
     common={}
     results=[]
@@ -110,8 +138,21 @@ def compare(root, partial):
     for k,label in enumerate(REVS):
         print(label, {name:round(statistics.median(r[name] for r in results[k::2]),3)
                       for name in ('median','p95','fps')})
-    (root/'comparison.json').write_text(json.dumps(dict(settings=settings,assets=common,workers=versions,
-                                                      results=results),indent=2)+'\n')
+    summary=dict(settings=settings,assets=common,workers=versions,results=results)
+    if midpoint:
+        REVS['midpoint']=git('rev-list','--bisect',REVS['after'],'^'+REVS['before']).decode().strip()
+        run,opts,files,stats=read(midpoint)
+        require(run not in runs,'Reused midpoint profile')
+        stats['harness']=opts.pop('harness')
+        require(opts=={k:v for k,v in settings.items() if k!='harness'},'Different midpoint settings')
+        expected={**common,**versions['before']}
+        require(all(expected.get(k)==v for k,v in files.items()),'Different midpoint payload')
+        stats['coldModules']=sorted(url for url in files if '/cold-' in url)
+        summary['midpoint']=stats
+        print('midpoint median %.3f p95 %.3f FPS %.3f'%(stats['median'],stats['p95'],stats['fps']),
+              stats['motion'],stats['workload'])
+        require(stats['motion']['passed'],'Midpoint motion check failed')
+    (root/'comparison.json').write_text(json.dumps(summary,indent=2)+'\n')
     require(all(r['motion']['passed'] for r in results),'Motion check failed. Inspect screenshots.')
     return results
 
@@ -119,5 +160,6 @@ if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('root',type=Path)
     parser.add_argument('--partial',action='store_true')
+    parser.add_argument('--midpoint',type=Path)
     args=parser.parse_args()
-    compare(args.root,args.partial)
+    compare(args.root,args.partial,args.midpoint)
