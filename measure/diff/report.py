@@ -2,7 +2,7 @@ import sys,json,csv,collections,struct
 from pathlib import Path
 from decimal import Decimal
 d=Path('.bench')/sys.argv[1]
-root=Path('.bench/d')
+from paths import work as root
 sites=list(csv.DictReader((root/'plan.tsv').open(),delimiter='\t'))
 lookup=int(next(l for l in (root/'sites.h').read_text().splitlines() if l.startswith('#define LOOKUP')).split()[-1])
 ranges=[tuple(int(n,16) for n in span.split('-')) for r in sites if int(r['pc'],16)==lookup for span in r['spans'].split(',')]

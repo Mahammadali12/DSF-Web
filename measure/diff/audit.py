@@ -1,7 +1,7 @@
 """Check path attribution against the router and the full-image object flags."""
 from pathlib import Path
 import csv,shlex,re,hashlib
-root=Path('.bench/4b/sites')
+from paths import work, full as root
 link=shlex.split((root/'native/link.log').read_text().splitlines()[0])
 table=(root/'table.c').read_text()
 base=int(re.search(r'first=(\d+)u',table)[1])
@@ -18,7 +18,7 @@ for obj in link:
     n+=1
 print(n,'B objects in link order',h.hexdigest())
 print(*flags)
-with Path('.bench/d/plan.tsv').open() as f:
+with (work/'plan.tsv').open() as f:
     for site in csv.DictReader(f,delimiter='\t'):
         pc=int(site['pc'],16)
         page=(pc-base)//256

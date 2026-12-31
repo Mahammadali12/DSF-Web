@@ -3,8 +3,7 @@ from pathlib import Path
 import collections,csv,struct,re
 from iced_x86 import Decoder,InstructionInfoFactory,OpAccess,FlowControl as F,Register as R,Mnemonic as M
 import pefile
-d=Path('.bench/d')
-src=Path('.bench/4b/sites')
+from paths import work as d, full as src
 def rows(file):
     with file.open() as f:yield from csv.DictReader(f,delimiter='\t')
 pe=pefile.PE('Driver.exe',fast_load=True)

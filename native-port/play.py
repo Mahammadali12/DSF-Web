@@ -21,7 +21,7 @@ class Output:
     """Separate streams keep a cutscene from blocking Wwise's mixer thread."""
     def __init__(self, name, silent=False):
         self.name = name
-        self.silent = silent
+        self.silent = silent or os.getenv('DSF_SILENT_OUTPUT') == '1'
         self.process = None
         self.disabled = bool(os.getenv("DSF_MUTE"))
         self.reported = False
