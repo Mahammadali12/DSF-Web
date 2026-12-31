@@ -1,5 +1,6 @@
 """Join every warmed driving interval to its guest and GPU records."""
 import argparse
+import ast
 import csv
 import json
 import math
@@ -29,6 +30,10 @@ def write(folder,rows):
     summary=stats(rows)
     (folder/'phase1.json').write_text(json.dumps(summary,indent=2)+'\n')
     print(folder, '1000 intervals, median / p95')
+    print('FPS',round(1000*len(rows)/sum(r['wallMs'] for r in rows),3))
+    if 'blocks' in rows[0]:
+        slow=sorted(rows,key=lambda r:r['wallMs'])[-50:]
+        print('Slowest 50 intervals with >10M guest blocks',sum(r['blocks']>10000000 for r in slow))
     for k,(a,b) in summary.items():print(f'{k:16} {a:11.3f} {b:11.3f}')
     return summary
 
@@ -93,6 +98,12 @@ def chrome(path):
     return write(folder,rows), (seed,one('fixture')['sha'],renderer['device'],tuple(p[:2] for p in pedals))
 
 def native(folder):
+    log=folder.with_suffix('.log').read_text(errors='replace')
+    config,seed=log.splitlines()[0].removeprefix('graphics ').split(' seed ')
+    settings=ast.literal_eval(config)
+    require(settings['VSync']==settings['PreciseVSync']=='0','Native VSync')
+    require('[cpu] drawable 1280x720 swap 0' in log and '[sound] Wwise' in log,'Native settings or audio')
+    device=next(s for s in log.splitlines() if s.startswith('[gl] '))
     with (folder/'frames.tsv').open() as f:
         data=[{k:int(v) for k,v in r.items()} for r in csv.DictReader(f,delimiter='\t')]
     start=next(r['drive'] for r in data if r['drive'])
@@ -114,7 +125,8 @@ def native(folder):
             hits+=sum(r>205 and 105<g<215 and b<95 for r,g,b in img.crop((978,628,1175,655)).getdata())>500
     print('native start',start,'HUD',hits,shots)
     require(shots and hits>=shots*.9,'Native HUD')
-    return write(folder,rows)
+    print('Intervals under 1/60 s',sum(r['wallMs']<1000/60 for r in rows))
+    return write(folder,rows),(seed,tuple(sorted(settings.items())),device)
 
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
@@ -122,9 +134,12 @@ if __name__=='__main__':
     parser.add_argument('--native',action='store_true')
     args=parser.parse_args()
     if args.native:
-        reports=[native(p) for p in args.paths]
+        results=[native(p) for p in args.paths]
     else:
         results=[chrome(p) for p in args.paths]
-        require(len(set(x[1] for x in results))==1,'Inconsistent inputs')
-        reports=[s for s,_ in results]
+    require(len(set(x[1] for x in results))==1,'Inconsistent inputs')
+    reports=[s for s,_ in results]
+    if args.native and len(reports)==3:
+        cpu=median(r['gameCpuMs'][1] for r in reports)
+        print('Median game process p95 and provisional 33.3 ms budget ratio',cpu,33.3/cpu)
     if len(reports)==3:compare(reports)
