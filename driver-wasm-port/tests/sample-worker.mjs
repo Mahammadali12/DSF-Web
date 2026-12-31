@@ -15,6 +15,10 @@ socket.addEventListener('message',({data})=>{
     pending.delete(msg.id);
     if(msg.error)reject(Error(msg.error.message));else resolve(msg.result);
 });
+socket.addEventListener('close',event=>{
+    for(const job of pending.values())job.reject(Error('Profiler disconnected '+event.code+' '+event.reason));
+    pending.clear();
+});
 function command(method,params={}){
     return new Promise((resolve,reject)=>{
         pending.set(++id,{resolve,reject});
@@ -31,24 +35,34 @@ try{
     // Linux Chrome and hrtime use CLOCK_MONOTONIC. Check both ends of
     // the recording and report the offset to the worker's epoch stamps.
     const stamp=()=>({mono:Number(process.hrtime.bigint())/1e6,epoch:Date.now()});
-    const start=stamp();
-    await command('Profiler.start');
-    const started=stamp();
-    if(process.env.DSF_PROFILE_END){
-        while(!existsSync(process.env.DSF_PROFILE_END)){
-            if(stamp().mono-start.mono>900000)throw Error('Profiler timeout');
-            await wait(100);
+    const output=process.env.DSF_TEST_PROFILE||'build/worker.cpuprofile';
+    const end=process.env.DSF_PROFILE_END;
+    let index=0;
+    const began=stamp();
+    do{
+        const start=stamp();
+        await command('Profiler.start');
+        const started=stamp();
+        if(end){
+            while(!existsSync(end)&&stamp().mono-start.mono<10000)await wait(100);
+        }else await wait(12000);
+        const stop=stamp();
+        const {profile}=await command('Profiler.stop');
+        const stopped=stamp();
+        if(end){
+            profile.timestamps={start,started,stop,stopped};
+            const name=output+'.'+String(index++).padStart(3,'0');
+            writeFileSync(name,JSON.stringify(profile));
+            console.log('profile part',index,'samples',profile.samples.length);
+            if(stopped.mono-began.mono>900000)throw Error('Profiler timeout');
+        }else{
+            writeFileSync(output,JSON.stringify(profile));
+            const totals=new Map();
+            for(const {callFrame:f,hitCount:h} of profile.nodes){
+                const k=f.functionName||f.url;
+                if(h)totals.set(k,(totals.get(k)||0)+h);
+            }
+            console.log(profile.samples.length,'samples',Array.from(totals).sort((a,b)=>b[1]-a[1]).slice(0,18));
         }
-    }else await wait(12000);
-    const stop=stamp();
-    const {profile}=await command('Profiler.stop');
-    const stopped=stamp();
-    if(process.env.DSF_PROFILE_END)profile.timestamps={start,started,stop,stopped};
-    writeFileSync(process.env.DSF_TEST_PROFILE||'build/worker.cpuprofile',JSON.stringify(profile));
-    const totals=new Map();
-    for(const {callFrame:f,hitCount:h} of profile.nodes){
-        const k=f.functionName||f.url;
-        if(h)totals.set(k,(totals.get(k)||0)+h);
-    }
-    console.log(profile.samples.length,'samples',Array.from(totals).sort((a,b)=>b[1]-a[1]).slice(0,18));
+    }while(end&&!existsSync(end))
 }finally{socket.close()}
