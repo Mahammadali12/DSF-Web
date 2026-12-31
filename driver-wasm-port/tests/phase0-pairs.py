@@ -12,6 +12,9 @@ REVS = {'before': '9f3ca765eb818f571d215fffae0c4114baa431bd',
         'after': '521fa8cd9d1c19f6032a9abb97741f354947863c'}
 SOURCES = ('html/index-native.html', 'tests/free-drive.mjs')
 FRAMES = 1001
+# Preserve the first 120 Presents of the original trace. Coast between
+# subsequent accelerator bursts to avoid outrunning the loaded highway.
+TRACE = [[0,True],[120,False],[300,True],[360,False],[540,True],[600,False],[780,True],[840,False]]
 
 def git(*args):
     return subprocess.check_output(['git', '-C', ROOT.parent, *args])
@@ -37,9 +40,13 @@ def run_one(label, folder):
                 page=data.decode()
                 for old,new in [
                     ('world===120:world>=9001',f'world==={FRAMES}:world>=9001'),
-                    ('controls({postMessage(m){', 'let traceFrame=0,trace=null; controls({postMessage(m){if(trace)trace.push([traceFrame,m]);'),
-                    ("started=d.time;tap('ArrowUp',true);", "if(held)throw Error('Menu input persisted into drive');trace=[];started=d.time;tap('ArrowUp',true);"),
-                    ('world++;\n            if(params.has', 'traceFrame=++world;\n            if(params.has'),
+                    ('controls({postMessage(m){', 'let traceFrame=0,trace=null,watch;const actions=new Map('+json.dumps(TRACE)+'); controls({postMessage(m){if(trace)trace.push([traceFrame,m]);'),
+                    ("started=d.time;tap('ArrowUp',true);", "if(held){report({event:'error',message:'Menu input persisted into drive'});return}trace=[];started=d.time;"),
+                    ('world++;\n            if(params.has', """traceFrame=world++;
+            if(actions.has(traceFrame))tap('ArrowUp',actions.get(traceFrame));
+            clearTimeout(watch);
+            watch=setTimeout(()=>report({event:'error',message:'No driving Present for 90s',frame,trace}),90000);
+            if(params.has"""),
                     ("report({event:'finished',frame,world,draws});\n            return;", "report({event:'finished',frame,world,draws,trace});\n            return;")
                 ]:
                     if page.count(old)!=1:raise ValueError(old)
