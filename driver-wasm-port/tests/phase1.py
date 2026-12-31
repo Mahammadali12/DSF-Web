@@ -32,6 +32,21 @@ def write(folder,rows):
     for k,(a,b) in summary.items():print(f'{k:16} {a:11.3f} {b:11.3f}')
     return summary
 
+def compare(reports):
+    """Keep every run and every interval. A nonzero range over zero fails."""
+    failed=[]
+    for metric in reports[0]:
+        pair=[]
+        for column,values in zip(('median','p95'),zip(*(s[metric] for s in reports))):
+            width=max(values)-min(values)
+            center=median(values)
+            pct=0 if not width else 100*width/center if center else math.inf
+            if pct>5:failed.append(f'{metric}.{column}')
+            pair.append(round(pct,2))
+        print(metric,'range / median %',*pair)
+    if failed:raise SystemExit('Repeatability failed (>5%): '+', '.join(failed))
+    print('Repeatability passed')
+
 def chrome(path):
     log=[json.loads(s) for s in path.read_text().splitlines() if s.startswith('{')]
     def one(event):
@@ -57,6 +72,9 @@ def chrome(path):
         require(len(d)==len(selected) and len(d)==1001,f'{kind} coverage {len(d)}/1001')
         return d
     frames,cost,gpu=map(indexed,['frame','cost','gpu'])
+    audio=[r for r in log[log.index(frames[first]):log.index(frames[end])] if r['event']=='audio']
+    require(audio and max(r['peak'] for r in audio)>0,'Silent drive')
+    require(frames[first]['driving'] and frames[first]['draws']>0,'Invalid anchor')
     rows=[]
     for n in range(first+1,end+1):
         f,c=frames[n],cost[n]
@@ -72,7 +90,7 @@ def chrome(path):
     print('warmup',anchor,first,'motion',screen)
     require(screen['passed'],'Motion check failed')
     seed=one('seed')['hash']
-    return write(folder,rows), (seed,one('fixture')['sha'],renderer['device'],tuple(pedals[i][:2] for i in range(len(pedals))))
+    return write(folder,rows), (seed,one('fixture')['sha'],renderer['device'],tuple(p[:2] for p in pedals))
 
 def native(folder):
     with (folder/'frames.tsv').open() as f:
@@ -104,11 +122,9 @@ if __name__=='__main__':
     parser.add_argument('--native',action='store_true')
     args=parser.parse_args()
     if args.native:
-        for p in args.paths:native(p)
+        reports=[native(p) for p in args.paths]
     else:
         results=[chrome(p) for p in args.paths]
-        if len(results)==3:
-            require(len(set(x[1] for x in results))==1,'Inconsistent inputs')
-            for metric in results[0][0]:
-                values=[s[metric] for s,_ in results]
-                print(metric,'range / median %',*[round(100*(max(a)-min(a))/median(a),2) if median(a) else 'n/a' for a in zip(*values)])
+        require(len(set(x[1] for x in results))==1,'Inconsistent inputs')
+        reports=[s for s,_ in results]
+    if len(reports)==3:compare(reports)
