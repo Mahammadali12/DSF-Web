@@ -7,6 +7,7 @@ import runpy
 import socket
 import struct
 import subprocess
+import sys
 import tempfile
 import threading
 
@@ -53,6 +54,8 @@ instrument=r"""
         }
     }
     if(drive){
+        if(frame==drive+180||frame==drive+1180)
+            fprintf(stderr,"[cpu] programs at %u: %zu\n",frame-drive,compiled.size());
         switch(frame-drive){
           case 0:case 300:case 540:case 780:case 1020:keyboard(SDL_SCANCODE_UP,true);break;
           case 120:case 360:case 600:case 840:case 1080:keyboard(SDL_SCANCODE_UP,false);break;
@@ -66,6 +69,42 @@ instrument=r"""
         exit(drive?0:3);
     }
 """
+# The warmup drive records only successful new program definitions to an
+# anonymous temporary file. Each new GL context primes its own compiled
+# map, then starts with an empty resource-ID map just like ordinary play.
+prime=r"""
+    FILE *record=nullptr;
+    if(const char *fd=getenv("CPU_PROGRAM_FD")){
+        bool writing=getenv("CPU_WARMUP")!=nullptr;
+        auto file=fdopen(atoi(fd),writing?"wb":"rb");
+        if(!file)abort();
+        if(writing)record=file;
+        else{
+            Header h;
+            while(fread(&h,sizeof(h),1,file)==1){
+                if(h.op!=PROGRAM||h.bytes>256u*1024*1024)abort();
+                std::vector<unsigned char> data(h.bytes);
+                if(fread(data.data(),1,h.bytes,file)!=h.bytes)abort();
+                translate(h,data.data());
+            }
+            if(!feof(file)||compiled.empty())abort();
+            fclose(file);
+            programs.clear();
+            fprintf(stderr,"[cpu] primed %zu programs\n",compiled.size());
+        }
+    }
+"""
+collect=r"""
+            case PROGRAM:{
+                auto count=compiled.size();
+                translate(hd,payload.data());
+                if(record&&count!=compiled.size()){
+                    if(fwrite(&hd,sizeof(hd),1,record)!=1||
+                       fwrite(payload.data(),1,hd.bytes,record)!=hd.bytes)abort();
+                }
+            }break;
+"""
+
 def build(dest):
     src=(PORT/'renderer.cpp').read_text()
     # Keep swap interval zero even after the menu navigation script ends.
@@ -73,10 +112,13 @@ def build(dest):
     marker='    static const unsigned stopCapture='
     if src.count(reset)!=1 or src.count(marker)!=1:raise ValueError('Unknown renderer')
     src=src.replace(reset,'').replace(marker,instrument+'\n'+marker)
+    program='case PROGRAM:translate(hd,payload.data());break;'
+    if src.count(program)!=1 or src.count('    init();')!=1:raise ValueError('Unknown program path')
+    src=src.replace('    init();','    init();\n'+prime).replace(program,collect)
     (dest/'cpu.cpp').write_text('#include <time.h>\n'+src)
     subprocess.run(['g++','-std=c++17','-O2','-I',PORT,'cpu.cpp','-o','cpu','-lSDL2','-lGL'],cwd=dest,check=True)
 
-def run(out,exe):
+def run(out,exe,fd=None,warmup=False):
     out.mkdir(parents=True,exist_ok=False)
     with tempfile.TemporaryDirectory(dir=out) as d:
         dest=Path(d)
@@ -88,7 +130,7 @@ def run(out,exe):
         env=dict(os.environ,DSF_TEST='1050 Return 8 1250 Return 8 1550 Return 8 2650 Return 12 2770 Return 12 2890 Return 12',
                  DSF_HIDDEN='1',DSF_CAPTURE=str(out/'shot'),DSF_CAPTURE_EVERY='120',__GL_SYNC_TO_VBLANK='0',
                  vblank_mode='0',CPU_LOG=str(out/'frames.tsv'))
-        env.pop('DSF_MUTE',None)
+        for key in ('DSF_MUTE','CPU_PROGRAM_FD','CPU_WARMUP'):env.pop(key,None)
         r,w=os.pipe()
         os.set_blocking(w,False)
         worker=threading.Thread(target=play.mixer,args=(os.fdopen(r,'rb'),),daemon=True)
@@ -103,7 +145,10 @@ def run(out,exe):
                 game=subprocess.Popen([PORT/'peloader'],cwd=dest,stdin=child,stdout=client,pass_fds=(w,),env=env)
                 child.close();client.close()
                 os.close(w);w=None
-                renderer=subprocess.Popen([exe],cwd=dest,stdin=host,env=dict(env,GAME_PID=str(game.pid)))
+                if fd is not None:env['CPU_PROGRAM_FD']=str(fd)
+                if warmup:env['CPU_WARMUP']='1'
+                renderer=subprocess.Popen([exe],cwd=dest,stdin=host,env=dict(env,GAME_PID=str(game.pid)),
+                                          pass_fds=() if fd is None else (fd,))
                 host.close()
                 rc=renderer.wait(timeout=360)
                 if rc:raise RuntimeError(f'renderer exit {rc}')
@@ -112,11 +157,31 @@ def run(out,exe):
             play.stop(game);play.stop(renderer)
             worker.join(2)
 
+def series(folder,exe):
+    folder.mkdir(parents=True,exist_ok=False)
+    with tempfile.TemporaryFile() as cache:
+        for name in ('warmup','1','2','3'):
+            print('Starting',name,flush=True)
+            cache.seek(0)
+            cmd=[sys.executable,'-B',__file__,str(folder/name),'--series-worker',str(exe),str(cache.fileno())]
+            with (folder/(name+'.log')).open('xb') as log:
+                subprocess.run(cmd,pass_fds=(cache.fileno(),),stdout=log,stderr=subprocess.STDOUT,check=True)
+    print('Series finished',flush=True)
+
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('out',type=Path)
-    parser.add_argument('--build-only',action='store_true')
+    group=parser.add_mutually_exclusive_group()
+    group.add_argument('--build-only',action='store_true')
+    group.add_argument('--warm-series',action='store_true')
+    group.add_argument('--series-worker',nargs=2,help=argparse.SUPPRESS)
     args=parser.parse_args()
+    os.environ.pop('DSF_MUTE',None)
+    if args.series_worker:
+        exe,fd=args.series_worker
+        run(args.out.resolve(),exe,int(fd),args.out.name=='warmup')
+        sys.exit(0)
     with tempfile.TemporaryDirectory() as d:
         build(Path(d))
-        if not args.build_only:run(args.out.resolve(),Path(d)/'cpu')
+        if args.warm_series:series(args.out.resolve(),Path(d)/'cpu')
+        elif not args.build_only:run(args.out.resolve(),Path(d)/'cpu')

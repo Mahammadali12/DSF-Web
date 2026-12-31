@@ -104,6 +104,11 @@ def native(folder):
     require(settings['VSync']==settings['PreciseVSync']=='0','Native VSync')
     require('[cpu] drawable 1280x720 swap 0' in log and '[sound] Wwise' in log,'Native settings or audio')
     device=next(s for s in log.splitlines() if s.startswith('[gl] '))
+    if '[cpu] primed ' in log:
+        count=int(log.split('[cpu] primed ')[1].split()[0])
+        counts=[int(s.split()[-1]) for s in log.splitlines() if s.startswith('[cpu] programs at ')]
+        require(count>0 and len(counts)==2 and counts[0]>=count,'Missing shader warmup')
+        print('Programs primed / start / end',count,*counts)
     with (folder/'frames.tsv').open() as f:
         data=[{k:int(v) for k,v in r.items()} for r in csv.DictReader(f,delimiter='\t')]
     start=next(r['drive'] for r in data if r['drive'])
