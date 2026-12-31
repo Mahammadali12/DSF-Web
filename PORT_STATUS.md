@@ -5,9 +5,61 @@ Entirely client-side in the browser, 30 FPS (p95 frame time <= 33.3 ms,
 5 minutes of driving, 960x540). No native host process — everything runs
 inside the browser tab: x86 game execution, renderer, audio, input, saves.
 
-## Browser build checks through December 31, 2026
+## Phase 0 · Renderer startup and packet errors
 
-[Launch and tests](driver-wasm-port/BROWSER-NATIVE.md) · [Local game](http://127.0.0.1:5193/?fps&lowDetail) · [Local test logs and screenshots](.bench/bn/)
+[Play at default detail](http://127.0.0.1:5193/?fps) · [Historical record](docs/HISTORY.md) · [Local evidence](.bench/bn/)
+
+The current target is three fresh five-minute driving runs at 960×540 with p95 frame time at most 33.3 ms. Phase 0 checks startup and error handling. Phase 1 will measure the uncapped native CPU baseline before setting a slowdown target. The earlier 16–18 ms assumption is unverified.
+
+| Check | Before | After |
+| --- | --- | --- |
+| Canvas in the browser gameplay workers | `a5475a8` had one 2D probe at play-native.mjs line 20 and ignored the submit result at line 98 | `9f3ca76` already had zero probes and transferred the canvas to the renderer worker. `521fa8c` preserves this path. |
+| Invalid packets, return codes −1 through −8 | [`65e0381`](.bench/bn/phase0-errors-before.log) passed 0/8. Each error was reported as an unexpected frame and the next queued Present still ran. | [`521fa8c`](.bench/bn/phase0-errors-after.log) passed 8/8. Each error preserved the exact negative code and stopped the queue with zero subsequent Presents. |
+| Short Free Drive | [`9f3ca76`](.bench/bn/phase0-before.log) · [menu](.bench/bn/phase0-before/1740.png) · [driving](.bench/bn/phase0-before/3180.png) · 120 distinct Presents, 3090–3209, 6.25 FPS, p95 192.43 ms | [`521fa8c`](.bench/bn/phase0-after.log) · [menu](.bench/bn/phase0-after/1620.png) · [80 mph](.bench/bn/phase0-after/2940.png) · [86 mph](.bench/bn/phase0-after/3000.png) · 120 distinct Presents, 2900–3019, 4.95 FPS, p95 342.48 ms |
+
+The Chrome packet test feeds the actual Wasm renderer a malformed packet followed by a valid Present. A shared stop flag prevents later submissions and wakes a producer waiting for either slot. The older socket renderer uses the same check. The standalone replay clear probe also rejects negative codes immediately. Only the shared worker path was exercised in Chrome. At `cec98a3`, 16/16 slot waits woke and all 16 subsequent acquire attempts rejected with the original error code.
+
+Both short drives used the MX450, 960×540, default detail, sound on and the same disposable Free Drive fixture and autosave. Only consecutive game Presents with the driving HUD from throttle onward count. Each sample contains 119 intervals. The second drive was slower, taking 24.06 seconds versus 19.03. Its audio checks found 4,541 repeated regions in 7,500 checks. The runs do not establish a speed change, a warmed baseline or the five-minute gate. The measured improvement here is correct handling of all eight packet failures.
+
+### Reproduction
+
+Run each command from the repository root at the indicated commit. The history file in `65e0381` restores the full 4,672-line snapshot at the parent of `f6016c5`. Both Git blob IDs are `15d3a9018b593720b68501a5112d8c2598bc98e7`.
+
+```sh
+git show a5475a8:driver-wasm-port/worker/play-native.mjs | grep -nE 'getContext|M[.]_submit'
+git grep -nE 'getContext|M[.]_submit' 521fa8c -- driver-wasm-port/worker driver-wasm-port/tools/replay-frames.mjs
+git show f6016c5^:PORT_STATUS.md | cmp - docs/HISTORY.md
+wc -l docs/HISTORY.md
+git rev-parse f6016c5^:PORT_STATUS.md 65e0381:docs/HISTORY.md
+
+# Use the respective commit and a fresh output name for each run.
+phase0_test() {
+  name="$1"
+  systemd-run --user --unit="dsf-test-$name" --working-directory="$PWD" \
+    --setenv=__NV_PRIME_RENDER_OFFLOAD=1 --setenv=__GLX_VENDOR_LIBRARY_NAME=nvidia \
+    --setenv=DSF_LOW_DETAIL=0 --setenv=DSF_MUTE=0 --property=LimitCORE=0 \
+    --property="StandardOutput=file:$PWD/.bench/bn/$name.log" --property=StandardError=inherit \
+    --property="RuntimeMaxSec=$2" --wait /usr/bin/python3 driver-wasm-port/x86/serve.py \
+    --test "$3" --port 0 --timeout "$4" "${@:5}"
+}
+# 9f3ca76
+phase0_test phase0-before 510s free 480 --out .bench/bn/phase0-before
+# 65e0381, expected failure
+phase0_test phase0-errors-before 120s packets 90
+# 521fa8c
+phase0_test phase0-errors-after 120s packets 90
+phase0_test phase0-after 510s free 480 --out .bench/bn/phase0-after
+python3 driver-wasm-port/x86/report.py .bench/bn/phase0-{before,after}.log
+# cec98a3, run against both pairs of captured logs
+python3 driver-wasm-port/tests/phase0.py
+node driver-wasm-port/tests/queue-stop.mjs
+```
+
+The earlier diagnostics below used different settings. [free18](.bench/bn/free18.log) recorded 2,026 repeated DirectSound regions in 3,750 checks during complete driving windows. [mute1](.bench/bn/mute1.log) verified disconnected output with a nonzero internal mix. Both were captured before Phase 0. Gameplay audio continuity remains unresolved.
+
+## Earlier browser build checks through December 31, 2026
+
+[Launch and tests](driver-wasm-port/BROWSER-NATIVE.md) · [Local game](http://127.0.0.1:5193/?fps) · [Local test logs and screenshots](.bench/bn/)
 
 This file tracks verified progress. The [implementation roadmap](/home/maqa/.opencode/plan/ROADMAP.md) defines the acceptance criteria. The table below supersedes its initial status list.
 
