@@ -9,7 +9,7 @@ let sessionId;
 socket.addEventListener('message',({data})=>{
     const msg=JSON.parse(data);
     if(msg.method==='Target.attachedToTarget'&&msg.params.targetInfo.type==='worker'&&
-        msg.params.targetInfo.url.startsWith(origin+'/runtime/worker.mjs'))sessionId=msg.params.sessionId;
+        msg.params.targetInfo.url.startsWith(origin+(process.env.DSF_TEST_WORKER||'/runtime/worker.mjs')))sessionId=msg.params.sessionId;
     if(msg.sessionId!==sessionId||!pending.has(msg.id))return;
     const {resolve,reject}=pending.get(msg.id);
     pending.delete(msg.id);
@@ -31,7 +31,7 @@ try{
     await command('Profiler.start');
     await wait(12000);
     const {profile}=await command('Profiler.stop');
-    writeFileSync('build/worker.cpuprofile',JSON.stringify(profile));
+    writeFileSync(process.env.DSF_TEST_PROFILE||'build/worker.cpuprofile',JSON.stringify(profile));
     const totals=new Map();
     for(const {callFrame:f,hitCount:h} of profile.nodes){
         const k=f.functionName||f.url;

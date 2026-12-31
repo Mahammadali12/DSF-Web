@@ -6,8 +6,21 @@ const sha = b=>createHash('sha256').update(b).digest('hex');
 const layout=JSON.parse(read('build/layout.json'));
 const file=read('../Driver.exe');
 assert.equal(sha(file),layout.hash);
-const {e,byte,protect,mapPE} = bind(new WebAssembly.Module(read('build/driver.wasm')),layout,
-    new Uint32Array(Uint8Array.from(read('build/dispatch.bin')).buffer));
+const image=process.env.DSF_COUNTED?'x86/counted':process.env.DSF_TUNED||process.env.DSF_LINKED?'x86/tuned':'driver';
+const targets=new Uint32Array(Uint8Array.from(read('build/dispatch.bin')).buffer);
+const {e,byte,protect,mapPE} = bind(new WebAssembly.Module(read('build/'+image+'.wasm')),layout,targets);
+let run=e.run,hooks;
+if(process.env.DSF_LINKED){
+    const manifest=JSON.parse(read('build/x86/regions.json'));
+    assert.equal(targets[manifest.shaderSlot-1],0xbc6ef0);
+    const mod=name=>new WebAssembly.Module(read('build/x86/'+name+'.wasm'));
+    const c=new WebAssembly.Instance(mod('regions'),{env:{memory:e.memory}}).exports;
+    assert.equal(targets[manifest.uploadSlot-1],0xbc6ff0);
+    assert.equal(targets[manifest.clearSlot-1],0x40a480);
+    const original={clear:e.blocks.get(manifest.clearSlot),shader:e.blocks.get(manifest.shaderSlot),upload:e.blocks.get(manifest.uploadSlot)};
+    hooks=new WebAssembly.Instance(mod('link'),{cpu:e,c,original}).exports;
+    run=hooks.run;
+}
 mapPE(file);
 protect(0x200000,0x100000,3);
 const cases=JSON.parse(read('build/cases.json'));
@@ -27,7 +40,7 @@ for(const budget of [1,17,10000])for(const t of cases) {
     try {
         for(let i=0;i<100000 && (t.fault.length || ip!==t.stop);i++){
             trace.push(ip);
-            ip=e.run(ip,budget)>>>0;
+            ip=run(ip,budget)>>>0;
             assert(e.steps.value<=budget);
             if(e.fault.value||!e.steps.value)throw Error('No translation at '+ip.toString(16));
         }
@@ -50,4 +63,13 @@ for(const budget of [1,17,10000])for(const t of cases) {
     assert.equal(e.depth.value,0,t.key+' x87 balance');
     passed++;
 }
-console.log(passed,'cases matched registers, EFLAGS, SIMD, control flow, full writable memory and fault sites');
+if(hooks){
+    assert(hooks.lookupBlocks.value>0);
+    console.log(hooks.lookupBlocks.value,'shader lookup blocks retired by C');
+}
+if(process.env.DSF_COUNTED){
+    const counts=new Uint32Array(byte.buffer,layout.limit+4*(layout.hi-layout.lo),e.blocks.length);
+    assert.equal(counts[0],0);
+    assert(counts.some(n=>n>0));
+}
+console.log(image,passed,'cases matched registers, EFLAGS, SIMD, control flow, full writable memory and fault sites');

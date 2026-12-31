@@ -5,93 +5,74 @@ Entirely client-side in the browser, 30 FPS (p95 frame time <= 33.3 ms,
 5 minutes of driving, 960x540). No native host process — everything runs
 inside the browser tab: x86 game execution, renderer, audio, input, saves.
 
-## Current state — TRANSLATOR-BASED BROWSER NATIVE BUILD
+## Browser build checks through December 31, 2026
 
-### Server running: http://localhost:5192
-### Test URL: http://localhost:5192/html/index-native.html
+[Launch and tests](driver-wasm-port/BROWSER-NATIVE.md) · [Local game](http://127.0.0.1:5193/?fps&lowDetail) · [Local test logs and screenshots](.bench/bn/)
 
-### What's built (all files syntax-verified)
-- **index-native.html** — canvas + native-page.mjs entry point
-- **native-page.mjs** — creates x86 worker, posts `{kind:'start'}`, draws ImageBitmap frames to canvas, handles 'log' events, draws diagnostic test patterns (red=canvas ready, green=entry reached, blue=renderer loaded, red+text=error)
-- **x86-worker.mjs** — loads driver.wasm + x86/regions.wasm + x86/link.wasm,
-  verifies PE entry point at 0xc2fbd0, 99,208 translated blocks executed,
-  793 API calls, cross-origin isolation + shared Wasm memory active
-- **play-native.mjs** — gameplay loop with detailed per-step logging:
-  - Creates OffscreenCanvas, sets globalThis.canvas + document shim for Emscripten
-  - Loads renderer module (build/renderer/host.mjs)
-  - Calls M._start() with mock document
-  - Attaches draw.mjs serializer to cpu.d3d9
-  - Runs frame loop with 30s timeout per execute() call
-  - Posts ImageBitmap frames + log messages to main page
-- **shared.mjs** — SharedArrayBuffer input ring + double-buffered frame queue
-- **draw.mjs** — D3D9 command serializer (bridge.h layout)
-- **renderer-worker.mjs** — WebGL2 renderer worker (for native-host mode)
-- **renderer/build.sh** — compiles renderer.cpp → Wasm via Emscripten (WebGL2)
-- **server.py** — HTTP server with COOP/COEP headers (port 5192)
+This file tracks verified progress. The [implementation roadmap](/home/maqa/.opencode/plan/ROADMAP.md) defines the acceptance criteria. The table below supersedes its initial status list.
 
-### Entry point verified (BN-1.1 COMPLETE)
-The translated Driver.exe entry at 0xc2fbd0 was executed in the browser.
-Call target and return address verified on guest stack. 99,208 translated
-blocks + 793 API calls completed.
+The browser displays the game at 960×540. With gameplay audio active, the short Free Drive test on external power recorded **5.51 FPS** and a **282.99 ms p95 frame time**. The earlier silent build averaged 8.86 FPS. Translated game work increased from about 3.65 million to 5.52 million blocks per frame. The 30 FPS target remains open.
 
-### Guest execution progressing (BN-1.2 PARTIAL)
-The translated Driver.exe IS EXECUTING in the browser:
-- Frame loop reached iteration 16640+ before tab freeze (no maxFrames limit then)
-- 1,657,474,425 translated blocks executed
-- 6,525,576 API calls made
-- Graphics counters reported: `presents 8140`, `draws 99780`, `req 3677203`, `tex 166`
-- **NO visible frames confirmed on canvas** — the 8,140 `presents` counter comes from internal game logic, but no ImageBitmap frames were visually confirmed on the canvas
-- No native peloader process — everything inside browser tab
-- Frame-queue slot acknowledgment bug FIXED (slot flag cleared after consumption)
-- Graphics counters logged every 10 slices
-- maxFrames limit added: when reached, play() breaks out of loop and shows last frame (no crash)
+| Free Drive sample | Average FPS | p95 frame time | Power | C upload blocks per frame |
+| --- | ---: | ---: | --- | ---: |
+| [free17](.bench/bn/free17.log) with sound | 5.51 | 282.99 ms | External | 29,735 |
+| [free15](.bench/bn/free15.log) | 8.86 | 131.54 ms | External | 30,081 |
+| [free14](.bench/bn/free14.log) | 8.91 | 137.84 ms | External | 29,606 |
+| [free12](.bench/bn/free12.log) | 8.17 | 151.55 ms | External | 29,808 |
+| [free11](.bench/bn/free11.log) | 8.09 | 140.79 ms | External | 29,718 |
+| [free10](.bench/bn/free10.log) | 8.29 | 144.47 ms | External | 4.77 |
+| [free9](.bench/bn/free9.log) | 3.39 | 622.98 ms | Low battery | Before C upload |
 
-### Renderer connection (BN-2 partial)
-draw.mjs's createDraw() returns a renderer object compatible with
-cpu.d3d9.attach(). fakeRenderer.postMessage() in play-native.mjs renders
-frames via M._submit() and offscreen.transferToImageBitmap(). Shared memory
-frame queue works between draw.mjs and fakeRenderer.
-Frames will appear once D3D9 Present calls happen (gameplay, not loading).
+Each sample measures 119 frame intervals with low model detail. Passing requires three fresh five-minute drives at 30 FPS or higher with p95 at or below 33.3 ms.
 
-### COOP/COEP (BN-2.2 COMPLETE)
-server.py sets Cross-Origin-Opener-Policy and Cross-Origin-Embedder-Policy.
-All files served with correct headers.
+| Gate | State | Evidence |
+| --- | --- | --- |
+| BN-1.1 | Entry verified | C translation of the PE entry at 0xc2fbd0, guest return address 0xc2fbd5 and 99,208 blocks in the startup probe. C handles 1,200 integer regions, two shader loops and a three-block vector operation. The remaining code uses direct offline Wasm translation. |
+| BN-1.2 | Gameplay reached | The logo, Story menu, highlight changes and driving are visible in Chrome. The separate Free Drive fixture selected a vehicle via Shift and accelerated. Ordinary profile progression to Free Drive still needs verification. |
+| BN-2.1 | Browser bridge verified | Two real workers, shared frame slots and a shared input queue. The drive2 sample averaged 1,391 draws per frame. |
+| BN-2.2 | Verified | COOP and COEP active, shared Wasm memory and shared draw buffers confirmed. |
+| BN-3.1 | Partial | Movie audio reached Web Audio with zero movie underruns across 63 reports in movie6. DirectSound gameplay reached Web Audio in free17. Continuous playback still needs verification. |
+| BN-3.2 | Logo and Story transition verified | Chrome played the 193-frame logo. Story played through the scripted pause and in-engine chase. The game then closed the movie and returned to driving. The strict all-frames check in-game remains unmet. A separate decoder test completed all 5,167 frames and the close callback. |
+| BN-3.3 | Verified | Chrome wrote a 19,704-byte Story autosave to IndexedDB. drive6 verified the stored bytes, reloaded the page, terminated Chrome, then launched a new process at the same origin and matched the original SHA-256. |
+| BN-4 | Open | No passing five-minute drives. |
+| BN-5 | In progress | The tuning pass covers 120 blocks, folding 5,482 checks. All 1,320 state and fault comparisons passed. C translations passed 440 lookup, 270 upload, 28 prologue and 220 vector wrapper comparisons. |
 
-### Not started
-- BN-3.1 Web Audio, BN-3.2 WebCodecs movies, BN-3.3 IndexedDB saves
-- BN-4 30 FPS goal (5 min driving) — gameplay not yet visible
-- BN-5 Optimization to ≤1.8x slowdown
+### Local evidence
 
-## Gate sequence
+- [free17](.bench/bn/free17.log) completed frames 3090–3209 over 21.61 seconds. [Frame 3180](.bench/bn/free17/3180.png) shows the pickup at 86 mph. The game read 6,107,136 bytes from the sound package in 42 reads. DirectSound peaked at 21,512 and the three complete five-second driving windows peaked at 0.656, 0.614 and 0.491 in Web Audio. The movie underrun counter covers a separate source.
+- [rebuild6](.bench/bn/rebuild6.log) checks the mixer's SIMD conversion and saturation across 64 lanes including all four rounding modes, overflow and NaN. The 37 linked cold modules now cover 332,664 entries, for 613,757 translated addresses overall. Runtime, access, state comparison and movie audio tests passed.
 
-| Gate | Status | Notes |
-|------|--------|-------|
-| BN-1.1 Entry point in Wasm | ✅ COMPLETE | 0xc2fbd0 verified, 99,208 blocks, 793 API calls |
-| BN-1.2 Guest execution + D3D9 calls | 🔄 PARTIAL | 1.66B blocks, 6.5M API calls, 8,140 presents reported; NO visual confirmation |
-| BN-2.1 Shared memory bridge | ⚠️ PARTIAL | draw.mjs + fakeRenderer wired; slot ack bug FIXED; frames pending |
-| BN-2.2 COOP/COEP | ✅ COMPLETE | server.py sets headers |
-| BN-3.1 Web Audio | ❌ NOT STARTED | |
-| BN-3.2 WebCodecs movies | ❌ NOT STARTED | |
-| BN-3.3 IndexedDB saves | ❌ NOT STARTED | |
-| BN-4 30 FPS goal | ❌ NOT STARTED | Gameplay not yet visible |
-| BN-5 Optimization | ❌ NOT STARTED | |
+- [free13](.bench/bn/free13/worker.cpuprofile) sampled the game worker 21,064 times. The Wasm dispatcher accounted for 2,686 samples. The compiler now specializes 1,136,367 memory checks in the main module using cached permissions for neighboring pages. The 11,180 access test cases cover protection changes, page crossings and invalid addresses. The two subsequent Free Drive runs took 13.35 and 13.43 seconds.
+- The startup probe found the Wwise streaming pool request failing at 0xc9bab5. The allocator now supplies ordinary read/write data for this request and the scheduler implements WaitForMultipleObjectsEx. [The new trace](.bench/bn/bank-cold.log) shows successful bank callbacks. [free16](.bench/bn/free16.log) then reached the previously unused mixer at 0xc7004b and stopped on CVTPS2DQ.
 
-## Files
+- [free12](.bench/bn/free12.log) recorded frames 3030–3149 over 14.56 seconds with [the pickup in motion](.bench/bn/free12/3120.png). The new C vector path handled 64,608 blocks per frame out of 3.65 million. Renderer submission averaged 14.01 ms. Four GPU queries averaged 16.40 ms. The result is close to free10 and free11, with no clear overall speedup. DirectSound received 17,768,448 silent bytes. Only two reads totaling 6,144 bytes from WWiseDefault.pck were observed through the final sound report.
 
-**Created by GPT:**
-- `driver-wasm-port/html/index-native.html`
-- `driver-wasm-port/worker/native-page.mjs` (handles 'log' + 'frame' events, draws diagnostic test patterns)
-- `driver-wasm-port/worker/x86-worker.mjs`
-- `driver-wasm-port/worker/shared.mjs`
-- `driver-wasm-port/worker/draw.mjs` (modified)
-- `driver-wasm-port/worker/play-native.mjs` (NEW — gameplay loop with logging)
-- `driver-wasm-port/worker/renderer-worker.mjs`
-- `driver-wasm-port/renderer/renderer.cpp` (+ build.sh, adapted.cpp)
-- `driver-wasm-port/build/driver.wasm`, `build/x86/regions.wasm`, `build/x86/link.wasm`
-- `driver-wasm-port/build/video-decoder.wasm`, `build/renderer/host.wasm`, `build/renderer/movies.wasm`
-- `driver-wasm-port/server.py` (COOP/COEP, serves /html/*, /worker/*.mjs, /renderer/*.mjs, /build/*)
+- [movie6](.bench/bn/movie6.log) recorded the game pausing and closing the introduction at frame 3,602. After the [loading screen](.bench/bn/movie6/11940.png), Chrome displayed the [driving HUD](.bench/bn/movie6/12120.png) and completed 120 frames with over 1,000 draws each. Audio decoding now runs up to 1.2 seconds ahead. The worklet recorded a peak of 1 and no movie underruns. The separate DirectSound mix stayed silent across 58,855,424 bytes. [runtime2](.bench/bn/runtime2.log) includes 113 frames of PCM comparisons with the combined FFmpeg decoder, plus pause, seek, trim and drain tests.
 
-**Server running:** `python3 driver-wasm-port/server.py` on port 5192
+- [rebuild5](.bench/bn/rebuild5.log) verifies the new C vector wrapper and both sets of 257 reference comparisons. Its isolated 50,000-call test took 5.09 ms in C and 5.70 ms through the original path. In-game progress reports count all three blocks per call under `clearBlocks`.
+- [movie4](.bench/bn/movie4.log) timed out without a reported guest fault. [movie5](.bench/bn/movie5.log) ran beyond both previous missing copy targets, showed [the chase](.bench/bn/movie5/9060.png), then failed the strict full-file check at the guest's close call. It reported one movie underrun. [story-file1](.bench/bn/story-file1.log) exercised all 5,167 frames, 16,550,950 individual PCM samples and one release callback through the movie API in Node. That test runs independently of the game script and Chrome pacing.
+
+- [free11](.bench/bn/free11.log) ran from frame 3030 through 3149 in 14.71 seconds. The jump at the end of the shader prologue now reaches the linked C loop. [The comparison tests](.bench/bn/upload3.log) cover both entry paths, including invalid pointers, stack aliases and a fault in the second iteration. The two external-power runs show no clear gain in overall FPS. The latest build averaged 3.66 million translated blocks and 21,388 API calls per frame.
+
+- `.bench/bn/free10.log` recorded 119 intervals in 14.35 seconds on external power. The CPU governor was set to performance with a 4.2 GHz limit. Renderer submissions averaged 13.44 ms and four GPU queries averaged 24.67 ms. The translated game executed about 3.63 million blocks per frame, including 122,111 C lookup blocks and just 4.77 C upload blocks. Power settings differ from free9, so the change in FPS cannot be attributed to the new code alone.
+
+- `.bench/bn/upload1.log` shows the specialized C upload loop took 6.67 ms versus 17.71 ms for 12,000 calls of 16 iterations. The 270 comparisons cover overlapping data, alignment, protected memory boundaries and exact execution budgets. `.bench/bn/rebuild4.log` checks the linked image against 257 stored CPU cases.
+
+- `.bench/bn/menu3/1620.png` shows the main menu. `.bench/bn/drive1/1380.png` shows the highlight moving to Challenges.
+- `.bench/bn/drive2/2760.png` shows the player car on the road. The drive2 log records completed frame numbers 2714–2833. The 119 intervals averaged 4.28 FPS with p95 394.52 ms. Four GPU queries during this sample measured 16.9–18.9 ms. This is a short Story sample with profiling enabled.
+- `.bench/bn/drive3.log` records 119 consecutive intervals in 24.40 s at 4.88 FPS with p95 344.32 ms. Sampled guest execution averaged 171.48 ms per frame. The drive4 DevTools profile is separate from this timing sample.
+- `.bench/bn/free6.log` records 6.05 FPS, 123.30 ms of translated execution and 24.19 ms of API time per frame with per-call profiling. Compressed texture mipmaps reduced visible road noise in `.bench/bn/free6/2880.png`.
+- `.bench/bn/drive6/worker.cpuprofile` includes 20,681 samples. Of the 1,891 in execute, 1,133 landed on per-call timing lines. Use `--breakdown` for these diagnostics. The normal FPS test measures every renderer submission without this instrumentation.
+- `.bench/bn/free7.log` records Shift at frame 2960 and frames 2990–3109 with the accelerator held. The browser reported all 120 frames and its completion event before the shell exited with status 143. The 119 intervals took 17.61 s. `.bench/bn/free7/3060.png` shows the pickup at 84 MPH. The laptop was on battery. These short probes cannot certify sustained driving or isolate the speedup from one change.
+- `.bench/bn/free8.log` contains an instrumented 90-frame sample of 18,557 distinct indirect targets. It averaged 1,015,562 dispatcher calls per frame, including 27,953 to 0xbc6ff0 and 11,934 to 0xbc6d30. This profiling run completed successfully. It averaged 5.66 FPS over the full 119 intervals with counting enabled during the middle 90 frames.
+- The tuning pass keeps six long self-loops inside their Wasm functions. Nine iterations of 0xbc6ff0 used one dispatch in the counted test. The tuned and instrumented modules both passed 257 reference comparisons and ten targeted loop checks.
+- `.bench/bn/shader2.log` compares 12,000 calls over 64 records. The mixed lookup workload took 8.97 ms with Emscripten C versus 28.04 ms with the previous Wasm path. The linked build retired 672 C lookup blocks across 257 reference comparisons in `.bench/bn/linked-diff.log`. Chrome completed the startup probe in `.bench/bn/entry4.log`. Isolated loop timings cannot predict driving FPS.
+- `.bench/bn/free9.log` captured 119 intervals in 35.10 seconds after the C and loop changes. It recorded about 120,535 C lookup blocks per frame. The battery fell from 20% to 19% during the drive. Immediately afterward the CPU frequency preference was `power` and the limit was 2,400,000 kHz. The renderer averaged 26.43 ms versus 16.69 ms in free7. This does not establish whether the compiler changes helped whole-game performance. Future probes record available power settings at startup, throttle and finish.
+- A supplemental offline pass added 16 cold modules for a total of 613,756 main and cold block addresses. This covered the previously missing Free Drive target 0x682510, window procedure 0x8641c0, backward-copy and alignment branches. All 37 cold modules linked, with 332,663 entries.
+- `.bench/bn/movie2.log` and `.bench/bn/movie3.log` exposed missing targets 0xc2a81c and 0xc2a788 during the in-engine scene. The updated table discovery passed 16 reverse-branch cases and 3,888 complete copy calls including overlapping ranges.
+- `.bench/bn/tuned-test.log` records differential tests and isolated block timings. Whole-game results are measured separately.
+
+The browser path uses the shared queue directly from the JavaScript D3D9 implementation. The native loader and its draw transport do not run in this path. The native uplay_strip.c remains intact. The translated image lists 14 Orbit imports. The tested offline browser path does not link or load that native component.
 
 **Unchanged (keep):**
 - `renderer.cpp`, `sm3.hpp`, `pipeline.hpp`, `tone.hpp` — Wasm-ready
@@ -99,46 +80,6 @@ All files served with correct headers.
 - `dfengine.c`, `bink_replacement.c`, `dsound_stub.c`, `xinput_stub.c` — shims
 - `bridge.h` — D3D9 wire format
 - `/home/maqa/standalone-pe-wasm/` — translator reference (do not modify)
-
-## Next steps
-
-1. **Refresh browser** (`http://localhost:5192/html/index-native.html`) and watch the canvas for diagnostic colors:
-   - **RED** = canvas works, game not started yet
-   - **GREEN** = entry point reached, Emscripten renderer loaded
-   - **BLUE** = renderer module loaded
-   - **RED with error text** = worker error
-   - **Game scene** = full pipeline working
-
-2. **Watch the status area** for step-by-step log messages:
-   - `play() starting`
-   - `OffscreenCanvas created 960x540`
-   - `Canvas cleared to red (pre-Emscripten)`
-   - `Global canvas and document shim set`
-   - `Loading renderer module…`
-   - `Renderer module loaded`
-   - `Calling M._start()…`
-   - `M._start() completed`
-   - `GL context acquired`
-   - `Post-M._start() clear to green, bitmap 960x540`
-   - `WebGL2 extensions OK`
-   - `Shared buffer connected`
-   - `Creating draw serializer…`
-   - `Draw serializer created`
-   - `Draw renderer attached to D3D9`
-   - `Entering frame loop`
-   - `Frame posted #1, bitmap 960x540` ← first game frame posted
-   - `slice 10, blocks X, apiCalls Y, presents Z, ...`
-
-3. **Diagnose based on what you see:**
-   - Canvas stays RED: Emscripten GL context creation failed — patch adapted.cpp
-   - Canvas turns GREEN but no game frames: draw.present() → M._submit() not producing visible output
-   - Game frames appear: Everything works! Optimize for 30 FPS.
-
-4. **BN-3.x**: Add Web Audio, WebCodecs movies, IndexedDB saves.
-
-5. **BN-4**: Optimize translator for 30 FPS (need ≤1.8x slowdown from native 16-18ms/frame).
-
-**shortcut:** Diagnostic test patterns on canvas instead of guessing. If canvas stays red after Emscripten loads, the WebGL context creation is the bottleneck.
 
 ## shortlog
 - f6016c5: Browser-native translator build

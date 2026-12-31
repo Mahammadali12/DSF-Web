@@ -2,7 +2,7 @@
 // from its secondary buffer. No decoding, synthesis or external audio requests.
 export function directSound({com,check,byte,put,u32,alloc,release,processHeap}){
     const buffers=new Map(),invalid=0x80070057,oom=0x8007000e;
-    const stats={created:0,plays:0,unlocks:0,bytes:0,pcmBytes:0};
+    const stats={created:0,plays:0,unlocks:0,bytes:0,pcmBytes:0,peak:0};
     const deviceIID='937e0ac595f334489ef67fa99de50966';
     let link;
     const write=(p,v)=>{put(check(p,4,2),v);return 0};
@@ -21,7 +21,8 @@ export function directSound({com,check,byte,put,u32,alloc,release,processHeap}){
         if(!b.pcm||!link)return;
         Atomics.store(b.control,0,cursor(b)/b.stride);
         Atomics.store(b.control,1,b.playing?(b.loop?2:1):0);
-        link({id:b.self,data:b.pcm.buffer,control:b.control.buffer,rate:b.rate});
+        link({id:b.self,data:b.pcm.buffer,control:b.control.buffer,rate:b.rate,
+            versions:b.versions?.buffer});
     }
     function free(s){
         const b=buffers.get(s);
@@ -77,6 +78,22 @@ export function directSound({com,check,byte,put,u32,alloc,release,processHeap}){
             if(b.pcm){
                 b.pcm.set(byte.subarray(p1,p1+n1),p1-b.addr);
                 if(n2)b.pcm.set(byte.subarray(p2,p2+n2),0);
+                // Publish each touched 128-frame region after copying both spans.
+                // Static loops may legitimately repeat, so track streaming writes only.
+                if(b.versions&&b.playing&&b.loop){
+                    const off=p1-b.addr;
+                    if(n1)for(let i=off>>>9;i<(off+n1)/512;i++)Atomics.add(b.versions,i,1);
+                    for(let i=0;i<n2/512;i++)Atomics.add(b.versions,i,1);
+                }
+                // Check both channels on the just-written spans, including
+                // a wrap at the end of the ring. Skip old, untouched audio.
+                if(stats.peak<32768){
+                    let peak=stats.peak;
+                    const first=(p1-b.addr)>>>1;
+                    for(let i=first;i<first+(n1>>>1);i++)peak=Math.max(peak,Math.abs(b.samples[i]));
+                    for(let i=0;i<(n2>>>1);i++)peak=Math.max(peak,Math.abs(b.samples[i]));
+                    stats.peak=peak;
+                }
                 stats.pcmBytes+=n1+n2;
             }
             stats.bytes+=n1+n2;stats.unlocks++;b.lock=null;return 0;
@@ -96,7 +113,11 @@ export function directSound({com,check,byte,put,u32,alloc,release,processHeap}){
         if(!s){release(processHeap,0,addr);return oom}
         const b={...fmt,addr,size,flags,self:s,pos:0,start:0,volume:0,playing:false,
             control:new Int32Array(new SharedArrayBuffer(12))};
-        if(!(flags&1))b.pcm=new Uint8Array(new SharedArrayBuffer(size));
+        if(!(flags&1)){
+            b.pcm=new Uint8Array(new SharedArrayBuffer(size));
+            b.samples=new Int16Array(b.pcm.buffer);
+            if(size>=1024)b.versions=new Int32Array(new SharedArrayBuffer(4*Math.ceil(size/512)));
+        }
         buffers.set(s,b);stats.created++;return write(out,s);
     }
     const methods={

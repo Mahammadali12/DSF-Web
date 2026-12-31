@@ -22,3 +22,6 @@ __pycache__/
 !html/
 !x86/
 !x86/*.sh
+!x86/hot.txt
+
+!x86/shader.c

@@ -242,12 +242,14 @@ function constants(w,params){
             }
         }
     }
-    return out=>{for(const m of moves)out[m.dst]=m.data[m.k]};
+    const copy=out=>{for(const m of moves)out[m.dst]=m.data[m.k]};
+    copy.count=moves.reduce((n,m)=>Math.max(n,1+(m.dst>>>2)),0);
+    return copy;
 }
 export function uniforms(w,params){
     const copy=constants(w,params),pres=comment(w,0x53455250);
     const out=new Float32Array(1040);
-    if(!pres)return ()=>{copy(out);return out};
+    if(!pres)return Object.assign(()=>{copy(out);return out},{count:copy.count});
     const lit=comment(pres,0x54494c43),ops=comment(pres,0x434c5846);
     require(lit&&ops&&lit[0]*2+1<=lit.length,'preshader');
     const view=new DataView(lit.buffer,lit.byteOffset,lit.byteLength);
@@ -278,7 +280,9 @@ export function uniforms(w,params){
         program.push({args,dest,fn,width,dot:op===0x5000});
     }
     const result=new Float64Array(4);
-    return ()=>{
+    const count=program.reduce((n,{dest,width})=>dest.bank===out?
+        Math.max(n,Math.ceil((dest.offset+width)/4)):n,copy.count);
+    return Object.assign(()=>{
         copy(out);update(input);temp.fill(0);
         for(const {args,dest,fn,width,dot} of program){
             for(let i=0;i<width;i++)
@@ -290,5 +294,5 @@ export function uniforms(w,params){
             }else dest.bank.set(result.subarray(0,width),dest.offset);
         }
         return out;
-    };
+    },{count});
 }

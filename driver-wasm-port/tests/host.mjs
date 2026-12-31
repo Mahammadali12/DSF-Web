@@ -16,7 +16,14 @@ const assets={
         return buf;
     }
 };
-export function boot(){
+export function boot({cold=false,onRead}={}){
+    const source=onRead?{...assets,read(path,offset,size){
+        const data=assets.read(path,offset,size);
+        onRead(path,offset,data.length);
+        return data;
+    }}:assets;
+    const download=path=>Uint8Array.from(read(path.slice(1))).buffer;
     return createProcess(new WebAssembly.Module(read('build/driver.wasm')),JSON.parse(read('build/layout.json')),
-        new Uint32Array(Uint8Array.from(read('build/dispatch.bin')).buffer),read('../Driver.exe'),assets,()=>read('build/video-decoder.wasm'));
+        new Uint32Array(Uint8Array.from(read('build/dispatch.bin')).buffer),read('../Driver.exe'),source,
+        ()=>read('build/video-decoder.wasm'),cold?download:undefined);
 }

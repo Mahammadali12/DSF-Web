@@ -182,6 +182,8 @@ async function start(canvas,token){
   };
 }
 onmessage=({data:d})=>{
+  if(d.shared){ready=setupShared(d);ready.catch(sharedError);return}
+  if(d.slot!==undefined){ready.then(submit=>submit(d.slot)).catch(sharedError);return}
   if(d.audio&&socket?.readyState===1)socket.send('log audio '+d.audio);
   if(d.canvas)start(d.canvas,d.token).catch(failure);
   if(d.code)key(d.code,d.down);
@@ -193,3 +195,78 @@ onmessage=({data:d})=>{
     for(let i=0;i<8;i++)keys[536+i]=d.buttons&(1<<i)?128:0;
   }
 };
+
+// The translated game publishes one or more ordered chunks per Present.
+let ready;
+async function setupShared({canvas,shared,audit,benchmark}){
+  const {frameQueue}=await import('./shared.mjs');
+  const q=frameQueue(shared);
+  const M=await create({printErr:console.warn});
+  canvas.addEventListener("webglcontextcreationerror",e=>postMessage({event:"glError",reason:e.statusMessage}));
+  canvas.addEventListener('webglcontextlost',e=>sharedError(Error('WebGL context lost '+e.statusMessage)));
+  self.document={querySelector:s=>s==='#canvas'?canvas:null};
+  try{M._start()}finally{delete self.document}
+  const gl=M.ctx;
+  if(!gl.getExtension('WEBGL_compressed_texture_s3tc')||!gl.getExtension('EXT_color_buffer_float'))
+    throw Error('WebGL2 requires S3TC and float render targets');
+  const debug=gl.getExtension('WEBGL_debug_renderer_info');
+  postMessage({event:'renderer',device:gl.getParameter(debug?.UNMASKED_RENDERER_WEBGL??gl.RENDERER),
+    width:gl.drawingBufferWidth,height:gl.drawingBufferHeight,shared:shared instanceof SharedArrayBuffer});
+  function orange(x,y,w,h){
+    const pixels=new Uint8Array(w*h*4);
+    gl.readPixels(x,540-y-h,w,h,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+    let count=0;
+    for(let i=0;i<pixels.length;i+=4)
+      if(pixels[i]>205&&pixels[i+1]>110&&pixels[i+1]<210&&pixels[i+2]<95)count++;
+    return count;
+  }
+  let driving=false;
+  const timer=audit&&gl.getExtension('EXT_disjoint_timer_query_webgl2');
+  const queries=[];
+  let last=0,ptr=0,capacity=0;
+  return slot=>{
+    const t=performance.now(),n=Atomics.load(q.flags,slot);
+    if(!n||n>q.slots[slot].length)throw Error('Bad packet size '+n);
+    if(n>capacity){
+      M._free(ptr);
+      capacity=Math.max(n,4<<20);
+      ptr=M._malloc(capacity);
+      if(!ptr)throw Error('Draw buffer allocation failed');
+    }
+    M.HEAPU8.set(q.slots[slot].subarray(0,n),ptr);
+    Atomics.store(q.flags,slot,0);
+    Atomics.notify(q.flags,slot);
+    if(timer){
+      while(queries.length&&gl.getQueryParameter(queries[0].q,gl.QUERY_RESULT_AVAILABLE)){
+        const {q,frame}=queries.shift();
+        if(!gl.getParameter(timer.GPU_DISJOINT_EXT))
+          postMessage({event:'gpu',frame,ms:gl.getQueryParameter(q,gl.QUERY_RESULT)*1e-6});
+        gl.deleteQuery(q);
+      }
+    }
+    const qTime=timer&&last%30===29&&queries.length<4?gl.createQuery():null;
+    if(qTime)gl.beginQuery(timer.TIME_ELAPSED_EXT,qTime);
+    const frame=M._submit(ptr,n);
+    if(qTime){
+        gl.endQuery(timer.TIME_ELAPSED_EXT);
+        queries.push({q:qTime,frame});
+    }
+    if(frame===0)return;
+    if(frame!==last+1)throw Error('Unexpected frame '+frame+' after '+last);
+    last=frame;
+    gl.flush();
+    const time=performance.now();
+    const draws=M._draws();
+    let select=false;
+    if(benchmark&&!driving&&draws>300&&frame%10===0){
+      driving=orange(735,473,135,14)>450;
+      select=!driving&&orange(778,310,80,68)>130;
+    }
+    postMessage({event:'frame',frame,time,cpuMs:time-t,bytes:n,draws,select,driving});
+    if(audit&&(frame===1||frame===10||frame%60===0)){
+      canvas.convertToBlob().then(body=>fetch('/shot/'+frame,{method:'POST',body}));
+      if(gl.isContextLost())throw Error('WebGL context lost');
+    }
+  };
+}
+function sharedError(e){postMessage({event:'error',message:String(e)+' '+e.stack})}

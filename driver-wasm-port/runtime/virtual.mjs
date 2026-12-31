@@ -38,7 +38,6 @@ export function virtualMemory({api,byte,protect,check,put,err,limit,heapEnd}){
         if(flags&0x1000)change(r,start,end,mode,true);
         return start;
     }
-    api('VirtualAlloc',4,allocate);
     api('VirtualFree',3,(p,size,flags)=>{
         const r=lookup(p,p+size);
         if(!r)return fail(487);

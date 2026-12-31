@@ -28,6 +28,7 @@ struct Clip {
     std::vector<uint8_t> planes;
     std::vector<int16_t> stereo;
     unsigned number=0;
+    bool audioOnly=false;
 
     ~Clip(){
         av_packet_free(&packet);
@@ -60,6 +61,7 @@ struct Clip {
            file->nb_streams>33||!file->nb_streams)return false;
         for(unsigned i=0;i<file->nb_streams;i++){
             auto *s=file->streams[i];
+            if(!i&&audioOnly)continue;
             if(i&&(mute||s->id>4))continue;
             auto *decoder=avcodec_find_decoder(s->codecpar->codec_id);
             if(!decoder)return false;
@@ -78,6 +80,13 @@ struct Clip {
     bool next(){
         while(av_read_frame(file,packet)>=0){
             int index=packet->stream_index;
+            if(!index&&audioOnly){
+                // Use the same video packet boundaries and mix calculation
+                // as the combined decoder, without decoding video twice.
+                av_packet_unref(packet);
+                mix();
+                return true;
+            }
             auto &t=tracks[index];
             if(!t.codec){av_packet_unref(packet);continue;}
             int rc=avcodec_send_packet(t.codec,packet);
@@ -137,6 +146,13 @@ EMSCRIPTEN_KEEPALIVE Clip *movie_open(uint8_t *data,int size,int mute){
     if(c->open(mute))return c;
     delete c;return nullptr;
 }
+EMSCRIPTEN_KEEPALIVE Clip *movie_open_audio(uint8_t *data,int size){
+    auto *c=new Clip;
+    c->data=data;c->size=size;c->audioOnly=true;
+    if(c->open(false))return c;
+    delete c;return nullptr;
+}
+EMSCRIPTEN_KEEPALIVE int movie_next_audio(Clip *c){return c->audioOnly&&c->next();}
 EMSCRIPTEN_KEEPALIVE void movie_close(Clip *c){delete c;}
 EMSCRIPTEN_KEEPALIVE int movie_next(Clip *c){return c->next()?c->planes.size():0;}
 EMSCRIPTEN_KEEPALIVE uint8_t *movie_pixels(Clip *c){return c->planes.data();}

@@ -139,10 +139,21 @@ export function installFiles({api,check,byte,err,put,u32,string,sendText,assets,
     }
     api('GetOverlappedResult',4,(h,over,bytes,wait)=>{
         const f=handles.get(h);if(!f)return fail(6,0);
-        check(over,20,2);if(bytes)put(check(bytes,4,2),u32(over+4));return 1;
+        check(over,20);if(bytes)put(check(bytes,4,2),u32(over+4));
+        err(0);return 1;
     });
     api('GetFileType',1,h=>handles.has(h)?1:fail(6));
-    api('CloseHandle',1,h=>handles.delete(h)||closeExtra?.(h)?1:fail(6));
+    const profileFiles=new Set(['offline.ini','graphics.ini','player\\savegames\\autosave.dat'].map(f=>ubi+'\\'+f));
+    let commit;
+    api('CloseHandle',1,h=>{
+        const f=handles.get(h);
+        if(!f)return closeExtra?.(h)?1:fail(6);
+        handles.delete(h);
+        if(commit&&f.write&&profileFiles.has(f.name)){
+            return commit(f.name,f.file.data).then(()=>1,()=>fail(112));
+        }
+        return 1;
+    });
     api('GetFileSize',2,(h,hi)=>{
         const f=handles.get(h);if(!f)return fail(6,-1);
         if(hi)put(check(hi,4,2),Math.floor(f.file.size/4294967296));
@@ -183,13 +194,16 @@ export function installFiles({api,check,byte,err,put,u32,string,sendText,assets,
                 byte.set(b,p);put(over+4,b.length);if(count)put(count,b.length);put(over,0)}
             else {put(over+4,0);put(over,0)}
             const ev=u32(over+16);if(ev)signalEvent?.(ev);
+            err(0);
             return 1;
         }
         n=Math.min(n,Math.max(0,f.file.size-f.pos));
-        if(!n)return 1;
+        if(!n){err(0);return 1}
         check(p,n,2);
         const b=f.file.data?.subarray(f.pos,f.pos+n)??await assets.read(f.name,f.pos,n);
-        byte.set(b,p);f.pos+=b.length;put(count,b.length);return 1;
+        byte.set(b,p);f.pos+=b.length;
+        if(count)put(count,b.length);
+        err(0);return 1;
     });
     api('WriteFile',5,(h,p,n,count,over)=>{
         if(count)put(check(count,4,2),0);
@@ -215,5 +229,5 @@ export function installFiles({api,check,byte,err,put,u32,string,sendText,assets,
         }
         f.file.data.set(byte.subarray(p,p+n),f.pos);f.pos=end;put(count,n);return 1;
     });
-    return {handles,local,dirs};
+    return {handles,local,dirs,profileFiles,onCommit(fn){commit=fn}};
 }

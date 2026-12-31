@@ -19,6 +19,7 @@ def report(run):
         raise ValueError(f'{run}: set DSF_BEGIN when recording a timed drive')
     with (run/'frames.tsv').open() as f:
         rows = list(csv.DictReader(f, delimiter='\t'))[start-1:]
+    start=cfg.get('offset',start)
     if len(rows) < 2 or any(int(r['frame']) != i for i,r in enumerate(rows,start)):
         raise ValueError(f'{run}: missing frames')
     stamps = [float(r['time_ms']) for r in rows]

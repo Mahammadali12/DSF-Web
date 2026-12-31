@@ -1,0 +1,31 @@
+;; 0x4085d0 selects between four pairs of words, one bit at a time.
+;; Validate all ranges before writing, then leave exactly the original
+;; scratch and saved-register image. Unusual aliases use the scalar path.
+(local $maskPtr i32) (local $aPtr i32) (local $bPtr i32)
+(local $dstPtr i32) (local $vec v128) (local $second v128)
+(block $slow
+  (local.set $r4 (global.get $esp))
+  (br_if $slow (i32.ge_u (local.get $r4) (i32.const 1073741824)))
+  (br_if $slow (i32.gt_u (i32.sub (i32.and (local.get $r4) (i32.const 4095)) (i32.const 32)) (i32.const 4044)))
+  (br_if $slow (i32.ne (i32.load8_u offset=1124073472 (i32.shr_u (local.get $r4) (i32.const 12))) (i32.const 3)))
+  (local.set $dstPtr (i32.load offset=4 (local.get $r4)))
+  (local.set $maskPtr (i32.load offset=8 (local.get $r4)))
+  (local.set $aPtr (i32.load offset=12 (local.get $r4)))
+  (local.set $bPtr (i32.load offset=16 (local.get $r4)))
+  ;; POINTER_CHECKS
+  (local.set $second (v128.load (local.get $bPtr)))
+  (local.set $vec (v128.bitselect (local.get $second) (v128.load (local.get $aPtr)) (v128.load (local.get $maskPtr))))
+  (local.set $m (i32.sub (local.get $r4) (i32.const 32)))
+  (i32.store (local.get $m) (global.get $edi))
+  (i32.store offset=4 (local.get $m) (global.get $esi))
+  (i32.store offset=8 (local.get $m) (global.get $ebp))
+  (i32.store offset=12 (local.get $m) (global.get $ebx))
+  (v128.store offset=16 (local.get $m) (local.get $second))
+  (v128.store (local.get $dstPtr) (local.get $vec))
+  (global.set $eax (local.get $dstPtr))
+  (global.set $ecx (i32x4.extract_lane 0 (local.get $vec)))
+  (global.set $edx (i32x4.extract_lane 1 (local.get $vec)))
+  (global.set $flags (call $alu (global.get $flags) (i32.sub (local.get $r4) (i32.const 16))
+      (i32.const 16) (local.get $r4) (i32.const 32) (i32.const 1)))
+  (global.set $esp (i32.add (local.get $r4) (i32.const 4)))
+  (return (i32.load (local.get $r4))))

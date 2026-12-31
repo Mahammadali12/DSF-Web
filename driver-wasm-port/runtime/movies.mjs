@@ -1,7 +1,7 @@
 import {decoder,planar} from './decoder.mjs';
 // Bink 1 file ABI and guest-owned planar frame buffers.
 export function movies({services,alloc,release,processHeap,byte,check,put,u32,string,assets,codec}){
-    let present;
+    let present,observe;
     const sessions=new Map(),pool=new Set(),config={};
     const stats={opened:0,decoded:0,decodedMs:0,closed:0};
     const api=(name,n,fn)=>services.set('binkw32.dll!_Bink'+name+'@'+n*4,{n,fn});
@@ -24,7 +24,7 @@ export function movies({services,alloc,release,processHeap,byte,check,put,u32,st
         const f=path&&assets.stat(path);
         const length=memory?u32(check(p+4,4))+8:f?.size;
         if(!length||length<44||length>256*1024*1024)return 0;
-        loading??=Promise.resolve(codec()).then(decoder);
+        loading??=codec.planar?codec.planar():Promise.resolve(codec()).then(decoder);
         d=await loading;
         const ptr=d.decoder_alloc(length);
         if(!ptr)return 0;
@@ -46,7 +46,9 @@ export function movies({services,alloc,release,processHeap,byte,check,put,u32,st
         if(!obj){d.decoder_close(handle);return 0}
         [w,h,frames,1,0,rate,div,0,flags,vf].forEach((v,i)=>put(obj+4*i,v));
         put(obj+56,n);
-        sessions.set(obj,{handle,w,h,frames,rate,div,vf,tracks,start:null,frame:1,base:1,paused:false,video:true,sound:true});
+        const id=stats.opened+1;
+        sessions.set(obj,{id,decoded:0,ordered:true,handle,w,h,frames,rate,div,vf,tracks,start:null,frame:1,base:1,paused:false,video:true,sound:true});
+        observe?.({event:'movieOpen',id,frames,w,h});
         stats.opened++;stats.last=[w,h,frames,rate,div];return obj;
     }
     api('Open',2,open);
@@ -57,12 +59,26 @@ export function movies({services,alloc,release,processHeap,byte,check,put,u32,st
             return fn(m,p,...a);
         });
     }
-    use('Close',1,(m,p)=>{d.decoder_close(m.handle);sessions.delete(p);release(processHeap,0,p);stats.closed++});
+    use('Close',1,(m,p)=>{
+        d.decoder_close(m.handle);sessions.delete(p);release(processHeap,0,p);stats.closed++;
+        observe?.({event:'movieClose',id:m.id,frames:m.frames,decoded:m.decoded,last:m.last,ordered:m.ordered});
+    });
     use('GetTrackID',2,(m,p,i)=>m.tracks[i]??0);
-    use('SetSoundOnOff',2,(m,p,v)=>{m.sound=!!v;return 1});
+    use('SetSoundOnOff',2,(m,p,v)=>{
+        if(m.sound&&!v)d.endAudio?.(m.handle);
+        m.sound=!!v;return 1;
+    });
     use('SetVideoOnOff',2,(m,p,v)=>{m.video=!!v;return 1});
     use('SetVolume',3,(m,p,t,v)=>{m.volume=v});
-    use('Pause',2,(m,p,on)=>{m.paused=!!on;if(!on)m.start=null;return +m.paused});
+    use('Pause',2,(m,p,on)=>{
+        if(m.paused!==!!on){
+            m.paused=!!on;
+            if(m.paused)d.endAudio?.(m.handle);
+            else m.start=null;
+            observe?.({event:'moviePause',id:m.id,paused:m.paused,frame:m.frame});
+        }
+        return +m.paused;
+    });
     api('GetPlatformInfo',2,()=>0);
     use('GetRealtime',3,(m,p,out,n)=>{
         check(out,56,2);byte.fill(0,out,out+56);put(out,m.frame);put(out+4,m.rate);put(out+8,m.div);
@@ -78,7 +94,9 @@ export function movies({services,alloc,release,processHeap,byte,check,put,u32,st
     use('Wait',1,m=>+(m.paused||(m.start!==null&&performance.now()<m.start+1000*m.div*(m.frame-m.base)/m.rate)));
     use('ShouldSkip',1,()=>0);
     use('Goto',3,(m,p,index)=>{
+        d.endAudio?.(m.handle);
         m.frame=Math.max(1,Math.min(m.frames,index));m.start=null;put(p+12,m.frame);
+        observe?.({event:'movieSeek',id:m.id,frame:m.frame});
         d.decoder_goto_frame(m.handle,m.frame-1);
     });
     function frame(m,p){
@@ -92,17 +110,23 @@ export function movies({services,alloc,release,processHeap,byte,check,put,u32,st
             if(!addr||pitch<w)throw Error('Invalid movie plane '+i+' pitch '+pitch);
             check(addr,(h-1)*pitch+w,2);planes.push({p:addr,pitch});
         }
-        if(d.decoder_do_frame(m.handle)!==0){put(p+28,1);return 1}
-        const ptr=d.decoder_get_frame_rgba_ptr(m.handle);
-        const pixels=new Uint8Array(d.memory.buffer,ptr,m.w*m.h*4);
-        if(m.video){planar(pixels,m.w,m.h,byte,planes);present?.(m.w,m.h,byte,planes)}
+        if(d.decode){
+            if(!d.decode(m,byte,planes)){put(p+28,1);return 1}
+        }else{
+            if(d.decoder_do_frame(m.handle)!==0){put(p+28,1);return 1}
+            const ptr=d.decoder_get_frame_rgba_ptr(m.handle);
+            const pixels=new Uint8Array(d.memory.buffer,ptr,m.w*m.h*4);
+            if(m.video)planar(pixels,m.w,m.h,byte,planes);
+        }
+        if(m.video)present?.(m.w,m.h,byte,planes);
         if(m.start===null){m.start=t;m.base=m.frame}
         put(p+16,m.frame);m.last=m.frame;
+        if(++m.decoded!==m.frame)m.ordered=false;
         stats.decoded++;stats.decodedMs+=performance.now()-t;
         return 0;
     }
     use('DoFrame',1,frame);
     use('DoFrameAsync',3,(m,p)=>{m.complete=frame(m,p)===0;return +m.complete});
     use('DoFrameAsyncWait',2,m=>+!!m.complete);
-    return {stats,sessions,attach(fn){present=fn}};
+    return {stats,sessions,attach(fn,onMovie){present=fn;observe=onMovie}};
 }

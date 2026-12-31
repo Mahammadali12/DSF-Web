@@ -169,6 +169,25 @@ def lower(i,flags=True):
         if m[-2]=='s':v=f'({k}.replace_lane 0 {a} ({k}.extract_lane 0 {v}))'
         return put(i,v)
     if m=='cvtdq2ps':return put(i,f'(f32x4.convert_i32x4_s {val(i,1)})')
+    if m in ('cvtps2dq','cvttps2dq') and size(i,0)==128:
+        # Round the four lanes as requested by MXCSR. The truncating form
+        # ignores MXCSR. Store the operand once so a guest fault precedes
+        # any destination change, including when src and dst are identical.
+        v=val(i,0)
+        code=put(i,val(i,1))
+        if m=='cvtps2dq':
+            rc=op('and',op('shr_u',get('mxcsr'),c(13)),c(3))
+            rounded=v
+            for mode,fn in reversed(list(enumerate(('nearest','floor','ceil')))):
+                rounded=f'(if (result v128) {op("eq",rc,c(mode))} (then (f32x4.{fn} {v})) (else {rounded}))'
+            code+=put(i,rounded)
+        # Negative overflow already saturates to INT_MIN. Positive
+        # overflow and NaN must also produce x86 integer indefinite.
+        valid=f'(f32x4.lt {v} (v128.const f32x4 2147483648 2147483648 2147483648 2147483648))'
+        invalid='(i32x4.splat (i32.const -2147483648))'
+        return code+put(i,f'(v128.bitselect (i32x4.trunc_sat_f32x4_s {v}) {invalid} {valid})')
+    if m=='packssdw' and size(i,0)==128:
+        return put(i,f'(i16x8.narrow_i32x4_s {val(i,0)} {val(i,1)})')
     if m=='sqrtps':return put(i,f'(f32x4.sqrt {val(i,1)})')
     if m=='pushfd':return push(i,op('and',get('flags'),c(~0x30000)))
     if m=='popfd':
@@ -300,6 +319,8 @@ def lower(i,flags=True):
         return setg('eax',op('or',op('and',get('eax'),c(~0xff00)),op('shl',op('and',get('flags'),c(0xd7)),c(8))))
     if m=='sahf':
         return setg('flags',op('or',op('and',get('flags'),c(~0xd5)),op('and',op('shr_u',get('eax'),c(8)),c(0xd5))))
+    if m=="psrad" and size(i,0)==128 and i.op1_kind==K.IMMEDIATE8:
+        return put(i,f"(i32x4.shr_s {val(i,0)} {c(min(i.immediate8,31))})")
     if m in ('psrlq','psllq','psrld','pslld') and size(i,0)==128 and i.op1_kind==K.IMMEDIATE8:
         bits=64 if m.endswith('q') else 32
         operation='shr_u' if m[2]=='r' else 'shl'
@@ -650,7 +671,7 @@ def optimize_block(text):
     stores=''.join(f'(global.set ${r} (local.get $r{idx[r]}))' for r in mod)
     return loads+text+stores
 
-def emit(compiled,failures,offset=None):
+def preamble(compiled,offset=None):
     code=['(module', (ROOT/'driver-wasm-port/runtime/cpu.wat').read_text()]
     code.append((ROOT/'driver-wasm-port/runtime/registers.wat').read_text())
     code.append((ROOT/"driver-wasm-port/runtime/x87.wat").read_text())
@@ -675,6 +696,27 @@ def emit(compiled,failures,offset=None):
     for fn in ('sin','cos','tan','atan2'):
         params='f64 f64' if fn=='atan2' else 'f64'
         code.insert(1,f'(import "math" "{fn}" (func ${fn} (param {params}) (result f64)))')
+    return code
+
+def dispatcher():
+    return f'''(func $run (export "run") (param $start i32)(param $fuel i32)(result i32)
+        (local $slot i32)
+        local.get $fuel global.set $budget
+        local.get $start global.set $ip
+        i32.const 0 global.set $fault
+        i32.const 0 global.set $steps
+        (block $end (loop $dispatch
+          (br_if $end (i32.ge_u (global.get $steps) (local.get $fuel)))
+          (br_if $end (i32.ge_u (i32.sub (global.get $ip) {c(lo)}) {c(hi-lo)}))
+          global.get $ip i32.const 2 i32.shl i32.load offset={LIMIT-lo*4} local.tee $slot
+          i32.eqz br_if $end
+          local.get $slot call_indirect (type $block) global.set $ip
+          global.get $steps i32.const 1 i32.add global.set $steps
+          global.get $fault i32.eqz br_if $dispatch))
+        global.get $ip)'''
+
+def emit(compiled,failures,offset=None):
+    code=preamble(compiled,offset)
     grouped=set()
     entries={}
     if offset is None:
@@ -698,21 +740,7 @@ def emit(compiled,failures,offset=None):
         code.append(f'(func $b{va:x} (type $block) {LOCALS} {body})')
     code.append(f'(elem (i32.const {offset or 1}) '+ ' '.join(f'$b{va:x}' for va in compiled)+')')
     if offset is not None:return wasmtime.wat2wasm('\n'.join(code)+')')
-    code.append(f'''(func $run (export "run") (param $start i32)(param $fuel i32)(result i32)
-        (local $slot i32)
-        local.get $fuel global.set $budget
-        local.get $start global.set $ip
-        i32.const 0 global.set $fault
-        i32.const 0 global.set $steps
-        (block $end (loop $dispatch
-          (br_if $end (i32.ge_u (global.get $steps) (local.get $fuel)))
-          (br_if $end (i32.ge_u (i32.sub (global.get $ip) {c(lo)}) {c(hi-lo)}))
-          global.get $ip i32.const 2 i32.shl i32.load offset={LIMIT-lo*4} local.tee $slot
-          i32.eqz br_if $end
-          local.get $slot call_indirect (type $block) global.set $ip
-          global.get $steps i32.const 1 i32.add global.set $steps
-          global.get $fault i32.eqz br_if $dispatch))
-        global.get $ip))''')
+    code.append(dispatcher()+")")
     # Keep only the address order and counters while Wasmtime assembles
     # the full image. It needs its own copy of the text during parsing.
     instructions=sum(t[1] for t in compiled.values())

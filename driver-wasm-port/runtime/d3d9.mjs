@@ -105,6 +105,7 @@ export function installD3D9(ctx){
         const o=live.get(self);
         if(!o)return 0;
         if(--o.refs>0)return o.refs;
+        renderer?.release?.(self);
         live.delete(self);
         try{o.data.free?.(o.data)}catch(e){throw e}
         release(heap,0,self);
@@ -177,6 +178,7 @@ export function installD3D9(ctx){
             buf={ptr,pitch,total};t.buffers.set(key,buf);
         }
         if(t.format===50)planes.set(buf.ptr,buf);
+        t.textureRevision=(t.textureRevision||0)+1;
         buf.revision=(buf.revision||0)+1;
         check(lockedRect,8,2);
         put(lockedRect,buf.pitch);put(lockedRect+4,buf.ptr+y*pitch+x*bytes);
@@ -409,7 +411,7 @@ export function installD3D9(ctx){
         return {
             d3d,width,height,format,hwnd,windowed:1,flags,autoDepth,depthFmt,
             backbuffer:0,swapchain:0,rt:[0,0,0,0],depth:0,
-            rs,textures:new Array(16).fill(0),tss:new Map(),ss:new Map(),
+            rs,textures:new Array(16).fill(0),tss:new Map(),ss:new Map(),samplers:new Uint32Array(16),
             transforms:new Map(),streams:Array.from({length:16},()=>({vb:0,offset:0,stride:0})),
             streamFreq:new Uint32Array(16),indices:0,vdecl:0,fvf:0,
             vs:0,ps:0,
@@ -623,7 +625,14 @@ export function installD3D9(ctx){
         GetTextureStageState:(s,o,stage,type,out)=>{w32(out,o.data.tss.get((stage<<8)|type)||0);return OK},
         SetTextureStageState:(s,o,stage,type,value)=>{if(stage<16)o.data.tss.set((stage<<8)|type,value>>>0);return OK},
         GetSamplerState:(s,o,stage,type,out)=>{w32(out,o.data.ss.get((stage<<8)|type)||0);return OK},
-        SetSamplerState:(s,o,stage,type,value)=>{if(stage<16||(stage>=257&&stage<=260))o.data.ss.set((stage<<8)|type,value>>>0);return OK},
+        SetSamplerState:(s,o,stage,type,value)=>{
+            if(stage<16||(stage>=257&&stage<=260))o.data.ss.set((stage<<8)|type,value>>>0);
+            if(stage<16&&type>=1&&type<=7&&type!==4){
+                const shift=(type-1)*3;
+                o.data.samplers[stage]=(o.data.samplers[stage]&~(7<<shift))|((value&7)<<shift);
+            }
+            return OK;
+        },
         ValidateDevice:(s,o,out)=>{w32(out,1);return OK},
         SetPaletteEntries:()=>OK, GetPaletteEntries:()=>OK,
         SetCurrentTexturePalette:(s,o,p)=>{o.data.palette=p>>>0;return OK},

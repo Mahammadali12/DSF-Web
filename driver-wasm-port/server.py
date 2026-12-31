@@ -15,6 +15,8 @@ assets=sorted(rows)
 public={'/':'index.html',**{'/runtime/'+p.name:'runtime/'+p.name for p in (HERE/'runtime').glob('*.mjs')}}
 for name in ('dispatch.bin','layout.json','driver.wasm','video-decoder.wasm','files.json','missing.json'):
     public['/build/'+name]='build/'+name
+for name in ('host.mjs','host.wasm'):
+    public['/worker/'+name]='build/renderer/'+name
 mime={'.html':'text/html; charset=utf-8','.json':'application/json','.wasm':'application/wasm','.mjs':'text/javascript'}
 class Handler(BaseHTTPRequestHandler):
     protocol_version='HTTP/1.1'
@@ -42,6 +44,8 @@ class Handler(BaseHTTPRequestHandler):
             if a>b or b>=size or b-a>=1048576:return self.send_error(416)
         elif re.fullmatch(r'/build/cold(?:[.]bin|-[0-9]{1,3}[.]wasm)',uri):
             path=BUILD/uri.rsplit('/',1)[1]
+        elif uri in public:
+            path=HERE/public[uri]
         elif re.fullmatch(r'/worker/[^/]+\.mjs',uri):
             path=HERE/uri[1:]
         elif re.fullmatch(r'/renderer/[^/]+\.mjs',uri):
@@ -50,8 +54,6 @@ class Handler(BaseHTTPRequestHandler):
             path=HERE/uri[1:]
         elif re.fullmatch(r'/build/(?:x86|renderer)/.+',uri):
             path=HERE/uri[1:]
-        elif uri in public:
-            path=HERE/public[uri]
         else:return self.send_error(404)
         if path.resolve()!=path or not path.is_file():return self.send_error(404)
         with path.open('rb') as f:

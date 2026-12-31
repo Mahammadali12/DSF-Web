@@ -11,7 +11,7 @@ import {bind,coldLoader} from './core.mjs';
 const TEB=0x300000, PEB=0x310000, TLS=0x320000, KERNEL=0x48000000;
 const HEAP=0x2000000, STACK=0x200000;
 const align=(n,a)=>Math.ceil(n/a)*a;
-export async function createProcess(module,layout,targets,file,assets,codec,download) {
+export async function createProcess(module,layout,targets,file,assets,codec,download,measure=true) {
     const LIMIT=layout.limit;
     const hash=await crypto.subtle.digest('SHA-256',file);
     if(Array.from(new Uint8Array(hash),x=>x.toString(16).padStart(2,'0')).join('')!==layout.hash)
@@ -182,6 +182,12 @@ export async function createProcess(module,layout,targets,file,assets,codec,down
     api('EncodePointer',1,v=>v^secret);api('DecodePointer',1,v=>v^secret);
     let next=HEAP;
     const vm=virtualMemory({api,byte,protect,check,put,err,limit:LIMIT,heapEnd:()=>next});
+    api('VirtualAlloc',4,(p,size,flags,mode)=>{
+        // The Wwise allocator uses PAGE_EXECUTE_READWRITE for its streaming
+        // data pool. Only supply ordinary, non-executable guest pages.
+        if(mode===0x40&&!p&&flags===0x1000&&u32(e.esp.value)===0x847fea)mode=4;
+        return vm.allocate(p,size,flags,mode);
+    });
     const heaps=new Map(),free=[];
     function create(flags,initial,max){
         if(max && initial>max)return 0;
@@ -403,10 +409,29 @@ export async function createProcess(module,layout,targets,file,assets,codec,down
     }});
     const U=(name,n,fn)=>services.set('user32.dll!'+name,{n,fn});
     let mainWnd=0x2001, screenW=1920, screenH=1080, winClass=0xc001, quit=false;
-    const winExtra=new Map();
+    const winExtra=new Map(),messages=[];
+    let windowProc=0,activated=false,interactive=false;
+    function queueMessage(id,w,l){
+        if(messages.length<256)messages.push([mainWnd,id,w,l,(performance.now()-ns)>>>0,0,0]);
+    }
+    function peekMessage(out,h,low,high,remove){
+        if(interactive&&!activated&&d3d9.stats.presents>=3){
+            activated=true;
+            queueMessage(0x1c,1,0);queueMessage(6,1,0);queueMessage(7,0,0);
+        }
+        if(!messages.length||!out)return 0;
+        const index=messages.findIndex(([hwnd,id])=>(!h||h===hwnd)&&
+            ((!low&&!high)||(id>=low&&id<=high)));
+        if(index<0)return 0;
+        check(out,28,2);
+        messages[index].forEach((v,i)=>put(out+4*i,v));
+        if(remove&1)messages.splice(index,1);
+        return 1;
+    }
+    const invokeWindow={};
     U('LoadIconA',2,()=>0x1001);
     U('GetDesktopWindow',0,()=>0x100);
-    U('RegisterClassA',1,p=>{check(p,40);return winClass});
+    U('RegisterClassA',1,p=>{check(p,40);windowProc=u32(p+4);return winClass});
     U('UnregisterClassA',2,()=>1);
     U('CreateWindowExA',12,(ex,cls,title,style,x,y,w,h,parent,menu,inst,param)=>{
         mainWnd=0x2001;
@@ -455,10 +480,29 @@ export async function createProcess(module,layout,targets,file,assets,codec,down
     U('GetSystemMetrics',1,i=>({0:screenW,1:screenH,2:17,3:17,4:23,5:0,6:0,7:0,8:0,9:0,10:0,11:0,12:0,13:0,14:0,15:0,
         16:0,17:0,18:0,19:0,20:17,21:0,22:0,23:0,24:0,25:0,26:0,27:0,28:0,29:0}[i]??0));
     U('UpdateWindow',1,()=>1);
-    U('PeekMessageA',5,()=>0);
-    U('GetMessageA',4,()=>0);
-    U('TranslateMessage',1,()=>0);
-    U('DispatchMessageA',1,()=>0);
+    U('PeekMessageA',5,peekMessage);
+    U('GetMessageA',4,(p,h,a,b)=>peekMessage(p,h,a,b,1));
+    U('TranslateMessage',1,p=>{
+        if(!p)return 0;
+        check(p,16);
+        const key=u32(p+8);
+        if(u32(p+4)===0x100&&([8,13,32].includes(key)||(key>=48&&key<=90)))
+            queueMessage(0x102,key,u32(p+12));
+        return 1;
+    });
+    U('DispatchMessageA',1,p=>{
+        if(!windowProc||!p)return 0;
+        check(p,16);
+        if(windowProc<layout.lo||windowProc>=layout.hi)throw Error('Invalid window procedure');
+        const sp=e.esp.value>>>0;
+        // Tail-call the translated stdcall handler. Its RET 16 restores the
+        // exact stack depth of a one-argument DispatchMessageA return.
+        check(sp-12,20,2);
+        const args=[u32(sp),u32(p),u32(p+4),u32(p+8),u32(p+12)];
+        args.forEach((v,i)=>put(sp-12+i*4,v));
+        e.esp.value=sp-12;
+        return invokeWindow;
+    });
     U('PostQuitMessage',1,()=>{quit=true});
     U('GetKeyboardState',1,p=>{check(p,256,2);byte.fill(0,p,p+256);return 1});
     U('keybd_event',4,()=>{});
@@ -537,7 +581,9 @@ export async function createProcess(module,layout,targets,file,assets,codec,down
         if(!obj)return 0x8007000e;
         put(out,obj);return 0;
     }});
-    const input=installInput({services,guid,com,check,byte,u32,put});
+    const input=installInput({services,guid,com,check,byte,u32,put,onKey:(vk,scan,down)=>{
+        if(activated)queueMessage(down?0x100:0x101,vk,1|((scan&127)<<16)|((scan&128)<<17)|(down?0:0xc0000000));
+    }});
     services.set('iphlpapi.dll!GetAdaptersInfo',{n:2,fn:(data,size)=>{put(check(size,4,2),0);return 232}});
     const ws=(name,n,fn)=>services.set('ws2_32.dll!'+name,{n,fn});
     ws('WSACreateEvent',0,()=>newObj('event',{manual:true,signaled:false}));
@@ -643,7 +689,15 @@ export async function createProcess(module,layout,targets,file,assets,codec,down
         e.esp.value=sp-4;e.ecx.value=ptr;
         return 0xbb9700;
     }
-    let pc=layout.entry,blocks=0,apiCalls=0,apiMs=0,wasmMs=0;
+    let pc=layout.entry,blocks=0,apiCalls=0,apiMs=0,wasmMs=0,apiCounts,run=e.run;
+    function countApis(){
+        apiCounts=new Map();
+        return ()=>{
+            const rows=Array.from(apiCounts,([imp,n])=>[imp.key,n]);
+            apiCounts=undefined;
+            return rows.sort((a,b)=>b[1]-a[1]);
+        };
+    }
     function report(reason) {
         const n=Math.min(traceCount,128),start=(traceCount-n)&127,trace=[];
         for(let i=Math.max(0,n-12);i<n;i++){const j=(start+i)&127;trace.push([traceName[j],traceRet[j].toString(16)])}
@@ -667,8 +721,9 @@ export async function createProcess(module,layout,targets,file,assets,codec,down
             // avoid both a negative Map lookup and a string-key lookup.
             const slot=(pc-KERNEL-0x1000)>>>0;
             const imp=!(slot&15)&&slot<imports.length*16?imports[slot>>>4]:undefined;
-            const t=performance.now();
+            const t=measure?performance.now():0;
             if(imp){
+                if(apiCounts)apiCounts.set(imp,(apiCounts.get(imp)||0)+1);
                 const impl=imp.impl??=services.get(imp.key);
                 if(!impl)return report('Missing API '+imp.key);
                 const sp=e.esp.value>>>0;
@@ -692,16 +747,22 @@ export async function createProcess(module,layout,targets,file,assets,codec,down
                     }
                     if(out instanceof Promise)out=await out;
                 }catch(x){return report(x.message)}
+                if(out===invokeWindow){
+                    pc=windowProc;apiCalls++;
+                    if(measure)apiMs+=performance.now()-t;
+                    continue;
+                }
                 if(out!==undefined)e.eax.value=out;
                 pc=u32(sp);e.esp.value=sp+4+impl.n*4;
-                apiCalls++;apiMs+=performance.now()-t;
+                apiCalls++;if(measure)apiMs+=performance.now()-t;
             }else{
-                try{pc=e.run(pc,Math.min(100000,stop-blocks-apiCalls))>>>0}
+                try{pc=run(pc,Math.min(100000,stop-blocks-apiCalls))>>>0}
                 catch(x){pc=e.ip.value>>>0;return report(x.message)}
-                wasmMs+=performance.now()-t;
-                blocks+=e.steps.value;tasks.current.blocks+=e.steps.value;
+                if(measure)wasmMs+=performance.now()-t;
+                const steps=e.steps.value;
+                blocks+=steps;tasks.current.blocks+=steps;
                 if(e.fault.value)return report('Unsupported instruction');
-                if(!e.steps.value){
+                if(!steps){
                     if(extra&&await extra.link(pc))continue;
                     return report('Untranslated target');
                 }
@@ -709,5 +770,5 @@ export async function createProcess(module,layout,targets,file,assets,codec,down
         }
         return report('Budget');
     }
-    return {...cpu,execute,services,files,input,d3d9,vm,tasks,sound,video};
+    return {...cpu,activate(){interactive=true},setRunner(fn){run=fn},execute,countApis,services,files,input,d3d9,vm,tasks,sound,video};
 }

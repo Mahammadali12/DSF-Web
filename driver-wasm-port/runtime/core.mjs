@@ -6,10 +6,23 @@ export function bind(module, layout, targets) {
     const word = new Uint32Array(e.memory.buffer);
     const limit = layout.limit;
     const pages = byte.subarray(layout.pageMap, layout.pageMap + (limit >>> 12));
+    // Index the whole unsigned 32-bit space, including invalid addresses.
+    // The tail above the guest ceiling is zero and never holds CPU state.
+    // Bits 0..1 describe this page, bits 2..3 also require the next page.
+    const accessStart=layout.pageMap-(1<<20);
+    if(limit+4*(layout.hi-layout.lo)>accessStart)throw Error('Dispatch map overlaps access map');
+    const access=byte.subarray(accessStart,layout.pageMap);
     function protect(start, size, mode) {
         if (!Number.isInteger(start) || !Number.isInteger(size) || start < 65536 || size <= 0 ||
-            start + size > limit || (mode & 6) === 6) throw RangeError('Bad guest region');
-        pages.fill(mode,start >>> 12,Math.ceil((start+size)/4096));
+            start + size > limit || !Number.isInteger(mode) || mode<0 || mode>7 ||
+            (mode & 6) === 6) throw RangeError('Bad guest region');
+        const first=start>>>12,end=Math.ceil((start+size)/4096);
+        pages.fill(mode,first,end);
+        const rw=mode&3;
+        // Only the two edges can have different neighboring permissions.
+        access[first-1]=(pages[first-1]&3)|((pages[first-1]&rw)<<2);
+        if(end-first>1)access.fill(rw|(rw<<2),first,end-1);
+        access[end-1]=rw|((rw&(pages[end]??0))<<2);
     }
     targets.forEach((va, i) => {
         if (va<layout.lo || va>=layout.hi) throw Error('Invalid dispatch target');

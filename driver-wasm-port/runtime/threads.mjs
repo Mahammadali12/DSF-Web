@@ -99,10 +99,14 @@ export function scheduler({e,byte,layout,api,check,put,u32,err,vm,objects,newObj
         park('wait '+handles.map(h=>h.toString(16)).join(','),attempt,ms);
     }
     api('WaitForSingleObject',2,(h,ms)=>wait([h],false,ms));
-    api('WaitForMultipleObjects',4,(n,p,all,ms)=>{
+    function waitMultiple(n,p,all,ms){
         if(!n||n>64){err(87);return -1}
         check(p,n*4);return wait(Array.from({length:n},(_,i)=>u32(p+4*i)),!!all,ms);
-    });
+    }
+    api('WaitForMultipleObjects',4,waitMultiple);
+    // The cooperative runtime has no queued user APCs. Alertable waits
+    // can still return a signaled handle, an abandoned mutex or timeout.
+    api('WaitForMultipleObjectsEx',5,waitMultiple);
     for(const suffix of ['A','W'])api('CreateMutex'+suffix,3,(attr,owner,name)=>
         newObj('mutex',{owner:owner?current.id:0,depth:owner?1:0}));
     api('ReleaseMutex',1,h=>{

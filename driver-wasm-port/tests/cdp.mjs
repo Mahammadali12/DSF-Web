@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
-const origin='http://127.0.0.1:5192';
-const pages=await (await fetch('http://127.0.0.1:9232/json/list')).json();
+const origin=process.env.DSF_TEST_ORIGIN||'http://127.0.0.1:5192';
+const pages=await (await fetch('http://127.0.0.1:'+(process.env.DSF_TEST_DEBUG||9232)+'/json/list')).json();
 const page=pages.find(p=>p.type==='page'&&p.url.startsWith(origin+'/'));
-assert(page,'Launch the isolated local Chrome test profile on port 9232');
+assert(page,'Launch the isolated local Chrome test profile on the selected debugging port');
 const socket=new WebSocket(page.webSocketDebuggerUrl);
 const pending=new Map();
 let id=0;

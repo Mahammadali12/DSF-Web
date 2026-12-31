@@ -92,6 +92,11 @@ for pc,body in regions.items():
         f'uint32_t next=body{pc:x}(c);',
         '__builtin_memcpy(s->r,c->r,32);',
         's->flags=(s->flags&~0x8d5u)|(eflags_get(c)&0x8d5u); return next;}'])
+shader,upload,clear=0xbc6ef0,0xbc6ff0,0x40a480
+assert clear not in regions and clear in slots
+assert upload not in regions and upload in slots
+assert shader not in regions and shader in slots
+wat.append(Path('x86/shader.wat').read_text().replace('@RESULT@',str(scratch+64)).replace('@SLOT@',str(slots[shader])).replace('@UPLOAD@',str(slots[upload])).replace('@CLEAR@',str(slots[clear])))
 wat+=['(global $calls (export "calls") (mut i32) (i32.const 0))',
       '(global $entered (export "entered") (mut i32) (i32.const 0))']
 for pc in regions:
@@ -107,7 +112,7 @@ for pc in regions:
 wat.append(')')
 (out/'link.wat').write_text('\n'.join(wat))
 (out/'regions.c').write_text('\n'.join(c))
-info=dict(sha256=layout['hash'],entry=entry,textBytes=len(text),staticBlocks=len(slots),
+info=dict(sha256=layout['hash'],entry=entry,textBytes=len(text),staticBlocks=len(slots),shaderSlot=slots[shader],uploadSlot=slots[upload],clearSlot=slots[clear],
           cBlocks=len(regions),slots={hex(pc):slots[pc] for pc in regions})
 (out/'regions.json').write_text(json.dumps(info))
 print({k:v for k,v in info.items() if k!='slots'})

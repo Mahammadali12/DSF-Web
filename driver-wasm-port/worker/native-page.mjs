@@ -1,86 +1,145 @@
-// native-page.mjs — Main page module for browser-native Driver.exe
-// Creates the x86 worker, handles input, and displays rendered frames.
+import {inputRing} from './shared.mjs';
 import {controls} from '../runtime/controls.mjs';
 
-const params = new URLSearchParams(location.search);
-const status = document.querySelector('output');
-const canvas = document.querySelector('canvas');
-const ctx = canvas.getContext('2d');
+const params=new URLSearchParams(location.search);
+const dispatch=params.has('dispatch')&&params.has('audit');
+const benchmark=params.has('audit')&&(params.has('benchmark')||params.has('free'));
+const status=document.querySelector('output');
+const canvas=document.querySelector('canvas');
+const worker=new Worker('/worker/x86-worker.mjs',{type:'module'});
+const report=data=>{
+    window.latest=data;
+    if(data.event==='saveError'){
+        status.hidden=false;status.textContent='Could not save the profile · '+data.message;
+        window.saveError=data;
+    }
+    if(data.event==='saved'&&data.key.endsWith('autosave.dat'))window.saveHash=data.hash;
+    if(data.event==='restored'&&data.key.endsWith('autosave.dat')&&params.has('restore')&&params.has('audit')){
+        const ok=data.hash===sessionStorage.getItem('savedHash');
+        report({event:ok?'finished':'error',message:ok?'Restored matching autosave':'Autosave mismatch',size:data.size});
+    }
+    if(data.event==='frame'){
+        if(!window.saveError)status.hidden=true;
+        if(!data.driving&&data.draws<300&&data.frame%60&&data.frame!==1)return;
+    }
+    if(params.has('audit'))fetch('/audit',{method:'POST',body:JSON.stringify(data)});
+    if(dispatch&&data.event==='throttle')worker.postMessage({kind:'count'});
+    if(data.event==='entry')status.textContent='Starting game…';
+    if(data.event==='startup')status.textContent='Startup · '+data.reason+' · '+data.pc;
+    if(data.event==='progress')window.progress=data;
+    if(data.event==='error'){status.hidden=false;status.textContent=data.message}
+};
+worker.onmessage=({data})=>report(data);
+worker.onerror=e=>report({event:'error',message:e.message||'Worker failed to load'});
+const input=inputRing();
+controls({postMessage(m){if(!input.push(m))worker.postMessage(m)}});
+const offscreen=canvas.transferControlToOffscreen();
+let port;
+const muted=params.get('DSF_MUTE')==='1'||params.has('mute');
+if(!muted&&!params.has('entry')){
+    try{
+        const context=new AudioContext({sampleRate:48000});
+        const resume=()=>context.resume();
+        for(const name of ['pointerdown','keydown'])addEventListener(name,resume,{once:true});
+        await context.audioWorklet.addModule('/runtime/pcm.mjs');
+        const output=new AudioWorkletNode(context,'driver-pcm',{outputChannelCount:[2]});
+        output.connect(context.destination);
+        port=output.port;
+    }catch(e){console.warn(e)}
+}
+if(params.has('audit'))report({event:'audioOutput',muted,connected:!!port});
+worker.postMessage({kind:'start',entryOnly:params.has('entry'),baseline:params.has('baseline'),input:input.buffer,
+    canvas:offscreen,benchmark,dispatch,audit:params.has('audit'),breakdown:params.has('breakdown'),
+    lowDetail:params.has('lowDetail'),port},port?[offscreen,port]:[offscreen]);
+canvas.ondblclick=()=>canvas.requestFullscreen();
 
-// Draw a test pattern immediately so we know the canvas works
-ctx.fillStyle = '#ff0000';
-ctx.fillRect(0, 0, 960, 540);
-ctx.fillStyle = '#ffffff';
-ctx.font = '48px sans-serif';
-ctx.textAlign = 'center';
-ctx.fillText('TEST PATTERN - Canvas Working', 480, 270);
-postMessageIfPossible('Canvas test pattern drawn');
-
-const worker = new Worker('/worker/x86-worker.mjs', {type: 'module'});
-
-function postMessageIfPossible(msg) {
-  try {
-    if (typeof postMessage !== 'undefined') postMessage(msg);
-  } catch(e) {}
+// The test origin alone enables navigation. Use the same DOM and input queue as play.
+const observeStory=params.has('story');
+const cinematic=params.has('cinematic')||observeStory;
+if(cinematic&&params.has('audit')){
+    // Keep the main page observable even if either worker stalls mid-movie.
+    let frame=0,previous=0;
+    worker.addEventListener('message',({data})=>{
+        if(data.event==='frame')frame=data.frame;
+    });
+    setInterval(()=>{
+        if(previous===frame)report({event:'stalled',frame,visibility:document.visibilityState,
+            pc:window.progress?.pc,decoded:window.progress?.video.decoded});
+        previous=frame;
+    },10000);
+}
+if(params.has('audit')&&(benchmark||params.has('drive')||params.has('menu')||cinematic)){
+    let menu=0,last=0,held,world=0,started;
+    let playing=false,ended=false,closedAt,pausedAt,postClose=0;
+    const tap=(code,down)=>window.dispatchEvent(new KeyboardEvent(down?'keydown':'keyup',{code}));
+    worker.addEventListener('message',({data:d})=>{
+        if(cinematic&&d.event==='movieOpen'&&d.id===3){
+            playing=true;
+            if(held){tap(held,false);held=null}
+        }
+        if(cinematic&&d.event==='moviePause'&&d.id===3)pausedAt=d.paused?d.frame:undefined;
+        if(cinematic&&d.event==='movieClose'&&d.id===3){
+            ended=d.ordered&&d.decoded===d.frames&&d.last===d.frames;
+            if(observeStory&&d.ordered&&d.last===d.decoded&&(ended||pausedAt===d.last)){
+                closedAt=d.last;
+                report({event:'storyTransition',closedAt,pausedAt,fullMovie:ended});
+            }else if(!ended)report({event:'error',message:'Story cinematic closed before playing every frame'});
+        }
+        if(d.event!=='frame')return;
+        const {draws,frame}=d;
+        if(playing){
+            if(observeStory){
+                if(closedAt&&draws>1000&&++postClose===120)
+                    report({event:'finished',frame,draws,closedAt,fullMovie:ended,postClose});
+            }else if(ended&&draws>1000)report({event:'finished',frame,draws,message:'Story cinematic returned to gameplay'});
+            return;
+        }
+        if(held&&frame>=last+8){tap(held,false);held=null}
+        if(!menu&&window.progress?.video.closed>=1&&draws>=10&&draws<=14)menu=frame;
+        if(!menu)return;
+        const delta=frame-menu;
+        const code=delta===100?'ArrowDown':delta===180?'ArrowUp':
+          (delta>=260&&frame-last>=(window.progress?.video.opened>=3?22:90)&&(benchmark||draws<1000)?'Enter':null);
+        if(benchmark&&d.driving){
+            if(started===undefined){
+                started=d.time;tap('ArrowUp',true);
+                report({event:'throttle',frame});
+            }
+            world++;
+            if(params.has('free')?world===120:world>=9001&&d.time-started>=300000)report({event:'finished',frame,world,draws});
+            return;
+        }
+        if(benchmark&&d.select&&!held&&frame-last>=20){
+            last=frame;held='ShiftLeft';tap(held,true);report({event:'input',code:held,frame});
+            return;
+        }
+        if(!benchmark&&draws>1000&&window.progress?.video.closed>=3)world++;
+        if(code&&!held&&!world){
+            tap(code,true);last=frame;held=code;
+            report({event:'input',code,frame,draws});
+        }
+        if(world===1&&draws>1000){tap('ArrowUp',true);report({event:'throttle',frame})}
+        if(world===120&&params.has('drive')&&window.saveHash){
+            sessionStorage.setItem('savedHash',window.saveHash);
+            location.replace('/?audit&restore');
+        }else if((params.has('menu')&&delta===245)||world===120)
+            report({event:'finished',frame,world,draws});
+    });
 }
 
-const report = data => {
-  window.latest = data;
-  if (params.has('audit')) {
-    fetch('/audit', {method: 'POST', body: JSON.stringify(data)});
-  }
-  if (data.event === 'entry') {
-    status.textContent = 'Starting game…';
-    ctx.fillStyle = '#00ff00';
-    ctx.fillRect(0, 0, 960, 540);
-    ctx.fillStyle = '#000000';
-    ctx.font = '48px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('Entry Point Reached', 480, 270);
-  }
-  if (data.event === 'log') {
-    status.textContent = data.message;
-  }
-  if (data.event === 'startup') {
-    status.textContent = 'Startup · ' + data.reason + ' · ' + data.pc;
-    ctx.fillStyle = '#0000ff';
-    ctx.fillRect(0, 0, 960, 540);
-    ctx.fillStyle = '#ffffff';
-    ctx.font = '48px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('Renderer Loaded', 480, 270);
-  }
-  if (data.event === 'frame') {
-    // Draw rendered ImageBitmap to the canvas
-    if (data.bitmap) {
-      ctx.drawImage(data.bitmap, 0, 0);
-      data.bitmap.close();
-    }
-  }
-  if (data.event === 'error') {
-    status.textContent = data.message;
-    ctx.fillStyle = '#ff0000';
-    ctx.fillRect(0, 0, 960, 540);
-    ctx.fillStyle = '#ffffff';
-    ctx.font = '48px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('ERROR: ' + data.message, 480, 270);
-  }
-};
-
-worker.onmessage = ({data}) => report(data);
-worker.onerror = e => {
-  console.log('WORKER ERROR:', e.message);
-  report({event: 'error', message: e.message});
-  ctx.fillStyle = '#ff0000';
-  ctx.fillRect(0, 0, 960, 540);
-  ctx.fillStyle = '#ffffff';
-  ctx.font = '48px sans-serif';
-  ctx.textAlign = 'center';
-  ctx.fillText('WORKER ERROR: ' + e.message, 480, 270);
-};
-
-controls(worker);
-const maxFrames = params.has('maxFrames') ? parseInt(params.get('maxFrames'), 10) : 0;
-worker.postMessage({kind: 'start', entryOnly: params.has('entry'), maxFrames});
-canvas.ondblclick = () => canvas.requestFullscreen();
+if(params.has('fps')){
+    const fps=document.createElement('output');
+    fps.style.cssText='top:0;right:0;background:#0009;padding:.4em;font:14px monospace';
+    document.body.append(fps);
+    let frames=0,start;
+    worker.addEventListener('message',({data})=>{
+        if(data.event!=='frame')return;
+        start??=data.time;
+        const elapsed=data.time-start;
+        if(elapsed>=1000){
+            fps.textContent=(1000*frames/elapsed).toFixed(1)+' FPS · '+data.draws+' draws';
+            start=data.time;frames=0;
+        }
+        frames++;
+    });
+}

@@ -1,5 +1,5 @@
 // DirectInput offsets for the PC keyboard, relative mouse and XInput controller 0.
-export function installInput({services,guid,com,check,byte,u32,put}){
+export function installInput({services,guid,com,check,byte,u32,put,onKey}){
     const scan=new Uint8Array(256),vk=new Uint8Array(256),buttons=new Uint8Array(8);
     const motion=new Int32Array(3),devices=new Map();
     let seq=0,pad=null,packet=0,enabled=true;
@@ -16,7 +16,7 @@ export function installInput({services,guid,com,check,byte,u32,put}){
         if(m.kind==='key'){
             const value=m.down?128:0;
             if(m.vk)vk[m.vk]=value;
-            if(m.scan && scan[m.scan]!==value){scan[m.scan]=value;emit('keyboard',m.scan,value)}
+            if(m.scan && scan[m.scan]!==value){scan[m.scan]=value;emit('keyboard',m.scan,value);onKey?.(m.vk,m.scan,m.down)}
         }else if(m.kind==='move'){
             [m.dx,m.dy,m.wheel].forEach((x,i)=>{if(x){motion[i]+=x;emit('mouse',i*4,x)}});
         }else if(m.kind==='button'){
