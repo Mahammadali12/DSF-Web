@@ -1,7 +1,7 @@
 // Run on the disposable local CDP page while driving, outside pacing tests.
 // Use a separate connection so profiler events don't enter the navigation log.
 import {socket,call,origin} from './cdp.mjs';
-import {writeFileSync} from 'node:fs';
+import {existsSync,writeFileSync} from 'node:fs';
 import {setTimeout as wait} from 'node:timers/promises';
 let id=1000;
 const pending=new Map();
@@ -28,9 +28,22 @@ try{
     if(!sessionId)throw Error('No local game worker found');
     await command('Profiler.enable');
     await command('Profiler.setSamplingInterval',{interval:500});
+    // Linux Chrome and hrtime use CLOCK_MONOTONIC. Check both ends of
+    // the recording and report the offset to the worker's epoch stamps.
+    const stamp=()=>({mono:Number(process.hrtime.bigint())/1e6,epoch:Date.now()});
+    const start=stamp();
     await command('Profiler.start');
-    await wait(12000);
+    const started=stamp();
+    if(process.env.DSF_PROFILE_END){
+        while(!existsSync(process.env.DSF_PROFILE_END)){
+            if(stamp().mono-start.mono>900000)throw Error('Profiler timeout');
+            await wait(100);
+        }
+    }else await wait(12000);
+    const stop=stamp();
     const {profile}=await command('Profiler.stop');
+    const stopped=stamp();
+    if(process.env.DSF_PROFILE_END)profile.timestamps={start,started,stop,stopped};
     writeFileSync(process.env.DSF_TEST_PROFILE||'build/worker.cpuprofile',JSON.stringify(profile));
     const totals=new Map();
     for(const {callFrame:f,hitCount:h} of profile.nodes){

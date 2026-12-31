@@ -56,8 +56,12 @@ def main():
     if args.dispatch:
         if args.test not in ('drive','free'):parser.error('--dispatch requires a short driving test')
         subprocess.run([ROOT/'.venv/bin/python','-B','x86/count.py'],check=True,cwd=ROOT)
-    if args.profile and (args.test not in ('drive','free') or not args.out):parser.error('--profile requires a short driving test and --out')
+    if args.profile and (args.test not in ('drive','free','phase1') or not args.out):parser.error('--profile requires a driving test and --out')
     profiler=None
+    profile_end=None
+    if args.profile and args.test=='phase1':
+        profile_end=args.out.resolve()/'stop-profile'
+        if profile_end.exists():parser.error('Use a fresh profiling folder')
     if args.test in ('free','benchmark','phase1'):
         server.public['/tests/free-drive.mjs']='tests/free-drive.mjs'
     if args.test=='packets':
@@ -100,6 +104,7 @@ def main():
                     debug=(Path(profile)/'DevToolsActivePort').read_text().splitlines()[0]
                     env=dict(os.environ,DSF_TEST_DEBUG=debug,DSF_TEST_ORIGIN=origin,
                              DSF_TEST_WORKER='/worker/x86-worker.mjs',DSF_TEST_PROFILE=str(args.out.resolve()/'worker.cpuprofile'))
+                    if profile_end:env['DSF_PROFILE_END']=str(profile_end)
                     profiler=subprocess.Popen(['node','tests/sample-worker.mjs'],cwd=ROOT,env=env)
                 done=data['event'] in ('error','startup','finished')
                 if done:
@@ -157,8 +162,13 @@ def main():
                                 raise TimeoutError('Missing final screenshot '+str(final_shot))
                             time.sleep(.02)
                 finally:
-                    chrome.terminate()
-                    chrome.wait(timeout=10)
+                    try:
+                        if profile_end and profiler:
+                            profile_end.touch()
+                            profiler.wait(timeout=30)
+                    finally:
+                        chrome.terminate()
+                        chrome.wait(timeout=10)
             try:
                 launch()
                 if args.dispatch and not dispatch_done:raise RuntimeError('Missing dispatch counts')
