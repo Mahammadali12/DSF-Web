@@ -5,6 +5,48 @@ Entirely client-side in the browser, 30 FPS (p95 frame time <= 33.3 ms,
 5 minutes of driving, 960x540). No native host process — everything runs
 inside the browser tab: x86 game execution, renderer, audio, input, saves.
 
+## Phase 0 follow-up · Alternating driving comparison
+
+**The Phase 0 p95 difference is inconclusive.** The three longer samples had higher p95 after the change, with large variation on the same build. The midpoint rerun and regression investigation were stopped at the user’s request. No causal attribution is established. The median of the three run p95s increased from 258.48 ms to 372.67 ms. Typical frame times stayed close at 201.51 ms before and 201.24 ms after, taking the median of each set of three medians. None reached the 33.3 ms target. See the [measurements and file hashes](docs/phase0-comparison.json).
+
+### Original runs and playback path
+
+The earlier [before](.bench/bn/phase0-before.log) and [after](.bench/bn/phase0-after.log) runs were `9f3ca76` and `521fa8c`. Both opened `/?audit&free` on a fresh loopback origin through `x86/serve.py`. The URL serves `html/index-native.html` with `worker/native-page.mjs`. Both used the same 19,704-byte checkpoint, progression fixture, graphics.ini hash, default model detail, WebGL2 on the MX450, 960×540 and sound enabled. Both recorded connected Web Audio and nonzero samples during driving. Neither enabled profiling, dispatch counting or per-call clocks.
+
+- `worker/x86-worker.mjs` loads `build/x86/tuned.wasm`, `regions.wasm`, `link.wasm` and on-demand `cold-*.wasm` modules from `build/` and `build/x86/`. It calls `worker/play-native.mjs` for gameplay.
+- `worker/renderer-worker.mjs` uses the transferred canvas and two shared slots. Its `/worker/host.wasm` URL maps to `build/renderer/host.wasm`. Movie decoding uses `build/renderer/movies.wasm`. DirectSound and movie PCM go to `runtime/pcm.mjs`.
+- The earlier logs identify the settings and tuned path. They lack hashes and the list of on-demand modules. Those identities come from the source at each commit. The six new drives recorded the actual requested URLs and hashes. All requested Wasm files shared across runs matched. Only the first baseline requested `/build/cold-18.wasm` in this series.
+
+### Six alternating drives
+
+The test uses the same page and workers, with a common in-memory page edit for the input schedule, watchdog and measurement length. Each worker matches its revision byte for byte. The first driving HUD Present is offset 0. Accelerator down at offsets 0, 300, 540 and 780, up at 120, 360, 600 and 840. Every measured trace contained precisely these eight events. Navigation before driving remains event-driven and excluded. Six disposable Chrome profiles used the same settings, seed, fixture and no detail override.
+
+| Order | Revision | Driving Presents | Median ms | p95 ms | FPS | First 120 Presents p95 ms | Heavy intervals¹ |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | [1-before](.bench/bn/phase0-coast/1-before.log) | 2940–3940 | 241.375 | 415.735 | 3.855 | 337.49 | 126 |
+| 2 | [1-after](.bench/bn/phase0-coast/1-after.log) | 2860–3860 | 243.728 | 427.545 | 3.762 | 325.82 | 164 |
+| 3 | [2-before](.bench/bn/phase0-coast/2-before.log) | 2730–3730 | 201.510 | 258.480 | 4.820 | 255.69 | 24 |
+| 4 | [2-after](.bench/bn/phase0-coast/2-after.log) | 3060–4060 | 201.045 | 357.185 | 4.551 | 254.70 | 170 |
+| 5 | [3-before](.bench/bn/phase0-coast/3-before.log) | 3070–4070 | 195.012 | 246.785 | 4.974 | 258.34 | 27 |
+| 6 | [3-after](.bench/bn/phase0-coast/3-after.log) | 3070–4070 | 201.238 | 372.670 | 4.554 | 257.69 | 163 |
+
+Each sample uses 1,001 unique consecutive driving Presents and all 1,000 differences between renderer timestamps. Median averages the middle two intervals. P95 uses sorted rank 950. Screenshots every 60 Presents gave 100/100 HUD hits at 960×540 with no consecutive low-motion samples. The first 120 Presents comparison uses 119 intervals from the same logs. Its p95 improved slightly in all three pairs, so the original short-run timing gap did not reproduce in that segment.
+
+¹ Diagnostic windows with at least a million combined guest blocks per Present on threads 2 and 3. No intervals were excluded. The original series ran AB, AB, AB. The updated launcher uses AB, BA, AB for future comparisons.
+
+### Full-throttle stall
+
+[`d1b7c75` full throttle](.bench/bn/phase0-pairs/1-before.log) stopped producing Presents at frame 3768 after 959 driving frames with `9f3ca76`. The guest continued executing through 34 progress reports with the same frame number. This attempt is excluded from the completed series. The first midpoint test at `b15c47f` missed the final scheduled PNG, so it failed the screenshot check. No midpoint timing is used.
+
+```bash
+# d1b7c75, original attempt
+python3 -B driver-wasm-port/tests/phase0-pairs.py .bench/bn/phase0-pairs
+# 62352d7, six completed drives
+python3 -B driver-wasm-port/tests/phase0-pairs.py .bench/bn/phase0-coast
+# 7a681f7, six-run comparison
+python3 -B driver-wasm-port/tests/phase0-compare.py .bench/bn/phase0-coast
+```
+
 ## Phase 0 · Renderer startup and packet errors
 
 [Play at default detail](http://127.0.0.1:5193/?fps) · [Historical record](docs/HISTORY.md) · [Local evidence](.bench/bn/)

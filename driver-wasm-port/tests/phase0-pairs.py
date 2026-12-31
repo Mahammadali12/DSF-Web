@@ -22,11 +22,13 @@ def git(*args):
 def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
-def run_one(label, folder):
+def run_one(label, folder, stall=False):
     sys.path.insert(0, str(ROOT/'x86'))
     import serve
     server = serve.server
     rev = REVS[label]
+    frames=1801 if stall else FRAMES
+    actions=[[0,True]] if stall else TRACE
     # Keep the game worker and renderer byte-for-byte identical to the
     # requested commit. Only the page gets the shared test instrumentation.
     with tempfile.TemporaryDirectory(dir=ROOT/'build') as tmp:
@@ -36,11 +38,31 @@ def run_one(label, folder):
         sources = [name.removeprefix('driver-wasm-port/') for name in names if name.endswith('.mjs')]
         for name in [*sources,*SOURCES]:
             data = git('show', rev+':driver-wasm-port/'+name)
+            if stall and name=='worker/play-native.mjs':
+                old=b"postMessage({event:'progress',pc,"
+                if data.count(old)!=1:raise ValueError(name)
+                data=data.replace(old,b"""postMessage({event:'progress',pc,
+                    flags:Array.from(draw.flags,(_,i)=>Atomics.load(draw.flags,i)),trace:r.trace,
+                    states:cpu.tasks.threads.map(t=>({id:t.id,start:'0x'+t.start.toString(16),
+                        pc:t===cpu.tasks.current?pc:'0x'+(t.pc>>>0).toString(16),
+                        state:t.exit!==undefined?'exited':t.suspended?'suspended':t.wait?'waiting':
+                            t===cpu.tasks.current?'running':'runnable',
+                        wait:t.wait?.reason,exit:t.exit,blocks:t.blocks})),
+                """)
+            if stall and name=='worker/renderer-worker.mjs':
+                old=b'    last=frame;\n    gl.flush();'
+                if data.count(old)!=1:raise ValueError(name)
+                data=data.replace(old,old+b"""
+    if(driving)setTimeout(async()=>{
+      if(last!==frame)return;
+      const body=await canvas.convertToBlob();
+      if(last===frame)await fetch('/shot/'+frame,{method:'POST',body});
+    },8000);""")
             if name=='worker/native-page.mjs':
                 page=data.decode()
                 for old,new in [
-                    ('world===120:world>=9001',f'world==={FRAMES}:world>=9001'),
-                    ('controls({postMessage(m){', 'let traceFrame=0,trace=null,watch;const actions=new Map('+json.dumps(TRACE)+'); controls({postMessage(m){if(trace)trace.push([traceFrame,m]);'),
+                    ('world===120:world>=9001',f'world==={frames}:world>=9001'),
+                    ('controls({postMessage(m){', 'let traceFrame=0,trace=null,watch;const actions=new Map('+json.dumps(actions)+'); controls({postMessage(m){if(trace)trace.push([traceFrame,m]);'),
                     ("started=d.time;tap('ArrowUp',true);", "if(held){report({event:'error',message:'Menu input persisted into drive'});return}trace=[];started=d.time;"),
                     ('world++;\n            if(params.has', """traceFrame=world++;
             if(actions.has(traceFrame))tap('ArrowUp',actions.get(traceFrame));
@@ -68,7 +90,7 @@ def run_one(label, folder):
                     requested.add(url)
                 super().do_GET()
         server.Handler=Observed
-        print(json.dumps(dict(event='variant',revision=rev,label=label,frames=FRAMES,
+        print(json.dumps(dict(event='variant',revision=rev,label=label,frames=frames,stall=stall,
                               harness=git('rev-parse','HEAD').decode().strip())),flush=True)
         sys.argv=['serve.py','--test','free','--port','0','--timeout','900','--out',str(folder)]
         try:
@@ -82,7 +104,7 @@ def series(path):
     env=dict(os.environ,DSF_LOW_DETAIL='0',DSF_MUTE='0',__NV_PRIME_RENDER_OFFLOAD='1',
              __GLX_VENDOR_LIBRARY_NAME='nvidia')
     for pair in range(1,4):
-        for label in REVS:
+        for label in (list(REVS) if pair%2 else list(reversed(REVS))):
             folder=path/f'{pair}-{label}'
             print('Starting',folder,flush=True)
             with folder.with_suffix('.log').open('x') as log:
@@ -93,4 +115,5 @@ def series(path):
 
 if __name__=='__main__':
     if len(sys.argv)==2:series(Path(sys.argv[1]).resolve())
+    elif sys.argv[1]=='--stall':run_one('before',Path(sys.argv[2]).resolve(),True)
     else:run_one(sys.argv[1],Path(sys.argv[2]).resolve())

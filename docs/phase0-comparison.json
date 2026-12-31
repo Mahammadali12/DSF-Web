@@ -1,0 +1,622 @@
+{
+  "settings": {
+    "device": "ANGLE (NVIDIA Corporation, NVIDIA GeForce MX450/PCIe/SSE2, OpenGL ES 3.2)",
+    "seed": "8a4961379a3dab0b45c936f99a5d4c667e7856bc862122522f5806b17bbe1658",
+    "fixture": "17fb9c7208f0b936d3977b04077f7cc49243b14fd3a0112d58f465c7984aa8c0",
+    "graphics": "c824d8983485118bd3c846f7dd5b9342d335ad95a75501835d060efe7c156de0",
+    "trace": [
+      [
+        0,
+        {
+          "kind": "key",
+          "scan": 200,
+          "vk": 38,
+          "down": true
+        }
+      ],
+      [
+        120,
+        {
+          "kind": "key",
+          "scan": 200,
+          "vk": 38,
+          "down": false
+        }
+      ],
+      [
+        300,
+        {
+          "kind": "key",
+          "scan": 200,
+          "vk": 38,
+          "down": true
+        }
+      ],
+      [
+        360,
+        {
+          "kind": "key",
+          "scan": 200,
+          "vk": 38,
+          "down": false
+        }
+      ],
+      [
+        540,
+        {
+          "kind": "key",
+          "scan": 200,
+          "vk": 38,
+          "down": true
+        }
+      ],
+      [
+        600,
+        {
+          "kind": "key",
+          "scan": 200,
+          "vk": 38,
+          "down": false
+        }
+      ],
+      [
+        780,
+        {
+          "kind": "key",
+          "scan": 200,
+          "vk": 38,
+          "down": true
+        }
+      ],
+      [
+        840,
+        {
+          "kind": "key",
+          "scan": 200,
+          "vk": 38,
+          "down": false
+        }
+      ]
+    ],
+    "harness": "62352d76145076560bc96017fadbb51953e0b48d"
+  },
+  "assets": {
+    "/": "e18dcd0309bb523acf24c05c13981a8a63dcbd9e7f14e4172a1c51e3d761948d",
+    "/build/cold-0.wasm": "fdf506f9214535106a98c2b5f5aaffee39851453fc876d9857d5f8c8510279d6",
+    "/build/cold-1.wasm": "0357222992ec4ed9c221f28b44aa2ceea82f41635f0e711d0a4da79b297699c0",
+    "/build/cold-10.wasm": "f0fa4db673c861ece83e38e51159ba16df0abf1276c7e3fc9a5314d6b400b03e",
+    "/build/cold-12.wasm": "c54d542bf6579e542ee0e87ea0f3cd461f2ad4ef4f7e8c7014526dc5e887e7db",
+    "/build/cold-14.wasm": "4708d38f4aaa041e9e35e46b7dc7efcf21073e855533aefa83d454434124ff6c",
+    "/build/cold-15.wasm": "5a77e8f529818511a9b5db2d72aa8897386ea86675fbbb0ae633c423b9956727",
+    "/build/cold-16.wasm": "86e8bfdba7b66cd16218090eec936cfbdd696f2d0946fef7197d42c4c199c081",
+    "/build/cold-17.wasm": "a8b78faaf0238ac7d007e440f0f53ec535f5e07a4899fda63e26685b98c7577d",
+    "/build/cold-18.wasm": "7557c8dae2c774f276bc81135eaa401b9ffd9eb922d59fd07952053d57b5855e",
+    "/build/cold-19.wasm": "a4b663f0a57ae1cbed78f01c00f50dd37760b7da0df19efe596f7425b239c1b0",
+    "/build/cold-2.wasm": "727f2d0586238a0ee7dd0cd1eeec7a43ce044442dbcb4a481c0a3ab5472bcdef",
+    "/build/cold-3.wasm": "f8c88562bb3dc7a26d27f07bd486aba5355282412ff0d347f7e6733437446301",
+    "/build/cold-4.wasm": "75857d3f92211e3d83be5259fbeac810ea54f90e9160a7b6324a342fc89e158d",
+    "/build/cold-5.wasm": "1c3df428be4281d8c730c93a77025417e3d66170fd009a93cfc5d1b5b2da1f98",
+    "/build/cold-6.wasm": "5b0887a464e447debc57d301376d2702dbaf92b1c2b6e963806b972b2859f634",
+    "/build/cold-7.wasm": "5b426ff92183a2e676645f432e843730a84505b7d950efcc5704aa8af28aa5df",
+    "/build/cold-8.wasm": "1a70cd74c972f4370e09385f0d5bb2e6a84ae4a955855428d4843a1e37bc2076",
+    "/build/dispatch.bin": "77b0258d070b04aade834e04f6a3676eda67620088ee47b2e32539191f43e66a",
+    "/build/files.json": "bf486b1480251539c72a996087b8936df762e104a3eebf93343a830375048b59",
+    "/build/renderer/movies.mjs": "192a04a334e560dc681e0e45306f6f4b24de684564660e0f91236202d57d4506",
+    "/build/renderer/movies.wasm": "59bd69ec827350c3968cff446b949aa4e980a0ff47046d21c26e7d017d0b634a",
+    "/build/x86/cold-21.wasm": "0315a9d4fe577fedd6379b9b7a9358e307b9064d95520892eb2d3cc9f6d41d7b",
+    "/build/x86/cold-23.wasm": "a1510efc5660d21f14451c2bd09f1fc8fb3e037214d1ee3bbad78b972d197169",
+    "/build/x86/cold-24.wasm": "a067dcd9872c4411a5a28052d30fff3f0ad2dfb38ab7b1e529d01f7373e7188a",
+    "/build/x86/cold-26.wasm": "ef47070b231964d58873b0bc9b92eccb49620a5d9cf035af2010598c52a4f9c2",
+    "/build/x86/cold-32.wasm": "19231b3cab0f23d04e58967d6b7cecc9ade19765b38bb64020c4aa1098bf5291",
+    "/build/x86/cold-33.wasm": "9bde0800f52c05212016290400963c4da23bd91f5f228f6a47465e857eb39980",
+    "/build/x86/cold-35.wasm": "d14fd19960ca3acee6fbf32c6caebf35851c69369c397f72f9f4a27ff2a49b6c",
+    "/build/x86/cold-36.wasm": "88cb9234dc54f256109a84853d22b28075de6a32dd9a2fb8db71c2ef93cae6f0",
+    "/build/x86/cold.bin": "bf334480306aadcef0d1b6bbebb86ba2b3c1dd49c9547205211f967fb7441209",
+    "/build/x86/layout.json": "11ce3152f273261fabf9c2d638892eab42dfd5960d776879d2c49af2f7723781",
+    "/build/x86/link.wasm": "2b3cb0ff5fa71aa2f865b1706f9dddc719721a4b04c559ac07cdf4e4d6133f80",
+    "/build/x86/regions.json": "ebfcf001b517aeebc3f0c25a26867a686c73291cb5e1a2efc41968d8b306323a",
+    "/build/x86/regions.wasm": "30696c55545db2696e61f6e65a05fd71316314887fcb00905753fb89b2b8821a",
+    "/build/x86/tuned.wasm": "0bf27a4b08e1837de62f80ab1f8601505dabc24a73565f9542ed42c19493b6b0",
+    "/runtime/assets.mjs": "c26b617d3690f3763d361ff6d98ee0afa631cf845185eeade65358e4357fff45",
+    "/runtime/controls.mjs": "e668d15502dd8cc0f6fc30559fb5fbb49f8ec89118f996358eb1d20d8c950978",
+    "/runtime/core.mjs": "2c6e2aa203c8c4ff61fa7a20f7d70531e96cc18e4aeae632be2795a3134f8d44",
+    "/runtime/d3d9.mjs": "00032da44e99aca7496b7a0ab553f3011a2839ec36530f4123e606eab3c36133",
+    "/runtime/d3d9_tables.mjs": "3aac778323da5a7cc142beaaa410d567521cad9b9992e8fd3c86e209dc259bb9",
+    "/runtime/decoder.mjs": "bca9cf29e8cb5d0f42cb125be382a860738a6f6942436292adeb906613c0f3e9",
+    "/runtime/detail.mjs": "4fd981f2e4f3c01bde1b36fee78bd2286fba28f9f8de402c97e49add781a07a7",
+    "/runtime/files.mjs": "92960f02a928f9ff022413442bf408b12f6db15e9695c04daef96d52c0b22021",
+    "/runtime/input.mjs": "f92e45e241665bab79e36db82a62214e6c773f0231727e68c653ff567bef6aa6",
+    "/runtime/movies.mjs": "d619480cf1eb1a29b1414b0ba06c4fc913a806afedf4f6b92a062be45d20349f",
+    "/runtime/pcm.mjs": "48a8b5b705f4093a7c91087e3b733ad1fdad480e2f4d4ac3e13253c411c7f65c",
+    "/runtime/process.mjs": "0462f1deb1d91e845699a94609f8dfc63373c19cb327bdeda2fbd7f9737f1bd0",
+    "/runtime/sm3.mjs": "5d18de6cfc12c9ade0bd382762d8e86e34dfc196384b1e281a1fdb47783be594",
+    "/runtime/sound.mjs": "02cf364190b302e60c3eacb062ba666b483b8c49fe9ac1255aa3566b93ab8bcc",
+    "/runtime/threads.mjs": "8f21755fbc85b71ddfd2833af939b727c21febc837022ae067a9eaa10f71836f",
+    "/runtime/virtual.mjs": "4c23d9a84c757a0afb55fa5470822fc5cf659af5ddde23344cd6c377189a2eb5",
+    "/tests/free-drive.mjs": "3c8878b49207c9810122f3d859ec8fa7c59a0588d57a8bccc5103cb9c28affb8",
+    "/worker/draw.mjs": "06112ac7e38b880212f375c3efa3d4e8142cc74d8f7f8417ff75208ff7f1f228",
+    "/worker/host.mjs": "ed026ffe60c55a72570bc3394b0f64a165791a4f108b6c94cd1122ff112af0b6",
+    "/worker/host.wasm": "088488f58c31d6d02594e3e5289e3d9a8179f52ea82b28ad18e0d31e8f45d871",
+    "/worker/native-page.mjs": "8b2dc0cba8353eb0a453679b79fd4bcf22498a90177f9c4a993052d57272e0ce",
+    "/worker/planar-decoder.mjs": "cb72f999fbf3325fba4a20ba3ffb118eb555d2cc40383c5ba932a1ce478e318b",
+    "/worker/profile.mjs": "68bedbb25fb00703ff49c6ffef0163cd9a7c29b5cf52553ffa5f71db243174b9",
+    "/worker/x86-worker.mjs": "b2e3bb1abc6c3f77c105b98793d2d0cb2e084d620d9733b25b70929ce198003e"
+  },
+  "workers": {
+    "before": {
+      "/worker/play-native.mjs": "6789164c547433233e7e300575281755df54625e9f02c104fb61c4368dd360b0",
+      "/worker/renderer-worker.mjs": "05db9ca1558715d234c5f1992b2a47c9a6932ef69c1cf1ae74e6f5cd14fa1481",
+      "/worker/shared.mjs": "253ba190cc4650731b7661f521717348756ff8c5e8a016d3554da2c13f390643"
+    },
+    "after": {
+      "/worker/play-native.mjs": "95f7a3903c83752f395c730f21e22eaf4eee3adf88ead1c28981c8d0a414401f",
+      "/worker/renderer-worker.mjs": "c7e50e51e38c9cf356f8378ec2c01921d31f30a3b231afe1d3eae0c22ed9cb82",
+      "/worker/shared.mjs": "1a431bee2a58e8528024eb269fee99f115ba2b4cae5de49fe25a1328a9fb11f6"
+    }
+  },
+  "results": [
+    {
+      "name": "1-before",
+      "revision": "9f3ca765eb818f571d215fffae0c4114baa431bd",
+      "first": 2940,
+      "last": 3940,
+      "presents": 1001,
+      "intervals": 1000,
+      "median": 241.375,
+      "p95": 415.73499999940395,
+      "fps": 3.8552118145896417,
+      "seconds": 259.3891199999973,
+      "draws": 1906.4685314685314,
+      "motion": {
+        "shots": 17,
+        "hud": 17,
+        "longestLowMotion": 0,
+        "passed": true
+      },
+      "audioWindows": 51,
+      "peak": 0.661468505859375,
+      "workload": {
+        "firstHeavy": [
+          839,
+          846
+        ],
+        "heavyIntervals": 126,
+        "worst50InHeavy": 44,
+        "worst50InLast200": 48,
+        "heavyMeanMs": 373.9824844720062,
+        "otherMeanMs": 245.84150224618756,
+        "p95First120Presents": 337.4899999983609,
+        "p95First800": 302.6650000028312,
+        "p95Last200": 499.64499999955297,
+        "renderP95": 21.899999998509884
+      },
+      "startPower": {
+        "preference": "performance",
+        "maximumKHz": "4200000",
+        "governor": "performance",
+        "BAT0Percent": "65",
+        "BAT0Status": "Charging"
+      },
+      "endPower": {
+        "preference": "performance",
+        "maximumKHz": "4200000",
+        "governor": "performance",
+        "BAT0Percent": "69",
+        "BAT0Status": "Charging"
+      },
+      "logSHA256": "c06fabeea87f96f417ae18bc9fd2754053d6989a2f7daaba3769f7e74e493c1c",
+      "coldModules": [
+        "/build/cold-0.wasm",
+        "/build/cold-1.wasm",
+        "/build/cold-10.wasm",
+        "/build/cold-12.wasm",
+        "/build/cold-14.wasm",
+        "/build/cold-15.wasm",
+        "/build/cold-16.wasm",
+        "/build/cold-17.wasm",
+        "/build/cold-18.wasm",
+        "/build/cold-19.wasm",
+        "/build/cold-2.wasm",
+        "/build/cold-3.wasm",
+        "/build/cold-4.wasm",
+        "/build/cold-5.wasm",
+        "/build/cold-6.wasm",
+        "/build/cold-7.wasm",
+        "/build/cold-8.wasm",
+        "/build/x86/cold-21.wasm",
+        "/build/x86/cold-23.wasm",
+        "/build/x86/cold-24.wasm",
+        "/build/x86/cold-26.wasm",
+        "/build/x86/cold-32.wasm",
+        "/build/x86/cold-33.wasm",
+        "/build/x86/cold-35.wasm",
+        "/build/x86/cold-36.wasm"
+      ]
+    },
+    {
+      "name": "1-after",
+      "revision": "521fa8cd9d1c19f6032a9abb97741f354947863c",
+      "first": 2860,
+      "last": 3860,
+      "presents": 1001,
+      "intervals": 1000,
+      "median": 243.72750000096858,
+      "p95": 427.54500000178814,
+      "fps": 3.762162766548531,
+      "seconds": 265.8045549999997,
+      "draws": 1906.2397602397602,
+      "motion": {
+        "shots": 17,
+        "hud": 17,
+        "longestLowMotion": 0,
+        "passed": true
+      },
+      "audioWindows": 52,
+      "peak": 0.66412353515625,
+      "workload": {
+        "firstHeavy": [
+          835,
+          841
+        ],
+        "heavyIntervals": 164,
+        "worst50InHeavy": 44,
+        "worst50InLast200": 45,
+        "heavyMeanMs": 371.23582222221745,
+        "otherMeanMs": 249.09084706660698,
+        "p95First120Presents": 325.82499999925494,
+        "p95First800": 321.195000000298,
+        "p95Last200": 503.14000000059605,
+        "renderP95": 23.260000001639128
+      },
+      "startPower": {
+        "preference": "performance",
+        "maximumKHz": "4200000",
+        "governor": "performance",
+        "BAT0Percent": "72",
+        "BAT0Status": "Charging"
+      },
+      "endPower": {
+        "preference": "performance",
+        "maximumKHz": "4200000",
+        "governor": "performance",
+        "BAT0Percent": "76",
+        "BAT0Status": "Charging"
+      },
+      "logSHA256": "a884ec0d1be00f0d997350b8032b1ef7a87cec5f816fb52ec839fdfab0c471ce",
+      "coldModules": [
+        "/build/cold-0.wasm",
+        "/build/cold-1.wasm",
+        "/build/cold-10.wasm",
+        "/build/cold-12.wasm",
+        "/build/cold-14.wasm",
+        "/build/cold-15.wasm",
+        "/build/cold-16.wasm",
+        "/build/cold-17.wasm",
+        "/build/cold-19.wasm",
+        "/build/cold-2.wasm",
+        "/build/cold-3.wasm",
+        "/build/cold-4.wasm",
+        "/build/cold-5.wasm",
+        "/build/cold-6.wasm",
+        "/build/cold-7.wasm",
+        "/build/cold-8.wasm",
+        "/build/x86/cold-21.wasm",
+        "/build/x86/cold-23.wasm",
+        "/build/x86/cold-24.wasm",
+        "/build/x86/cold-26.wasm",
+        "/build/x86/cold-32.wasm",
+        "/build/x86/cold-33.wasm",
+        "/build/x86/cold-35.wasm",
+        "/build/x86/cold-36.wasm"
+      ]
+    },
+    {
+      "name": "2-before",
+      "revision": "9f3ca765eb818f571d215fffae0c4114baa431bd",
+      "first": 2730,
+      "last": 3730,
+      "presents": 1001,
+      "intervals": 1000,
+      "median": 201.50999999977648,
+      "p95": 258.48000000044703,
+      "fps": 4.819901837397179,
+      "seconds": 207.47310500000046,
+      "draws": 1910.188811188811,
+      "motion": {
+        "shots": 17,
+        "hud": 17,
+        "longestLowMotion": 0,
+        "passed": true
+      },
+      "audioWindows": 40,
+      "peak": 0.59210205078125,
+      "workload": {
+        "firstHeavy": [
+          953,
+          958
+        ],
+        "heavyIntervals": 24,
+        "worst50InHeavy": 14,
+        "worst50InLast200": 21,
+        "heavyMeanMs": 318.1937916667511,
+        "otherMeanMs": 205.7631369820632,
+        "p95First120Presents": 255.6850000023842,
+        "p95First800": 250.30000000074506,
+        "p95Last200": 410.74000000208616,
+        "renderP95": 19.855000000447035
+      },
+      "startPower": {
+        "preference": "performance",
+        "maximumKHz": "4200000",
+        "governor": "performance",
+        "BAT0Percent": "78",
+        "BAT0Status": "Charging"
+      },
+      "endPower": {
+        "preference": "performance",
+        "maximumKHz": "4200000",
+        "governor": "performance",
+        "BAT0Percent": "81",
+        "BAT0Status": "Charging"
+      },
+      "logSHA256": "0efbda46e17d3f87bc74c9caf053918a96a97b079425e5d11e94e51be6682036",
+      "coldModules": [
+        "/build/cold-0.wasm",
+        "/build/cold-1.wasm",
+        "/build/cold-10.wasm",
+        "/build/cold-12.wasm",
+        "/build/cold-14.wasm",
+        "/build/cold-15.wasm",
+        "/build/cold-16.wasm",
+        "/build/cold-17.wasm",
+        "/build/cold-19.wasm",
+        "/build/cold-2.wasm",
+        "/build/cold-3.wasm",
+        "/build/cold-4.wasm",
+        "/build/cold-5.wasm",
+        "/build/cold-6.wasm",
+        "/build/cold-7.wasm",
+        "/build/cold-8.wasm",
+        "/build/x86/cold-21.wasm",
+        "/build/x86/cold-23.wasm",
+        "/build/x86/cold-24.wasm",
+        "/build/x86/cold-26.wasm",
+        "/build/x86/cold-32.wasm",
+        "/build/x86/cold-33.wasm",
+        "/build/x86/cold-35.wasm",
+        "/build/x86/cold-36.wasm"
+      ]
+    },
+    {
+      "name": "2-after",
+      "revision": "521fa8cd9d1c19f6032a9abb97741f354947863c",
+      "first": 3060,
+      "last": 4060,
+      "presents": 1001,
+      "intervals": 1000,
+      "median": 201.0449999999255,
+      "p95": 357.1849999986589,
+      "fps": 4.550709787857714,
+      "seconds": 219.74594000000135,
+      "draws": 1904.2277722277722,
+      "motion": {
+        "shots": 17,
+        "hud": 17,
+        "longestLowMotion": 0,
+        "passed": true
+      },
+      "audioWindows": 43,
+      "peak": 0.70135498046875,
+      "workload": {
+        "firstHeavy": [
+          827,
+          835
+        ],
+        "heavyIntervals": 170,
+        "worst50InHeavy": 47,
+        "worst50InLast200": 48,
+        "heavyMeanMs": 313.1286701770597,
+        "otherMeanMs": 202.61612268772265,
+        "p95First120Presents": 254.70499999821186,
+        "p95First800": 241.80499999970198,
+        "p95Last200": 415.5300000011921,
+        "renderP95": 19.394999999552965
+      },
+      "startPower": {
+        "preference": "performance",
+        "maximumKHz": "4200000",
+        "governor": "performance",
+        "BAT0Percent": "83",
+        "BAT0Status": "Charging"
+      },
+      "endPower": {
+        "preference": "performance",
+        "maximumKHz": "4200000",
+        "governor": "performance",
+        "BAT0Percent": "86",
+        "BAT0Status": "Charging"
+      },
+      "logSHA256": "478c7ecaea4fb474f21e66f9a9209253cb6d42ee264da5cb1b7953b0364a8e36",
+      "coldModules": [
+        "/build/cold-0.wasm",
+        "/build/cold-1.wasm",
+        "/build/cold-10.wasm",
+        "/build/cold-12.wasm",
+        "/build/cold-14.wasm",
+        "/build/cold-15.wasm",
+        "/build/cold-16.wasm",
+        "/build/cold-17.wasm",
+        "/build/cold-19.wasm",
+        "/build/cold-2.wasm",
+        "/build/cold-3.wasm",
+        "/build/cold-4.wasm",
+        "/build/cold-5.wasm",
+        "/build/cold-6.wasm",
+        "/build/cold-7.wasm",
+        "/build/cold-8.wasm",
+        "/build/x86/cold-21.wasm",
+        "/build/x86/cold-23.wasm",
+        "/build/x86/cold-24.wasm",
+        "/build/x86/cold-26.wasm",
+        "/build/x86/cold-32.wasm",
+        "/build/x86/cold-33.wasm",
+        "/build/x86/cold-35.wasm",
+        "/build/x86/cold-36.wasm"
+      ]
+    },
+    {
+      "name": "3-before",
+      "revision": "9f3ca765eb818f571d215fffae0c4114baa431bd",
+      "first": 3070,
+      "last": 4070,
+      "presents": 1001,
+      "intervals": 1000,
+      "median": 195.01249999925494,
+      "p95": 246.78499999642372,
+      "fps": 4.973701305661303,
+      "seconds": 201.0575099999979,
+      "draws": 1910.4535464535466,
+      "motion": {
+        "shots": 16,
+        "hud": 16,
+        "longestLowMotion": 0,
+        "passed": true
+      },
+      "audioWindows": 39,
+      "peak": 0.758331298828125,
+      "workload": {
+        "firstHeavy": [
+          962,
+          970
+        ],
+        "heavyIntervals": 27,
+        "worst50InHeavy": 12,
+        "worst50InLast200": 17,
+        "heavyMeanMs": 311.1739166668073,
+        "otherMeanMs": 198.8537956140323,
+        "p95First120Presents": 258.339999999851,
+        "p95First800": 241.0650000013411,
+        "p95Last200": 340.08500000089407,
+        "renderP95": 18.990000002086163
+      },
+      "startPower": {
+        "preference": "performance",
+        "maximumKHz": "4200000",
+        "governor": "performance",
+        "BAT0Percent": "87",
+        "BAT0Status": "Charging"
+      },
+      "endPower": {
+        "preference": "performance",
+        "maximumKHz": "4200000",
+        "governor": "performance",
+        "BAT0Percent": "89",
+        "BAT0Status": "Charging"
+      },
+      "logSHA256": "68233c3a15950718f9d9adaa9e5abd6ce059c5bb8fc227722010bcedd4bacb23",
+      "coldModules": [
+        "/build/cold-0.wasm",
+        "/build/cold-1.wasm",
+        "/build/cold-10.wasm",
+        "/build/cold-12.wasm",
+        "/build/cold-14.wasm",
+        "/build/cold-15.wasm",
+        "/build/cold-16.wasm",
+        "/build/cold-17.wasm",
+        "/build/cold-19.wasm",
+        "/build/cold-2.wasm",
+        "/build/cold-3.wasm",
+        "/build/cold-4.wasm",
+        "/build/cold-5.wasm",
+        "/build/cold-6.wasm",
+        "/build/cold-7.wasm",
+        "/build/cold-8.wasm",
+        "/build/x86/cold-21.wasm",
+        "/build/x86/cold-23.wasm",
+        "/build/x86/cold-24.wasm",
+        "/build/x86/cold-26.wasm",
+        "/build/x86/cold-32.wasm",
+        "/build/x86/cold-33.wasm",
+        "/build/x86/cold-35.wasm",
+        "/build/x86/cold-36.wasm"
+      ]
+    },
+    {
+      "name": "3-after",
+      "revision": "521fa8cd9d1c19f6032a9abb97741f354947863c",
+      "first": 3070,
+      "last": 4070,
+      "presents": 1001,
+      "intervals": 1000,
+      "median": 201.23750000074506,
+      "p95": 372.66999999806285,
+      "fps": 4.554110149305852,
+      "seconds": 219.58186499999837,
+      "draws": 1902.6763236763236,
+      "motion": {
+        "shots": 16,
+        "hud": 16,
+        "longestLowMotion": 0,
+        "passed": true
+      },
+      "audioWindows": 42,
+      "peak": 0.598724365234375,
+      "workload": {
+        "firstHeavy": [
+          834,
+          842
+        ],
+        "heavyIntervals": 163,
+        "worst50InHeavy": 48,
+        "worst50InLast200": 49,
+        "heavyMeanMs": 326.71828205128384,
+        "otherMeanMs": 200.65001014664549,
+        "p95First120Presents": 257.6900000013411,
+        "p95First800": 241.39000000059605,
+        "p95Last200": 460.679999999702,
+        "renderP95": 19.08000000193715
+      },
+      "startPower": {
+        "preference": "performance",
+        "maximumKHz": "4200000",
+        "governor": "performance",
+        "BAT0Percent": "90",
+        "BAT0Status": "Charging"
+      },
+      "endPower": {
+        "preference": "performance",
+        "maximumKHz": "4200000",
+        "governor": "performance",
+        "BAT0Percent": "92",
+        "BAT0Status": "Charging"
+      },
+      "logSHA256": "f2487ca9d66d37d4ce939219287e70ade260d4d4c213849d7b891ec522883378",
+      "coldModules": [
+        "/build/cold-0.wasm",
+        "/build/cold-1.wasm",
+        "/build/cold-10.wasm",
+        "/build/cold-12.wasm",
+        "/build/cold-14.wasm",
+        "/build/cold-15.wasm",
+        "/build/cold-16.wasm",
+        "/build/cold-17.wasm",
+        "/build/cold-19.wasm",
+        "/build/cold-2.wasm",
+        "/build/cold-3.wasm",
+        "/build/cold-4.wasm",
+        "/build/cold-5.wasm",
+        "/build/cold-6.wasm",
+        "/build/cold-7.wasm",
+        "/build/cold-8.wasm",
+        "/build/x86/cold-21.wasm",
+        "/build/x86/cold-23.wasm",
+        "/build/x86/cold-24.wasm",
+        "/build/x86/cold-26.wasm",
+        "/build/x86/cold-32.wasm",
+        "/build/x86/cold-33.wasm",
+        "/build/x86/cold-35.wasm",
+        "/build/x86/cold-36.wasm"
+      ]
+    }
+  ]
+}
