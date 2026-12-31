@@ -40,7 +40,7 @@ def power_state():
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--port',type=int,default=5193)
-    parser.add_argument('--test',choices=['entry','menu','drive','free','benchmark','cinematic','story'])
+    parser.add_argument('--test',choices=['entry','menu','drive','free','benchmark','cinematic','story','packets'])
     parser.add_argument('--out',type=Path)
     parser.add_argument('--timeout',type=int,default=150)
     parser.add_argument('--profile',action='store_true',help='Take a DevTools sample in the disposable driving test')
@@ -55,6 +55,8 @@ def main():
     profiler=None
     if args.test in ('free','benchmark'):
         server.public['/tests/free-drive.mjs']='tests/free-drive.mjs'
+    if args.test=='packets':
+        server.public['/worker/native-page.mjs']='tests/packets.mjs'
     complete=threading.Event()
     successful=False
     saved_hash=None
