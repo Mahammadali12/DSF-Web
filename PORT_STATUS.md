@@ -9,6 +9,73 @@ inside the browser tab: x86 game execution, renderer, audio, input, saves.
 
 The gate applies to **guest CPU p95 on real driving frames in the verified browser-only full recompile**. At or below 66 ms, report the remaining work toward 33.3 ms. Above 66 ms or without a measurement by the deadline, stop and ask which requirement to drop. The final acceptance test still requires three fresh five-minute drives at 960×540, default detail and active game audio. Desktop playback is silenced during automated tests at the user's request. Record any step blocked for over two days and ask for direction.
 
+### January 1 checkpoint · Stage 4c
+
+**All 47,637,574 calls in the defined three-batch differential trace matched.** The historical run failed at frame 2378 in 0x40b1c0 with original x87 status 0x0025 versus 0x0020. The fresh build using the existing x87 fixes passed through frame 2910 in every batch. No additional change to x87 arithmetic was necessary. The comparison covers the 18 planned guest functions in the native build. It cannot establish correctness of all 61,644 entries or the browser's performance.
+
+| Batch and local log | Functions executed / planned | Equal / started calls | Snapshot | Frame 2800 |
+| --- | ---: | ---: | ---: | --- |
+| [1](.bench/d-jan01/jan01d1.log) | 13 / 13 | 2,642,639 / 2,642,639 | 2910 | [52 mph](.bench/jan01d1/check.png) |
+| [2](.bench/d-jan01/jan01d2.log) | 4 / 4 | 43,742,687 / 43,742,687 | 2910 | [55 mph](.bench/jan01d2/check.png) |
+| [3 · 0x40b1c0](.bench/d-jan01/jan01d3.log) | 1 / 1 | 1,252,248 / 1,252,248 | 2910 | [51 mph](.bench/jan01d3/check.png) |
+
+The original plan and regenerated plan are byte-identical. Each batch observes a separate native drive with the same controls. Speeds vary slightly across these real-time runs. Every launch used the same loader SHA-256 `5a1b5116efee1f3361238ed410682e2b6016d0c313bc421a3843e83d6545cf34`. Wwise reported 48 kHz stereo, peak 3397 on first signal in all three. The old runner's literal path replacement no longer matched `measure/run.py`. Revision `403a77e` selects the private build explicitly, checks the copied loader hash and verifies complete snapshots, unique entries and counts. As a negative control it rejected the [historical batch 3](docs/HISTORY.md) at frame 2378 with reason 10.
+
+**Full image build.** Generation at `97c3f78` covered 2,893,806 instructions. The [audit](.bench/4b/jan01/audit.log) found 61,644/61,644 entry points, 18,719 indirect call sites, 1,560 indirect jumps and **59 explicit traps**. Native and Wasm each compiled 553 objects without warnings. The [first link](.bench/bn/jan01-build.log) failed for missing libc-mt and libclang_rt.builtins-mt. Building the two local SDK libraries took 8.55 s. The [relink](.bench/bn/jan01-relink.log) produced a 153,615,848-byte native probe and 107,528,919-byte Wasm probe. A shell wrapper tried to assign the read-only zsh variable `status` after relinking. The output files and the following execution checks confirmed the link succeeded.
+
+The [Chrome smoke test](.bench/4b/jan01/test.log) on `403a77e` confirmed isolation, 134,217,728 bytes shared memory, probe 1, unwind 321 and all four expected traps on both platforms. Wasm SHA-256 was `45378d0ba1fc6fbf6f7144a7a7a22d0b7114ba78e0f61d83a01da950f40b4d61`. The smoke test took 281.965 ms to start. It exercises selected guest paths only. **No full-recompile browser driving p95 is available yet.** Next, connect this build to browser execution, Windows imports, thread scheduling and rendering, then validate real driving before measuring optimizations.
+
+```bash
+# 97c3f78, fresh output directory and existing Stage 4a inventory
+bash measure/full/all.sh jan01 > .bench/bn/jan01-build.log 2>&1
+# 403a77e, recovery with the installed SDK and the same translation objects
+sdk="$PWD/driver-sf-web/boxedwine/runtime/emsdk"
+EM_CONFIG="$sdk/.emscripten" EMCC_CORES=4 "$sdk/upstream/emscripten/embuilder" build libc-mt libclang_rt.builtins-mt
+bash measure/full/build.sh jan01
+driver-wasm-port/.venv/bin/python -B measure/full/audit.py jan01
+python3 -B measure/full/run.py jan01
+export DSF_FULL_BUILD=jan01 __NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia
+python3 -B measure/diff/build.py
+python3 -B measure/diff/audit.py
+cmp .bench/d/plan.tsv .bench/d-jan01/plan.tsv
+python3 -B measure/diff/totals.py --verify d1 d2 d3  # historical negative control
+for batch in 1 2 3; do
+  python3 -B -u measure/diff/run.py "jan01d$batch" "$batch" > ".bench/d-jan01/jan01d$batch.log" 2>&1 || break
+  magick ".bench/jan01d$batch/shot-2800.ppm" -resize 400x ".bench/jan01d$batch/check.png"
+done
+python3 -B measure/diff/totals.py --verify jan01d1 jan01d2 jan01d3
+sha256sum .bench/4b/jan01/probe.wasm .bench/{d-jan01,jan01d1,jan01d2,jan01d3}/native-port/peloader
+```
+
+### Route and slow-frame attribution
+
+With the fixed clock, three fresh on runs below had the same pedal anchor (1611). The closest road mask on the minimap was at the same Present for all 51 pairwise comparisons (17 screenshots × 3 pairs). The median intersection over union of white pixels was 1.000 in each pair, with minimum 0.957. Median block counts ranged from 4.891 to 4.901 million and p95 from 13.408 to 13.867 million. This checks visual alignment at sampled positions. Exact world coordinates were unavailable.
+
+The [first separate diagnostic](.bench/bn/threadhot.log), `98f73d8`, recorded all 1,000 intervals but lost the function profile at Profiler.stop. Combined guest execution time on threads 2 and 3 averaged 212.164 ms for the slowest 50 wall intervals and 9.056 ms for the other 950. Its wall median / p95 was 183.143 / 369.545 ms.
+
+The [second diagnostic](.bench/bn/threadparts/report.txt) at `de5ad76` saved 25 profiles with 2.616 s total gaps between recordings. Guest time came from per-thread worker timers across all 1,000 driving intervals, including the gaps. These [per-frame counters](.bench/bn/threadparts/threads.tsv) reconcile to the guest totals. Named JS callers identify threads in each Chrome CPU sample. After aligning timestamps on non-tail frames, the scheduler agreed with those labels for 100% of slow-frame samples on threads 2 and 3 to two decimal places. Profiling adds overhead, so this drive is for attribution only. Median / p95 was 177.575 / 388.515 ms wall and 131.215 / 338.270 ms guest.
+
+| Thread | Mean guest ms, other 950 | Mean guest ms, slowest 50 | Mean million blocks, other / slow | Leading sampled guest functions on slow frames |
+| ---: | ---: | ---: | ---: | --- |
+| 1 | 78.694 | 105.187 | 2.803 / 2.947 | 0x85d820 (167), 0xba0cb0 (156) |
+| 2 | 6.360 | 106.936 | 0.282 / 4.030 | 0x91ab20 (1482), 0x8b3340 (699), 0x4085d0 (317) |
+| 3 | 6.116 | 107.875 | 0.266 / 4.343 | 0x91ab20 (909), 0x918960 (859), 0x8b3340 (738) |
+| 4 | 24.913 | 37.020 | 1.320 / 1.356 | 0xbc6ec0 (167), 0xbc72d0 (147) |
+| 9 | 24.901 | 25.883 | 0.604 / 0.631 | 0xcb28c0 (114), 0xc98c00 (89) |
+
+Threads 2 and 3 share start address 0x922c90. They spend most of the additional time executing guest work. Of 9,040 and 9,361 thread-labeled slow-frame samples, 1,048 and 1,111 landed in the dispatcher itself. [Sample counts](.bench/bn/threadparts/hot.tsv) are self samples, grouped by the static owner of the Wasm entry block. They do not measure inclusive call costs. [Original instruction counts](.bench/bn/threadparts/code.txt) show scalar floating-point arithmetic, comparisons and repeated calls to 0x4085d0. In particular, 0x91ab20 has 52 MULSS, 42 ADDSS and 16 direct calls to 0x4085d0. Function 0x8b3340 has 192 MULSS and 91 ADDSS as well as x87 work. These counts describe static code, not invocation counts.
+
+```bash
+# 377ecd4, no extra integer overlay in the active build
+python3 -B driver-wasm-port/tests/route-check.py .bench/bn/regionsab/{1,2,3}-on
+(cd driver-wasm-port && node tests/shader.mjs && DSF_LINKED=1 node tests/diff.mjs)
+# 98f73d8 used threadhot. de5ad76 used threadparts.
+__NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia DSF_LOW_DETAIL=0 DSF_MUTE=0 python3 -B driver-wasm-port/tests/thread-profile.py .bench/bn/threadparts > .bench/bn/threadparts.log 2>&1
+# 97c3f78
+python3 -B driver-wasm-port/tests/thread-report.py .bench/bn/threadparts.log > .bench/bn/threadparts/report.txt
+driver-wasm-port/.venv/bin/python -B driver-wasm-port/tests/thread-code.py > .bench/bn/threadparts/code.txt
+```
+
 ## Phase 2 · Integer replacement comparison
 
 No repeatable driving gain was established for the extra integer block translations. At `a5475a8` and `a061684`, the generator selected 1,200 entries and copied registers for each replacement. The module also contained three separate helpers used during driving. The off variant kept those in `shader.wasm` with `shader-link.wasm`. Both variants used the same `tuned.wasm`, dispatch table, fixture, seed, graphics settings, pedal offsets and shared WebGL renderer. Sound processing stayed active. The 1,001 consecutive Presents from 1791 to 2791 in every run produced 1,000 measured intervals per row after 180 warmup Presents.
@@ -23,6 +90,8 @@ No repeatable driving gain was established for the extra integer block translati
 | 6 | [Off](.bench/bn/regionsab/3-off.log) | 165.302 / 369.910 | 123.538 / 321.780 | 0 |
 
 The median of wall p95s was 367.120 ms on and 368.585 ms off. Removing the replacements changed p95 by +3.12%, +0.40% and −19.58%. The range divided by median p95 was 33.00% on and 5.57% off, both above 5%. The replacements covered 0.01567–0.01572% of guest blocks in these samples. This comparison supports dropping the extra layer for lack of demonstrated benefit. It does not establish a speedup. [Local hash and timing report](.bench/bn/regionsab/comparison.json).
+
+`377ecd4` removed the generator, adapters and runtime dependency on the integer overlay. The old generated files are outside the active build in `.bench/bn/retired-a061684`. Shader tests passed 440 lookup, 270 upload, 28 upload prologue and 220 vector cases. All 257 linked differential cases passed. The subsequent diagnostic reached the expected 0xc47f52 after one entry block and completed 1,200 driving Presents.
 
 ```bash
 # a9b8147 with the original build artifacts from a061684 available
