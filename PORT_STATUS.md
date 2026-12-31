@@ -38,6 +38,24 @@ Each sample uses 1,001 unique consecutive driving Presents and all 1,000 differe
 
 [`d1b7c75` full throttle](.bench/bn/phase0-pairs/1-before.log) stopped producing Presents at frame 3768 after 959 driving frames with `9f3ca76`. The guest continued executing through 34 progress reports with the same frame number. This attempt is excluded from the completed series. The first midpoint test at `b15c47f` missed the final scheduled PNG, so it failed the screenshot check. No midpoint timing is used.
 
+**Reproduced on the original route** using `c129893` over `9f3ca76`, real guest time and a single accelerator-down event. The [90-second watchdog](.bench/bn/stall1.log) fired after 1,018 driving Presents (2920–3937). The [last Present](.bench/bn/stall1/3937.png) at 307244.375 ms had 2,062 draws, 3,997,020 packet bytes and 9.915 ms renderer time. All 45 snapshots at that frame had queue flags 0–15 equal to `[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]`. Both slots were empty and the stop flag was clear. The following snapshot captures the guest during the retry loop.
+
+| Thread | State | PC | Wait |
+| ---: | --- | --- | --- |
+| 1 | Running | 0x85aa96 | |
+| 2 | Waiting | 0xbc85fe | Sleep |
+| 3 | Waiting | 0xbc85fe | Sleep |
+| 4 | Waiting | 0xbab6fe | 0x80000 |
+| 5 | Waiting | 0x847a59 | 0x80054 |
+| 6 | Waiting | 0x847b77 | 0x8005c |
+| 7 | Waiting | 0x84e366 | 0x802ac |
+| 8 | Waiting | 0xc6558f | 0x80094 |
+| 9 | Runnable | 0xcb1e3f | |
+| 10 | Waiting | 0x84ee98 | 0x800c0 |
+| 11 | Waiting | 0x8f0b66 | 0x80178 |
+
+The API counter grew by 168,827,917 while the Present stayed fixed. The trace alternated `WriteFile` (return 0x85aab8) and `GetLastError` (0x85aa96) with `dng.replay` at exactly 16,777,216 bytes. The original shim rejects growth beyond that with error 112. The earlier 959-frame log lacks this trace, so its exact cause is unconfirmed. In `b4bcd31` only temporary replay files grow in sparse 64 KiB pages. [Sequential and overlapped reads and writes crossed 16 MiB](.bench/bn/replay-check.log) and other files retained the cap.
+
 ```bash
 # d1b7c75, original attempt
 python3 -B driver-wasm-port/tests/phase0-pairs.py .bench/bn/phase0-pairs
@@ -45,6 +63,9 @@ python3 -B driver-wasm-port/tests/phase0-pairs.py .bench/bn/phase0-pairs
 python3 -B driver-wasm-port/tests/phase0-pairs.py .bench/bn/phase0-coast
 # 7a681f7, six-run comparison
 python3 -B driver-wasm-port/tests/phase0-compare.py .bench/bn/phase0-coast
+# c129893 and b4bcd31
+__NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia DSF_LOW_DETAIL=0 DSF_MUTE=0 python3 -B driver-wasm-port/tests/phase0-pairs.py --stall .bench/bn/stall1 > .bench/bn/stall1.log 2>&1
+(cd driver-wasm-port && node tests/runtime.mjs) > .bench/bn/replay-check.log 2>&1
 ```
 
 ## Phase 0 · Renderer startup and packet errors

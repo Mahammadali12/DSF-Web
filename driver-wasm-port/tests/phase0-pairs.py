@@ -22,22 +22,23 @@ def git(*args):
 def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
-def run_one(label, folder, stall=False):
+def run_one(label, folder, stall=False, replay_fix=False):
     sys.path.insert(0, str(ROOT/'x86'))
     import serve
     server = serve.server
     rev = REVS[label]
     frames=1801 if stall else FRAMES
     actions=[[0,True]] if stall else TRACE
-    # Keep the game worker and renderer byte-for-byte identical to the
-    # requested commit. Only the page gets the shared test instrumentation.
+    # Ordinary pairs only instrument the page. The two stall probes add
+    # identical diagnostics. Only the verification probe changes file I/O.
     with tempfile.TemporaryDirectory(dir=ROOT/'build') as tmp:
         tmp = Path(tmp)
         names = git('ls-tree','-r','--name-only',rev,'driver-wasm-port/worker',
                     'driver-wasm-port/runtime').decode().splitlines()
         sources = [name.removeprefix('driver-wasm-port/') for name in names if name.endswith('.mjs')]
         for name in [*sources,*SOURCES]:
-            data = git('show', rev+':driver-wasm-port/'+name)
+            source='b4bcd31' if replay_fix and name=='runtime/files.mjs' else rev
+            data = git('show', source+':driver-wasm-port/'+name)
             if stall and name=='worker/play-native.mjs':
                 old=b"postMessage({event:'progress',pc,"
                 if data.count(old)!=1:raise ValueError(name)
@@ -91,6 +92,7 @@ def run_one(label, folder, stall=False):
                 super().do_GET()
         server.Handler=Observed
         print(json.dumps(dict(event='variant',revision=rev,label=label,frames=frames,stall=stall,
+                              replayFix='b4bcd31' if replay_fix else None,
                               harness=git('rev-parse','HEAD').decode().strip())),flush=True)
         sys.argv=['serve.py','--test','free','--port','0','--timeout','900','--out',str(folder)]
         try:
@@ -116,4 +118,5 @@ def series(path):
 if __name__=='__main__':
     if len(sys.argv)==2:series(Path(sys.argv[1]).resolve())
     elif sys.argv[1]=='--stall':run_one('before',Path(sys.argv[2]).resolve(),True)
+    elif sys.argv[1]=='--verify-stall-fix':run_one('before',Path(sys.argv[2]).resolve(),True,True)
     else:run_one(sys.argv[1],Path(sys.argv[2]).resolve())
