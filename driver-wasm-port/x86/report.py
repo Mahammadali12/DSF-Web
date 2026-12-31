@@ -110,7 +110,7 @@ def summarize(path,gate=False,runs=None):
     if test['mode']!='benchmark' or test['instrumented']:raise ValueError('Expected uninstrumented benchmark')
     entry=receipt('entry')
     renderer=receipt('renderer')
-    if not (entry['isolated'] and entry['shared'] and entry['cCalls'] and renderer['shared']):
+    if not (entry['isolated'] and entry['shared'] and entry['tuned'] and entry['entryBlocks']==1 and renderer['shared']):
         raise ValueError('Missing isolated translated worker or shared renderer')
     if (renderer['width'],renderer['height'])!=(960,540):raise ValueError('Wrong renderer dimensions')
     if runs is not None:

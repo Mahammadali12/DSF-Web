@@ -1,5 +1,5 @@
 import {planarDecoder} from './planar-decoder.mjs';
-// Both code generators run offline. Only typed Wasm functions execute guest blocks.
+// Guest blocks and the three specialized helpers are translated offline.
 import {createProcess} from '../runtime/process.mjs';
 import {openAssets,download} from '../runtime/assets.mjs';
 
@@ -7,17 +7,15 @@ const compile=name=>WebAssembly.compileStreaming(fetch('/build/'+name+'.wasm'));
 let cpu;
 async function boot(options){
     if(!crossOriginIsolated)throw Error('The server must set COOP and COEP');
-    const [assets,layout,targets,module,regions,link,manifest]=await Promise.all([
+    const [assets,layout,targets,module,helpers,link,manifest]=await Promise.all([
         openAssets(),download('/build/x86/layout.json','json'),download('/build/dispatch.bin'),
-        compile(options.dispatch?'x86/counted':options.baseline?'driver':'x86/tuned'),compile('x86/regions'),compile('x86/link'),download('/build/x86/regions.json','json')
+        compile(options.dispatch?'x86/counted':options.baseline?'driver':'x86/tuned'),compile('x86/shader'),compile('x86/shader-link'),download('/build/x86/shader.json','json')
     ]);
     if(options.benchmark)await (await import('/tests/free-drive.mjs')).freeDrive(assets);
     const file=await assets.read('Driver.exe',0,assets.stat('Driver.exe').size);
     const addresses=new Uint32Array(targets);
     if(layout.hash!==manifest.sha256||addresses.length!==manifest.staticBlocks)
-        throw Error('Rebuild the C regions for this dispatch table');
-    for(const [pc,index] of Object.entries(manifest.slots))
-        if(addresses[index-1]!==Number(pc))throw Error('Wrong block index for '+pc);
+        throw Error('Rebuild the helper bindings for this dispatch table');
     const loadCold=path=>{
         const index=path.match(/cold-(\d+)\.wasm$/);
         const extra=path.endsWith('cold.bin')||index&&Number(index[1])>=layout.cold.firstExtra;
@@ -61,7 +59,7 @@ async function boot(options){
             return {total,distinct:rows.length,top:rows.slice(0,512)};
         };
     }
-    const c=new WebAssembly.Instance(regions,{env:{memory:e.memory}}).exports;
+    const c=new WebAssembly.Instance(helpers,{env:{memory:e.memory}}).exports;
     if(addresses[manifest.shaderSlot-1]!==0xbc6ef0||addresses[manifest.uploadSlot-1]!==0xbc6ff0)throw Error('Wrong shader lookup slot');
     const original={shader:e.blocks.get(manifest.shaderSlot),upload:e.blocks.get(manifest.uploadSlot)};
     if(manifest.clearSlot){
@@ -78,15 +76,15 @@ async function boot(options){
     const sp=e.esp.value;
     const result=await cpu.execute(1);
     const dest=layout.entry+5+new DataView(cpu.byte.buffer).getInt32(layout.entry+1,true);
-    if(cpu.byte[layout.entry]!==0xe8||hooks.entered.value!==layout.entry||
+    if(cpu.byte[layout.entry]!==0xe8||result.blocks!==1||
        result.reason!=='Budget'||Number(result.pc)!==dest||e.esp.value!==sp-4||
        cpu.word[(sp-4)>>>2]!==layout.entry+5)throw Error('PE entry check failed '+JSON.stringify(result));
     postMessage({event:'entry',tuned:!options.baseline,isolated:crossOriginIsolated,shared:e.memory.buffer instanceof SharedArrayBuffer,
         entry:layout.entry.toString(16),pc:result.pc,returnAddress:cpu.word[(sp-4)>>>2].toString(16),
-        cCalls:hooks.calls.value,cBlocks:manifest.cBlocks,staticBlocks:addresses.length});
+        entryBlocks:result.blocks,staticBlocks:addresses.length});
     if(options.entryOnly){
         const r=await cpu.execute(100000);
-        postMessage({event:'startup',pc:r.pc,reason:r.reason,cCalls:hooks.calls.value,blocks:r.blocks,
+        postMessage({event:'startup',pc:r.pc,reason:r.reason,blocks:r.blocks,
             apiCalls:r.apiCalls,trace:r.trace});
         return;
     }

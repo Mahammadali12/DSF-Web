@@ -11,14 +11,14 @@ const targets=new Uint32Array(Uint8Array.from(read('build/dispatch.bin')).buffer
 const {e,byte,protect,mapPE} = bind(new WebAssembly.Module(read('build/'+image+'.wasm')),layout,targets);
 let run=e.run,hooks;
 if(process.env.DSF_LINKED){
-    const manifest=JSON.parse(read('build/x86/regions.json'));
+    const manifest=JSON.parse(read('build/x86/shader.json'));
     assert.equal(targets[manifest.shaderSlot-1],0xbc6ef0);
     const mod=name=>new WebAssembly.Module(read('build/x86/'+name+'.wasm'));
-    const c=new WebAssembly.Instance(mod('regions'),{env:{memory:e.memory}}).exports;
+    const c=new WebAssembly.Instance(mod('shader'),{env:{memory:e.memory}}).exports;
     assert.equal(targets[manifest.uploadSlot-1],0xbc6ff0);
     assert.equal(targets[manifest.clearSlot-1],0x40a480);
     const original={clear:e.blocks.get(manifest.clearSlot),shader:e.blocks.get(manifest.shaderSlot),upload:e.blocks.get(manifest.uploadSlot)};
-    hooks=new WebAssembly.Instance(mod('link'),{cpu:e,c,original}).exports;
+    hooks=new WebAssembly.Instance(mod('shader-link'),{cpu:e,c,original}).exports;
     run=hooks.run;
 }
 mapPE(file);

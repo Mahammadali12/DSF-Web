@@ -5,9 +5,36 @@ Entirely client-side in the browser, 30 FPS (p95 frame time <= 33.3 ms,
 5 minutes of driving, 960x540). No native host process — everything runs
 inside the browser tab: x86 game execution, renderer, audio, input, saves.
 
+## January 15, 2027 decision
+
+The gate applies to **guest CPU p95 on real driving frames in the verified browser-only full recompile**. At or below 66 ms, report the remaining work toward 33.3 ms. Above 66 ms or without a measurement by the deadline, stop and ask which requirement to drop. The final acceptance test still requires three fresh five-minute drives at 960×540, default detail and active game audio. Desktop playback is silenced during automated tests at the user's request. Record any step blocked for over two days and ask for direction.
+
+## Phase 2 · Integer replacement comparison
+
+No repeatable driving gain was established for the extra integer block translations. At `a5475a8` and `a061684`, the generator selected 1,200 entries and copied registers for each replacement. The module also contained three separate helpers used during driving. The off variant kept those in `shader.wasm` with `shader-link.wasm`. Both variants used the same `tuned.wasm`, dispatch table, fixture, seed, graphics settings, pedal offsets and shared WebGL renderer. Sound processing stayed active. The 1,001 consecutive Presents from 1791 to 2791 in every run produced 1,000 measured intervals per row after 180 warmup Presents.
+
+| Order | Blocks | Frame median / p95 ms | Guest median / p95 ms | Calls to replacements |
+| ---: | --- | ---: | ---: | ---: |
+| 1 | [On](.bench/bn/regionsab/1-on.log) | 167.535 / 338.810 | 126.087 / 296.970 | 923381 |
+| 2 | [Off](.bench/bn/regionsab/1-off.log) | 166.198 / 349.390 | 124.145 / 305.015 | 0 |
+| 3 | [Off](.bench/bn/regionsab/2-off.log) | 177.028 / 368.585 | 132.077 / 317.770 | 0 |
+| 4 | [On](.bench/bn/regionsab/2-on.log) | 173.875 / 367.120 | 128.755 / 321.355 | 921979 |
+| 5 | [On](.bench/bn/regionsab/3-on.log) | 175.582 / 459.965 | 131.067 / 394.735 | 919564 |
+| 6 | [Off](.bench/bn/regionsab/3-off.log) | 165.302 / 369.910 | 123.538 / 321.780 | 0 |
+
+The median of wall p95s was 367.120 ms on and 368.585 ms off. Removing the replacements changed p95 by +3.12%, +0.40% and −19.58%. The range divided by median p95 was 33.00% on and 5.57% off, both above 5%. The replacements covered 0.01567–0.01572% of guest blocks in these samples. This comparison supports dropping the extra layer for lack of demonstrated benefit. It does not establish a speedup. [Local hash and timing report](.bench/bn/regionsab/comparison.json).
+
+```bash
+# a9b8147 with the original build artifacts from a061684 available
+(cd driver-wasm-port && .venv/bin/python -B x86/shader-link.py && ../driver-sf-web/boxedwine/runtime/emsdk/upstream/bin/wasm-ld --no-entry --import-memory --shared-memory -z stack-size=65536 --global-base=1124597760 --initial-memory=1125122048 --max-memory=1125122048 build/x86/shader.o -o build/x86/shader.wasm)
+python3 -B driver-wasm-port/tests/phase2.py .bench/bn/regionsab
+# 98f73d8
+python3 -B driver-wasm-port/tests/phase2-report.py .bench/bn/regionsab
+```
+
 ## Phase 1 · Driving measurements
 
-**Measurement passed. Performance remains below target.** Three browser profiles and three shader-warmed native processes each met the 5% repeatability check. Median browser p95 was **434.41 ms** and guest execution alone was **385.18 ms p95**. The measured native game-process CPU p95 gives a provisional slowdown budget of **33.3 / 29.059488 ≈ 1.146×**. The five-minute gate remains 33.3 ms p95 per run. Phase 2 has not started. Its first test compares the hybrid regions module on and off, alternating which variant leads each pair.
+**Measurement passed. Performance remains below target.** Three browser profiles and three shader-warmed native processes each met the 5% repeatability check. Median browser p95 was **434.41 ms** and guest execution alone was **385.18 ms p95**. The measured native game-process CPU p95 gives a provisional slowdown budget of **33.3 / 29.059488 ≈ 1.146×**. The five-minute gate remains 33.3 ms p95 per run.
 
 ### Clock and sampling
 

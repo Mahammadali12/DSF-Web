@@ -1,5 +1,5 @@
 // Specialized translation of Driver's shader binding lookup, 0xbc6ef0..0xbc6f94.
-// The PE digest and dispatch slot are checked by the same build as regions.c.
+// The PE digest and dispatch slot are checked by shader-link.py and the worker.
 // Only entire iterations retire here. A partial iteration, hash collision or
 // unproved address goes through the normal per-instruction translation.
 #include <stdint.h>

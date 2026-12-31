@@ -16,7 +16,7 @@ import server
 
 for sub,files in {
     'worker':['x86-worker.mjs','native-page.mjs','play-native.mjs','renderer-worker.mjs','pcm.mjs','shared.mjs','draw.mjs','profile.mjs','planar-decoder.mjs'],
-    'build/x86':['tuned.wasm','regions.wasm','regions.json','link.wasm'],
+    'build/x86':['tuned.wasm','shader.wasm','shader.json','shader-link.wasm'],
     'build/renderer':['host.wasm','host.mjs','movies.wasm','movies.mjs'],
 }.items():
     for file in files:
