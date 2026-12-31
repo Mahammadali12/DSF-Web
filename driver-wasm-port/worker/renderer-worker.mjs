@@ -60,7 +60,13 @@ function checkpoint(db,data){
   });
 }
 let socket;
+function submit(M,ptr,size){
+  const frame=M._submit(ptr,size);
+  if(frame<0)throw Object.assign(Error('_submit returned '+frame+' for '+size+' bytes'),{code:frame});
+  return frame;
+}
 function failure(err){
+  if(socket)socket.onmessage=null;
   postMessage({status:String(err)});
   if(socket?.readyState===1)socket.send('error '+err);
   socket?.close();
@@ -134,7 +140,7 @@ async function start(canvas,token){
         if(!ptr)throw Error('Frame allocation failed');
       }
       M.HEAPU8.set(new Uint8Array(data),ptr);
-      const frame=M._submit(ptr,data.byteLength);
+      const frame=submit(M,ptr,data.byteLength);
       if(frame!==last+1)throw Error('Invalid frame '+frame+' after '+last);
       last=frame;
       gl.flush();
@@ -183,7 +189,13 @@ async function start(canvas,token){
 }
 onmessage=({data:d})=>{
   if(d.shared){ready=setupShared(d);ready.catch(sharedError);return}
-  if(d.slot!==undefined){ready.then(submit=>submit(d.slot)).catch(sharedError);return}
+  if(d.slot!==undefined){
+    ready.then(draw=>{
+      if(stopped)return;
+      try{draw(d.slot)}catch(e){sharedError(e)}
+    },sharedError);
+    return;
+  }
   if(d.audio&&socket?.readyState===1)socket.send('log audio '+d.audio);
   if(d.canvas)start(d.canvas,d.token).catch(failure);
   if(d.code)key(d.code,d.down);
@@ -197,10 +209,10 @@ onmessage=({data:d})=>{
 };
 
 // The translated game publishes one or more ordered chunks per Present.
-let ready;
+let ready,queue,stopped=false;
 async function setupShared({canvas,shared,audit,benchmark}){
   const {frameQueue}=await import('./shared.mjs');
-  const q=frameQueue(shared);
+  const q=queue=frameQueue(shared);
   const M=await create({printErr:console.warn});
   canvas.addEventListener("webglcontextcreationerror",e=>postMessage({event:"glError",reason:e.statusMessage}));
   canvas.addEventListener('webglcontextlost',e=>sharedError(Error('WebGL context lost '+e.statusMessage)));
@@ -246,7 +258,7 @@ async function setupShared({canvas,shared,audit,benchmark}){
     }
     const qTime=timer&&last%30===29&&queries.length<4?gl.createQuery():null;
     if(qTime)gl.beginQuery(timer.TIME_ELAPSED_EXT,qTime);
-    const frame=M._submit(ptr,n);
+    const frame=submit(M,ptr,n);
     if(qTime){
         gl.endQuery(timer.TIME_ELAPSED_EXT);
         queries.push({q:qTime,frame});
@@ -269,4 +281,9 @@ async function setupShared({canvas,shared,audit,benchmark}){
     }
   };
 }
-function sharedError(e){postMessage({event:'error',message:String(e)+' '+e.stack})}
+function sharedError(e){
+  if(stopped)return;
+  stopped=true;
+  queue?.stop(e.code<0?e.code:1);
+  postMessage({event:'error',message:String(e)+' '+e.stack});
+}

@@ -10,7 +10,7 @@ export async function play(cpu,hooks,options){
     if(options.benchmark)await (await import('/tests/free-drive.mjs')).seedProfile(cpu.files);
     const draw=createDraw(cpu,renderer,options.canvas,options);
     function failed(message){
-        Atomics.store(draw.flags,2,1);
+        Atomics.compareExchange(draw.flags,2,0,1);
         postMessage({event:'error',message});
     }
     renderer.onerror=e=>failed(e.message||'Cannot start renderer');

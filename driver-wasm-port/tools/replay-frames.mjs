@@ -7,6 +7,7 @@ async function probe(M, gl, log) {
   M.HEAPU8.set(new Uint8Array(packet.buffer),ptr);
   const rc = M._submit(ptr,packet.byteLength);
   M._free(ptr);
+  if(rc<0)throw Error('_submit returned '+rc+' for clear probe');
   const pixel = new Uint8Array(4);
   gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,pixel);
   if(rc || pixel.join()!=='18,52,86,255')throw Error('clear failed '+pixel);

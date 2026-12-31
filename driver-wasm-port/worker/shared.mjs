@@ -31,11 +31,21 @@ export function frameQueue(buffer=new SharedArrayBuffer(64+slotSize*2)){
     const slots=[0,1].map(i=>new Uint8Array(buffer,64+i*slotSize,slotSize));
     function acquire(index){
         while(true){
-            if(Atomics.load(flags,2))throw Error('Renderer stopped');
             const size=Atomics.load(flags,index);
+            const error=Atomics.load(flags,2);
+            if(error)throw Error(error<0?'_submit returned '+error:'Renderer stopped');
             if(!size)return slots[index];
             if(Atomics.wait(flags,index,size,30000)==='timed-out')throw Error('Renderer timed out');
         }
     }
-    return {buffer,flags,slots,acquire};
+    function stop(code){
+        Atomics.store(flags,2,code);
+        // Change the waited-on value before notifying so a concurrent
+        // acquire cannot sleep through the stop between its check and wait.
+        for(let i=0;i<slots.length;i++){
+            Atomics.store(flags,i,-1);
+            Atomics.notify(flags,i);
+        }
+    }
+    return {buffer,flags,slots,acquire,stop};
 }
