@@ -651,7 +651,7 @@ export async function createProcess(module,layout,targets,file,assets,codec,down
         });
         api('GetDriveType'+suffix,1,p=>!p||/^[cd]:/i.test(string(p,wide))?3:1);
     }
-    const tasks=scheduler({e,byte,layout,api,check,put,u32,err,vm,objects,newObj,register,services,now});
+    const tasks=scheduler({e,byte,layout,api,check,put,u32,err,vm,objects,newObj,register,services,now,clock});
     let slice=0;
     const ole=(name,n,fn)=>services.set('ole32.dll!'+name,{n,fn});
     const apartments=new Map();

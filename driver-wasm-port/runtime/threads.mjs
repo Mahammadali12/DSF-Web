@@ -3,7 +3,7 @@
 import {regs} from './core.mjs';
 const state=[...regs,'fs','cw','sw','depth','mxcsr'];
 const infinite=0xffffffff;
-export function scheduler({e,byte,layout,api,check,put,u32,err,vm,objects,newObj,register,services,now=()=>performance.now()}){
+export function scheduler({e,byte,layout,api,check,put,u32,err,vm,objects,newObj,register,services,now=()=>performance.now(),clock}){
     const threads=[],locks=new Map();
     let current,rotations=0,waits=0,elapsed=0;
     const stats=()=>({current:current.id,switches:rotations,waits,elapsed,
@@ -94,8 +94,22 @@ export function scheduler({e,byte,layout,api,check,put,u32,err,vm,objects,newObj
             group.forEach(o=>take(o,id));return status;
         };
         const result=attempt();
-        if(result!==null)return result;
-        if(!ms)return 258;
+        if(result!==null){current.polls=0;return result}
+        if(!ms){
+            // At startup the main thread spins on a zero-timeout poll and
+            // QPC while all helper threads sleep. A repeated unsuccessful
+            // poll is an idle wait. Never turn the poll into a success.
+            if(clock?.fixed&&handles.length===1){
+                const key=handles[0],time=now();
+                current.polls=current.pollKey===key&&current.pollTime===time?current.polls+1:1;
+                current.pollKey=key;current.pollTime=time;
+                if(current.polls>=64&&threads.every(t=>t===current||t.suspended||t.exit!==undefined||t.wait)){
+                    current.polls=0;
+                    return park('idle poll',()=>null,1,258);
+                }
+            }
+            return 258;
+        }
         park('wait '+handles.map(h=>h.toString(16)).join(','),attempt,ms);
     }
     api('WaitForSingleObject',2,(h,ms)=>wait([h],false,ms));

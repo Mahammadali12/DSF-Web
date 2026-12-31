@@ -35,6 +35,16 @@ kernel('WaitForSingleObject',event,7);
 assert.equal((await cpu.execute(1)).reason,'Budget');
 assert.equal(qpc(),45307000n);
 assert.deepEqual(clock.stats(),{fixed:true,frames:1000,ticks:45307000,idle:12007000});
+// A zero-timeout spin never consumes the event. A scheduler yield can
+// advance virtual time only if every other thread is blocked too.
+for(let i=0;i<63;i++)assert.equal(kernel('WaitForSingleObject',event,0),258);
+assert.equal(qpc(),45307000n);
+kernel('WaitForSingleObject',event,0);
+assert.equal(cpu.tasks.current.wait.reason,'idle poll');
+assert.equal((await cpu.execute(1)).reason,'Budget');
+assert.equal(qpc(),45308000n);
+kernel('SetEvent',event);
+assert.equal(kernel('WaitForSingleObject',event,0),0);
 const normal=guestClock();
 const t=normal.now();
 normal.present();
@@ -42,4 +52,4 @@ assert.throws(()=>normal.wake(1));
 await new Promise(r=>setTimeout(r,10));
 assert(normal.now()>t);
 assert.equal(normal.stats().frames,0);
-console.log('1000 Presents, both D3D paths, 12007 ms idle advance and realtime isolation passed');
+console.log('1000 Presents, both D3D paths, 12007 ms timed waits, 1 ms idle poll and realtime isolation passed');
