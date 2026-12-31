@@ -19,8 +19,9 @@ PACKET = struct.Struct('<4I')
 
 class Output:
     """Separate streams keep a cutscene from blocking Wwise's mixer thread."""
-    def __init__(self, name):
+    def __init__(self, name, silent=False):
         self.name = name
+        self.silent = silent
         self.process = None
         self.disabled = bool(os.getenv("DSF_MUTE"))
         self.reported = False
@@ -36,6 +37,10 @@ class Output:
             if shutil.which('paplay'):
                 cmd = ['paplay', '--raw', '--rate=48000', '--channels=2', '--format=s16le',
                        '--latency-msec=65', '--stream-name=Driver SF ' + self.name]
+                if self.silent:
+                    cmd.append('--volume=0')
+            elif self.silent:
+                return
             elif shutil.which('aplay'):
                 cmd = ['aplay', '-q', '-t', 'raw', '-f', 'S16_LE', '-c', '2', '-r', '48000']
             else:
@@ -75,8 +80,8 @@ def stop(proc):
             pass
 
 
-def mixer(reader):
-    sink = Output('Wwise')
+def mixer(reader, silent=False):
+    sink = Output('Wwise', silent)
     try:
         with reader:
             while data := reader.read(4096):

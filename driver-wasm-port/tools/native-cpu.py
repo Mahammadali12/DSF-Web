@@ -133,7 +133,7 @@ def run(out,exe,fd=None,warmup=False):
         for key in ('DSF_MUTE','CPU_PROGRAM_FD','CPU_WARMUP'):env.pop(key,None)
         r,w=os.pipe()
         os.set_blocking(w,False)
-        worker=threading.Thread(target=play.mixer,args=(os.fdopen(r,'rb'),),daemon=True)
+        worker=threading.Thread(target=play.mixer,args=(os.fdopen(r,'rb'),),kwargs={'silent':True},daemon=True)
         worker.start()
         parent,child=socket.socketpair()
         host,client=socket.socketpair()

@@ -130,9 +130,9 @@ def main():
         threading.Thread(target=http.serve_forever,daemon=True).start()
         with tempfile.TemporaryDirectory(dir=ROOT/'build') as profile:
             print(json.dumps(dict(event='test',run=uuid.uuid4().hex,mode=args.test,power=power_state(),
-                  lowDetail=os.getenv('DSF_LOW_DETAIL')=='1',mute=os.getenv('DSF_MUTE')=='1',
+                  lowDetail=os.getenv('DSF_LOW_DETAIL')=='1',mute=os.getenv('DSF_MUTE')=='1',silentOutput=True,
                   instrumented=args.profile or args.breakdown or args.dispatch)),flush=True)
-            cmd=['google-chrome','--headless=new','--user-data-dir='+profile,'--no-first-run',
+            cmd=['google-chrome','--headless=new','--mute-audio','--user-data-dir='+profile,'--no-first-run',
                  '--no-default-browser-check','--disable-background-networking','--use-angle=gl',
                  '--autoplay-policy=no-user-gesture-required',origin+'/?audit&'+args.test+('&DSF_MUTE=1' if os.getenv('DSF_MUTE')=='1' else '')+('&lowDetail' if os.getenv('DSF_LOW_DETAIL')=='1' else '')]
             if args.profile:cmd.insert(1,'--remote-debugging-port=0')
