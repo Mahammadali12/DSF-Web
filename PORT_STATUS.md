@@ -5,6 +5,98 @@ Entirely client-side in the browser, 30 FPS (p95 frame time <= 33.3 ms,
 5 minutes of driving, 960x540). No native host process — everything runs
 inside the browser tab: x86 game execution, renderer, audio, input, saves.
 
+## Phase 1 · Driving measurements
+
+**Measurement passed. Performance remains below target.** Three browser profiles and three shader-warmed native processes each met the 5% repeatability check. Median browser p95 was **434.41 ms** and guest execution alone was **385.18 ms p95**. The measured native game-process CPU p95 gives a provisional slowdown budget of **33.3 / 29.059488 ≈ 1.146×**. The five-minute gate remains 33.3 ms p95 per run. Phase 2 has not started. Its first test compares the hybrid regions module on and off, alternating which variant leads each pair.
+
+### Clock and sampling
+
+`5e0cff2` advances the benchmark guest by 33,300 integer microseconds per device or swap-chain Present. When all guest threads are parked the scheduler advances to the earliest finite wakeup. Infinite waits alone still report a deadlock. Only `?audit&benchmark` and `?audit&phase1` enable this clock. Normal play and the original `?audit&free` stall probes use real time. Profiling uses host clocks throughout.
+
+[Attempt A](.bench/bn/phase1a.log) stopped before the first Present. At 88,954,205 blocks the clock still read zero. One thread was polling an unsignaled handle with zero timeout at 0x84e353 and reading QPC at 0x835fe1. With `8354aac`, 64 consecutive unsuccessful benchmark polls of the same handle at the same tick yield a 1 ms wait if every other guest thread is blocked. The timeout result is preserved. The clock test covered 1,000 mixed Presents (33,300 ms), 12,007 ms of timed waits, the idle poll and normal real time.
+
+`5ce52f6` records elapsed time around guest dispatch and Windows calls on the game worker. API time includes asynchronous waits and excludes nested draw serialization. Slot acquisition is split out of serialization. Renderer CPU is elapsed time in the other worker across all chunks of a Present, through GL flush. GPU time uses WebGL2 disjoint timer queries. These stages overlap. Wall time measures consecutive renderer timestamps and includes scheduling and instrumentation overhead. Only the separate native reference measures OS process CPU consumption.
+
+Browser runs used the Phase 0 tuned page and workers at 960×540 on the MX450 with default detail and connected Web Audio. Each new Chrome profile loaded the Free Drive fixture `17fb9c72…` and save `8a496137…`. After selecting the vehicle, the process applied throttle at guest Present offsets 0, 300, 540, 780 and 1020 and released at 120, 360, 600, 840 and 1080. We discarded 180 driving Presents for shader and runtime warmup and used the next 1,001 consecutive Presents for 1,000 intervals, leaving extra frames for GPU queries. Every interval, including stalls, contributes to nearest-rank p95. These profiling runs are separate from the five-minute acceptance test.
+
+### Browser results
+
+The browser sample passed the three-run 5% repeatability test. The range divided by the median of the three measurements was at most 3.34%. All three runs missed the performance target. The median of their p95s was 434.41 ms, 13.05 times the 33.3 ms budget. Phase 0 used real guest time, a different warmup and lighter instrumentation, so the two phases do not measure a speed change.
+
+Each cell gives median / p95. Time columns are in milliseconds. Links point to local per-frame tables.
+
+| Measure | [B](.bench/bn/phase1b/phase1.tsv) | [C](.bench/bn/phase1c/phase1.tsv) | [D](.bench/bn/phase1d/phase1.tsv) | Spread % |
+| --- | ---: | ---: | ---: | ---: |
+| Frame wall | 196.433 / 432.220 | 197.577 / 434.410 | 196.752 / 437.485 | 0.58 / 1.21 |
+| Guest code | 146.743 / 374.960 | 147.095 / 386.465 | 146.748 / 385.175 | 0.24 / 2.99 |
+| Windows API | 16.308 / 20.095 | 16.315 / 20.375 | 16.570 / 20.395 | 1.61 / 1.47 |
+| Draw serialization | 9.095 / 11.385 | 9.240 / 11.035 | 9.280 / 11.165 | 2.00 / 3.13 |
+| Slot acquisition | 0 / 0.005 | 0 / 0.005 | 0 / 0.005 | 0 / 0 |
+| Renderer CPU | 13.433 / 19.750 | 13.713 / 19.920 | 13.518 / 19.260 | 2.07 / 3.34 |
+| GPU | 18.746 / 23.830 | 18.896 / 23.951 | 18.793 / 23.385 | 0.79 / 2.37 |
+| Draws | 1864.5 / 2165 | 1868.5 / 2154 | 1872.5 / 2152 | 0.43 / 0.60 |
+| Host calls | 26571.5 / 31691 | 26507.5 / 31987 | 26652.5 / 32335 | 0.55 / 2.01 |
+
+Run B used Presents 1781–2781 at 4.515 FPS. Runs C and D used 1791–2791 at 4.438 and 4.459 FPS. All 51 sampled images passed the HUD check, with no consecutive low-motion samples. The [B](.bench/bn/phase1b/2760.png), [C](.bench/bn/phase1c/2760.png) and [D](.bench/bn/phase1d/2760.png) captures show the same GMC Sierra and highway, with small traffic and position differences. Each clock accumulated 17 ms of idle time before driving and zero during the measured intervals. All 150 slowest intervals across the three sets of 50 executed over 10 million guest blocks each. The typical interval executed about 4.88 million.
+
+### Native CPU reference
+
+`bc59daa` runs the local original `Driver.exe` x86 code with the project's Linux PE loader, Win32/D3D shims and a separate SDL renderer. This measures the available native reference. A Windows retail installation was not tested. The same checkpoint, Free Drive spawn, pedal offsets and 180-Present warmup apply. The native game runs on real time, so its 1,000 intervals cover less simulated road time than the fixed-clock browser. The native renderer kept its original 1280×720, quality 2 and AA 1. The MX450 and Wwise output were confirmed in the logs.
+
+Each FLIP samples the game process CPU clock across its threads, the separate renderer process CPU clock and monotonic wall time. Game CPU includes shim work and excludes the renderer and separate playback process. Aggregate CPU can exceed wall time. The temporary profile has VSync and PreciseVSync off, the test renderer disables the swap-interval reset after menu navigation and the driver vblank setting is off. No external limiter is used. SDL reported swap interval zero on every measured frame. We observed intervals faster than 60 FPS, though these checks cannot rule out an internal engine ceiling at a higher rate.
+
+First attempts with `bc59daa`, measured by `1a14807`. Each column shows median / p95 in ms except counts.
+
+| Run | Wall | Game process CPU | Renderer process CPU | Draws | Under 16⅔ ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [1](.bench/bn/native1/phase1.tsv) | 18.640 / 27.501 | 19.467 / 25.606 | 16.647 / 23.933 | 1939 / 2200 | 67 |
+| [2](.bench/bn/native2/phase1.tsv) | 19.721 / 26.169 | 20.029 / 26.695 | 17.627 / 22.841 | 1928 / 2189 | 51 |
+| [3](.bench/bn/native3/phase1.tsv) | 17.897 / 24.011 | 18.422 / 25.278 | 16.014 / 21.080 | 1933 / 2201 | 233 |
+| [4](.bench/bn/native4/phase1.tsv) | 18.663 / 23.326 | 18.924 / 23.477 | 16.686 / 20.725 | 1935 / 2200 | 146 |
+
+Runs 1–3 failed with 8.25% / 5.54% spread in game CPU. The monotonic clock reset between runs 1 and 2. The same-boot set 2–4 also failed at 8.49% / 12.73%. Both sets failed wall and renderer CPU repeatability as well. The native renderer continued linking programs after driving started. These results are retained in full.
+
+### Shader-warmed native series
+
+`3ec973f` adds one unmeasured drive to collect the program definitions in an anonymous temporary file. Each fresh process prelinks that set, clears the game resource IDs and performs the normal 180-Present driving warmup. The warmup process itself grew from 241 to 249 linked programs over offsets 180–1180. The three timed processes all started and ended that window at 249. All 24 sampled HUD checks passed. The timing changes between the first and warmed series cannot be attributed to shader warmup alone. The host was already under sustained load and the final series also ran with silent output.
+
+| Run | Wall ms | Game CPU ms | Renderer CPU ms | Draws | Under 16⅔ ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [1](.bench/bn/nativewarm/1/phase1.tsv) | 22.985 / 28.763 | 23.312 / 29.855 | 20.389 / 25.319 | 1905 / 2186 | 0 |
+| [2](.bench/bn/nativewarm/2/phase1.tsv) | 22.752 / 27.847 | 23.336 / 29.059 | 20.197 / 24.562 | 1903 / 2192 | 2 |
+| [3](.bench/bn/nativewarm/3/phase1.tsv) | 22.808 / 27.637 | 23.181 / 29.055 | 20.257 / 24.391 | 1908.5 / 2196 | 0 |
+| Spread % | 1.02 / 4.05 | 0.67 / 2.75 | 0.95 / 3.78 | 0.29 / 0.46 | |
+
+The measured windows began at Presents 3290, 3300 and 3190. Each contains 1,000 consecutive intervals. The provisional 1.146× figure replaces the earlier 1.8× estimate and allocates the full frame budget to game-process CPU. It is an upper bound for planning. Browser overhead also needs time, and the native CPU sum spans multiple threads. The decisive measurement remains browser wall time.
+
+### Reproduction commands
+
+Run serially from the repository root with fresh output names. Raw profiles, logs, screenshots, temporary programs and per-frame TSVs stay local. From `e575f56` onward, headless Chrome tests and the native CPU probe silence their final output. The [silent menu test](.bench/bn/quietmenu.log) finished at Present 1813 with Web Audio connected and peak 0.248535. The native Wwise stream reported a signal while both desktop output channels read 0%. Browser runs B–D and native runs 1–4 preceded this change.
+
+```bash
+export __NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia DSF_LOW_DETAIL=0
+mkdir -p .bench/bn
+# Clock and browser runtime at 8354aac. Attempt A used b4bcd31 with name phase1a.
+(cd driver-wasm-port && node tests/clock.mjs)
+for name in phase1b phase1c phase1d; do
+  DSF_MUTE=0 python3 -B driver-wasm-port/x86/serve.py --test phase1 --port 0 --timeout 900 --out ".bench/bn/$name" > ".bench/bn/$name.log" 2>&1
+done
+# Browser report at 1a14807
+python3 -B driver-wasm-port/tests/phase1.py .bench/bn/phase1{b,c,d}.log
+# Original native probe at bc59daa, reports at 1a14807
+unset DSF_MUTE
+for name in native1 native2 native3 native4; do
+  python3 -B driver-wasm-port/tools/native-cpu.py ".bench/bn/$name" > ".bench/bn/$name.log" 2>&1
+done
+python3 -B driver-wasm-port/tests/phase1.py --native .bench/bn/native{1,2,3}
+python3 -B driver-wasm-port/tests/phase1.py --native .bench/bn/native{2,3,4}
+# Warm series at e575f56
+python3 -B driver-wasm-port/tools/native-cpu.py --warm-series .bench/bn/nativewarm > .bench/bn/nativewarm.log 2>&1
+python3 -B driver-wasm-port/tests/phase1.py --native .bench/bn/nativewarm/{1,2,3}
+# Silent menu at e575f56
+DSF_MUTE=0 python3 -B driver-wasm-port/x86/serve.py --test menu --port 0 --timeout 155 --out .bench/bn/quietmenu > .bench/bn/quietmenu.log 2>&1
+```
+
 ## Phase 0 follow-up · Alternating driving comparison
 
 **The Phase 0 p95 difference is inconclusive.** The three longer samples had higher p95 after the change, with large variation on the same build. The midpoint rerun and regression investigation were stopped at the user’s request. No causal attribution is established. The median of the three run p95s increased from 258.48 ms to 372.67 ms. Typical frame times stayed close at 201.51 ms before and 201.24 ms after, taking the median of each set of three medians. None reached the 33.3 ms target. See the [measurements and file hashes](docs/phase0-comparison.json).
@@ -56,6 +148,8 @@ Each sample uses 1,001 unique consecutive driving Presents and all 1,000 differe
 
 The API counter grew by 168,827,917 while the Present stayed fixed. The trace alternated `WriteFile` (return 0x85aab8) and `GetLastError` (0x85aa96) with `dng.replay` at exactly 16,777,216 bytes. The original shim rejects growth beyond that with error 112. The earlier 959-frame log lacks this trace, so its exact cause is unconfirmed. In `b4bcd31` only temporary replay files grow in sparse 64 KiB pages. [Sequential and overlapped reads and writes crossed 16 MiB](.bench/bn/replay-check.log) and other files retained the cap.
 
+**File-only verification passed.** The [second full-throttle drive](.bench/bn/stallfixed.log) completed 1,801 consecutive driving Presents, 2910–4710. The first sample past 16 MiB was at 3956, followed by 754 more Presents. The final sampled replay size was 28,409,856 bytes. The seed, fixture, renderer, detail and single throttle input matched. Only `runtime/files.mjs` differed among shared requested files. One drive also requested the on-demand `cold-18.wasm`. Both used real guest time. The desktop mixer muted the test browser late in verification at the user's request, while audio processing continued.
+
 ```bash
 # d1b7c75, original attempt
 python3 -B driver-wasm-port/tests/phase0-pairs.py .bench/bn/phase0-pairs
@@ -66,13 +160,16 @@ python3 -B driver-wasm-port/tests/phase0-compare.py .bench/bn/phase0-coast
 # c129893 and b4bcd31
 __NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia DSF_LOW_DETAIL=0 DSF_MUTE=0 python3 -B driver-wasm-port/tests/phase0-pairs.py --stall .bench/bn/stall1 > .bench/bn/stall1.log 2>&1
 (cd driver-wasm-port && node tests/runtime.mjs) > .bench/bn/replay-check.log 2>&1
+# 06803d6 harness run at 1a14807 and e30a078 audit
+__NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia DSF_LOW_DETAIL=0 DSF_MUTE=0 python3 -B driver-wasm-port/tests/phase0-pairs.py --verify-stall-fix .bench/bn/stallfixed > .bench/bn/stallfixed.log 2>&1
+python3 -B driver-wasm-port/tests/replay-stall.py .bench/bn/stall{1,fixed}.log
 ```
 
 ## Phase 0 · Renderer startup and packet errors
 
 [Play at default detail](http://127.0.0.1:5193/?fps) · [Historical record](docs/HISTORY.md) · [Local evidence](.bench/bn/)
 
-The current target is three fresh five-minute driving runs at 960×540 with p95 frame time at most 33.3 ms. Phase 0 checks startup and error handling. Phase 1 will measure the uncapped native CPU baseline before setting a slowdown target. The earlier 16–18 ms assumption is unverified.
+The current target is three fresh five-minute driving runs at 960×540 with p95 frame time at most 33.3 ms. Phase 0 checks startup and error handling. See Phase 1 above for the measurements replacing the earlier 16–18 ms assumption.
 
 | Check | Before | After |
 | --- | --- | --- |
