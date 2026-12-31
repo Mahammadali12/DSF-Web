@@ -18,12 +18,14 @@ export function scheduler({e,byte,layout,api,check,put,u32,err,vm,objects,newObj
     current=init(1,layout.entry,e.fs.value,e.esp.value,0);
     function save(t,pc){
         t.pc=pc;
+        if(e.saveThread)return e.saveThread(t);
         for(const k of state)t.saved[k]=e[k].value;
         e.saveXmm();
         t.xmm.set(byte.subarray(1024,1152));t.fp.set(byte.subarray(2048,2112));
     }
     function restore(t){
         current=t;
+        if(e.restoreThread)return e.restoreThread(t);
         for(const k of state)e[k].value=t.saved[k]??0;
         byte.set(t.xmm,1024);byte.set(t.fp,2048);e.loadXmm();
     }

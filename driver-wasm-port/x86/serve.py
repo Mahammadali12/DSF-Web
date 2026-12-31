@@ -15,8 +15,8 @@ sys.path.insert(0,str(ROOT))
 import server
 
 for sub,files in {
-    'worker':['x86-worker.mjs','native-page.mjs','play-native.mjs','renderer-worker.mjs','pcm.mjs','shared.mjs','draw.mjs','profile.mjs','planar-decoder.mjs'],
-    'build/x86':['tuned.wasm','shader.wasm','shader.json','shader-link.wasm'],
+    'worker':['full-worker.mjs','x86-worker.mjs','native-page.mjs','play-native.mjs','renderer-worker.mjs','pcm.mjs','shared.mjs','draw.mjs','profile.mjs','planar-decoder.mjs'],
+    'build/x86':['full.wasm','full.json','tuned.wasm','shader.wasm','shader.json','shader-link.wasm'],
     'build/renderer':['host.wasm','host.mjs','movies.wasm','movies.mjs'],
 }.items():
     for file in files:
@@ -47,7 +47,9 @@ def main():
     parser.add_argument('--profile',action='store_true',help='Take a DevTools sample in the disposable driving test')
     parser.add_argument('--breakdown',action='store_true',help='Measure every guest and API call separately (adds substantial overhead)')
     parser.add_argument('--dispatch',action='store_true',help='Count indirect dispatcher entries over 90 driving frames')
+    parser.add_argument('--full',action='store_true',help='Use only the full recompile for guest execution')
     args=parser.parse_args()
+    if args.full and args.dispatch:parser.error('--dispatch requires the old engine')
     if args.test=='phase1':
         args.breakdown=True
         if os.getenv('DSF_LOW_DETAIL')=='1' or os.getenv('DSF_MUTE')=='1':
@@ -103,7 +105,7 @@ def main():
                 if args.profile and data['event']=='throttle' and not profiler:
                     debug=(Path(profile)/'DevToolsActivePort').read_text().splitlines()[0]
                     env=dict(os.environ,DSF_TEST_DEBUG=debug,DSF_TEST_ORIGIN=origin,
-                             DSF_TEST_WORKER='/worker/x86-worker.mjs',DSF_TEST_PROFILE=str(args.out.resolve()/'worker.cpuprofile'))
+                             DSF_TEST_WORKER='/worker/full-worker.mjs' if args.full else '/worker/x86-worker.mjs',DSF_TEST_PROFILE=str(args.out.resolve()/'worker.cpuprofile'))
                     if profile_end:env['DSF_PROFILE_END']=str(profile_end)
                     profiler=subprocess.Popen(['node','tests/sample-worker.mjs'],cwd=ROOT,env=env)
                 done=data['event'] in ('error','startup','finished')
@@ -134,7 +136,7 @@ def main():
         if args.out:args.out.mkdir(exist_ok=True,parents=True)
         threading.Thread(target=http.serve_forever,daemon=True).start()
         with tempfile.TemporaryDirectory(dir=ROOT/'build') as profile:
-            print(json.dumps(dict(event='test',run=uuid.uuid4().hex,mode=args.test,power=power_state(),
+            print(json.dumps(dict(event='test',run=uuid.uuid4().hex,mode=args.test,full=args.full,power=power_state(),
                   lowDetail=os.getenv('DSF_LOW_DETAIL')=='1',mute=os.getenv('DSF_MUTE')=='1',silentOutput=True,
                   instrumented=args.profile or args.breakdown or args.dispatch)),flush=True)
             cmd=['google-chrome','--headless=new','--mute-audio','--user-data-dir='+profile,'--no-first-run',
@@ -142,6 +144,7 @@ def main():
                  '--autoplay-policy=no-user-gesture-required',origin+'/?audit&'+args.test+('&DSF_MUTE=1' if os.getenv('DSF_MUTE')=='1' else '')+('&lowDetail' if os.getenv('DSF_LOW_DETAIL')=='1' else '')]
             if args.profile:cmd.insert(1,'--remote-debugging-port=0')
             if args.test in ('cinematic','story'):cmd[1:1]=['--enable-logging=stderr','--log-level=2']
+            if args.full:cmd[-1]+='&full'
             if args.breakdown:cmd[-1]+='&breakdown'
             if args.dispatch:cmd[-1]+='&dispatch'
             def launch():
@@ -178,7 +181,7 @@ def main():
                     restarted=True
                     successful=False
                     complete.clear()
-                    cmd[-1]=origin+'/?audit&mute'
+                    cmd[-1]=origin+'/?audit&mute'+('&full' if args.full else '')
                     launch()
             finally:
                 http.shutdown()

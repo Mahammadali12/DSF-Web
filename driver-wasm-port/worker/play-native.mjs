@@ -78,7 +78,7 @@ export async function play(cpu,hooks,options){
             if(options.lowDetail&&!draw.stats.lowDetail)draw.stats.lowDetail=lowerModelDetail(cpu,draw.stats);
             const {blocks,pc,apiCalls,video}=r;
             const {wasmMs,apiMs}=options.breakdown?r:{};
-            postMessage({event:'progress',clock:cpu.clock.stats(),pc,blocks,apiCalls,wasmMs,apiMs,video,threads:r.scheduler.threads.map(t=>t.blocks),sound:cpu.sound.stats,files:[...cpu.files.local].map(([k,v])=>[k.split(String.fromCharCode(92)).pop(),v.size]),lookupBlocks:hooks.lookupBlocks.value>>>0,uploadBlocks:hooks.uploadBlocks.value>>>0,clearBlocks:hooks.clearBlocks?.value>>>0,draw:draw.stats});
+            postMessage({event:'progress',clock:cpu.clock.stats(),pc,blocks,apiCalls,wasmMs,apiMs,video,threads:r.scheduler.threads.map(t=>t.blocks),sound:cpu.sound.stats,files:[...cpu.files.local].map(([k,v])=>[k.split(String.fromCharCode(92)).pop(),v.size]),...(hooks?{lookupBlocks:hooks.lookupBlocks.value>>>0,uploadBlocks:hooks.uploadBlocks.value>>>0,clearBlocks:hooks.clearBlocks?.value>>>0}:{engine:'whole'}),draw:draw.stats});
             last=now;
         }
         await yieldTurn();

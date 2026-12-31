@@ -8,7 +8,7 @@ const fixed=params.has('audit')&&(params.has('benchmark')||params.has('phase1'))
 const benchmark=fixed||params.has('audit')&&params.has('free');
 const status=document.querySelector('output');
 const canvas=document.querySelector('canvas');
-const worker=new Worker('/worker/x86-worker.mjs',{type:'module'});
+const worker=new Worker(params.has('full')?'/worker/full-worker.mjs':'/worker/x86-worker.mjs',{type:'module'});
 const report=data=>{
     window.latest=data;
     if(data.event==='saveError'){

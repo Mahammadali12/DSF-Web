@@ -1,7 +1,8 @@
+import {bindWhole} from './whole.mjs';
 // One immutable PE identity per module. No evaluation of guest bytes as JS.
 export const regs = ['eax','ecx','edx','ebx','esp','ebp','esi','edi','flags'];
 export function bind(module, layout, targets) {
-    const e = new WebAssembly.Instance(module,{math:Math}).exports;
+    const e = layout.whole?bindWhole(module):new WebAssembly.Instance(module,{math:Math}).exports;
     const byte = new Uint8Array(e.memory.buffer);
     const word = new Uint32Array(e.memory.buffer);
     const limit = layout.limit;

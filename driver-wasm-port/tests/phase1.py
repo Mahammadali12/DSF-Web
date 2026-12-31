@@ -52,7 +52,7 @@ def compare(reports):
     if failed:raise SystemExit('Repeatability failed (>5%): '+', '.join(failed))
     print('Repeatability passed')
 
-def chrome(path):
+def chrome(path,full=False):
     log=[json.loads(s) for s in path.read_text().splitlines() if s.startswith('{')]
     def one(event):
         r,=[x for x in log if x['event']==event]
@@ -60,7 +60,12 @@ def chrome(path):
     require(not any(x['event'] in ('error','stalled','glError') for x in log),'Browser error')
     test=one('test')
     require(test['mode']=='phase1' and test['instrumented'] and not test['mute'] and not test['lowDetail'],'Settings')
-    require(one('entry')['tuned'] and one('audioOutput')['connected'],'Wrong path')
+    entry=one('entry')
+    require(one('audioOutput')['connected'] and entry['shared'] and entry['isolated'],'Browser setup')
+    require(test.get('full',False)==full,'Wrong test path')
+    if full:
+        require(entry.get('engine')=='whole' and not entry['tuned'] and len(entry['sha256'])==64,'Wrong full build')
+    else:require(entry['tuned'],'Wrong path')
     renderer=one('renderer')
     require(renderer['shared'] and (renderer['width'],renderer['height'])==(960,540),'Wrong renderer')
     one('finished')
@@ -90,6 +95,8 @@ def chrome(path):
             apiMs=c['apiMs'],serializeMs=c['serializeMs'],queueMs=c['queueMs'],renderMs=f['cpuMs'],
             gpuMs=gpu[n]['ms'],draws=f['draws'],calls=c['calls'],blocks=c['blocks'],
             idleMs=(clock['idle']-cost[n-1]['clock']['idle'])/1000))
+    if full:
+        for row in rows:row['pageEntries']=row.pop('blocks')
     folder=path.with_suffix('')
     screen=runpy.run_path(str(Path(__file__).with_name('phase0-compare.py')))['motion'](folder,first,end)
     print('warmup',anchor,first,'motion',screen)
@@ -137,11 +144,13 @@ if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('paths',type=Path,nargs='+')
     parser.add_argument('--native',action='store_true')
+    parser.add_argument('--full',action='store_true')
     args=parser.parse_args()
+    if args.full and args.native:parser.error('Choose one execution path')
     if args.native:
         results=[native(p) for p in args.paths]
     else:
-        results=[chrome(p) for p in args.paths]
+        results=[chrome(p,args.full) for p in args.paths]
     require(len(set(x[1] for x in results))==1,'Inconsistent inputs')
     reports=[s for s,_ in results]
     if args.native and len(reports)==3:
