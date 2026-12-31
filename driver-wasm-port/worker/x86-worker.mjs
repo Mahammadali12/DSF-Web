@@ -23,7 +23,7 @@ async function boot(options){
         const extra=path.endsWith('cold.bin')||index&&Number(index[1])>=layout.cold.firstExtra;
         return download(extra?path.replace('/build/','/build/x86/'):path);
     };
-    cpu=await createProcess(module,layout,addresses,file,assets,{planar:()=>planarDecoder(options.port)},loadCold,!!options.breakdown);
+    cpu=await createProcess(module,layout,addresses,file,assets,{planar:()=>planarDecoder(options.port)},loadCold,!!options.breakdown,!!options.fixed);
     if(options.audit){
         // Distinguish package metadata reads at startup from bank streaming
         // during gameplay. Count completed reads without retaining audio.

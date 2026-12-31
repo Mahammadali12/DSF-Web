@@ -1,6 +1,6 @@
 import {decoder,planar} from './decoder.mjs';
 // Bink 1 file ABI and guest-owned planar frame buffers.
-export function movies({services,alloc,release,processHeap,byte,check,put,u32,string,assets,codec}){
+export function movies({now=()=>performance.now(),services,alloc,release,processHeap,byte,check,put,u32,string,assets,codec}){
     let present,observe;
     const sessions=new Map(),pool=new Set(),config={};
     const stats={opened:0,decoded:0,decodedMs:0,closed:0};
@@ -91,7 +91,7 @@ export function movies({services,alloc,release,processHeap,byte,check,put,u32,st
     });
     use('RegisterFrameBuffers',2,(m,p,fb)=>{m.fb=check(fb,120)});
     use('NextFrame',1,(m,p)=>{if(m.frame<m.frames)m.frame++;put(p+12,m.frame)});
-    use('Wait',1,m=>+(m.paused||(m.start!==null&&performance.now()<m.start+1000*m.div*(m.frame-m.base)/m.rate)));
+    use('Wait',1,m=>+(m.paused||(m.start!==null&&now()<m.start+1000*m.div*(m.frame-m.base)/m.rate)));
     use('ShouldSkip',1,()=>0);
     use('Goto',3,(m,p,index)=>{
         d.endAudio?.(m.handle);
@@ -119,7 +119,7 @@ export function movies({services,alloc,release,processHeap,byte,check,put,u32,st
             if(m.video)planar(pixels,m.w,m.h,byte,planes);
         }
         if(m.video)present?.(m.w,m.h,byte,planes);
-        if(m.start===null){m.start=t;m.base=m.frame}
+        if(m.start===null){m.start=now();m.base=m.frame}
         put(p+16,m.frame);m.last=m.frame;
         if(++m.decoded!==m.frame)m.ordered=false;
         stats.decoded++;stats.decodedMs+=performance.now()-t;

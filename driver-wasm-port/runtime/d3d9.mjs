@@ -382,7 +382,7 @@ export function installD3D9(ctx){
         },
     });
     h('IDirect3DSwapChain9',{...sharedBase,
-        Present:(s,o,src,dst,wnd,dirty)=>{frameNo++;renderer?.present();return OK},
+        Present:(s,o,src,dst,wnd,dirty)=>{frameNo++;ctx.clock?.present();renderer?.present();return OK},
         GetFrontBufferData:(s,o,surf)=>OK,
         GetBackBuffer:(s,o,idx,bbtype,out)=>{
             if(!out)return INVALIDCALL;
@@ -466,7 +466,7 @@ export function installD3D9(ctx){
             o.data.format=u32(pp+8)||o.data.format;o.data.autoDepth=!!u32(pp+36);
             o.data.rt.fill(0);o.data.depth=0;return OK;
         },
-        Present:(s,o,src,dst,wnd,dirty)=>{frameNo++;renderer?.present();return OK},
+        Present:(s,o,src,dst,wnd,dirty)=>{frameNo++;ctx.clock?.present();renderer?.present();return OK},
         GetBackBuffer:(s,o,swap,bb,type,out)=>{
             if(!out)return INVALIDCALL;
             const obj=o.data.getBackbuffer();addref(obj);put(check(out,4,2),obj);return OK;

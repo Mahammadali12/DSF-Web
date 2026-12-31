@@ -11,7 +11,27 @@ import {bind,coldLoader} from './core.mjs';
 const TEB=0x300000, PEB=0x310000, TLS=0x320000, KERNEL=0x48000000;
 const HEAP=0x2000000, STACK=0x200000;
 const align=(n,a)=>Math.ceil(n/a)*a;
-export async function createProcess(module,layout,targets,file,assets,codec,download,measure=true) {
+// Benchmark time uses integer microseconds. The scheduler advances to a
+// finite wakeup only when it cannot run any thread. Measurements always
+// use performance.now() even when the guest time source is deterministic.
+export function guestClock(fixed=false){
+    let ticks=0,idle=0,frames=0;
+    const epoch=Date.now();
+    return {
+        fixed,
+        now:fixed?()=>ticks/1000:()=>performance.now(),
+        micros:fixed?()=>ticks:()=>Math.trunc(performance.now()*1000),
+        date:fixed?()=>epoch+Math.floor(ticks/1000):()=>Date.now(),
+        present(){if(fixed){ticks+=33300;frames++}},
+        wake(deadline){
+            if(!fixed||!Number.isFinite(deadline))throw RangeError('Invalid guest wakeup');
+            const next=Math.max(ticks+1,Math.round(deadline*1000));
+            idle+=next-ticks;ticks=next;
+        },
+        stats:()=>({fixed,frames,ticks,idle})
+    };
+}
+export async function createProcess(module,layout,targets,file,assets,codec,download,measure=true,fixed=false) {
     const LIMIT=layout.limit;
     const hash=await crypto.subtle.digest('SHA-256',file);
     if(Array.from(new Uint8Array(hash),x=>x.toString(16).padStart(2,'0')).join('')!==layout.hash)
@@ -21,7 +41,7 @@ export async function createProcess(module,layout,targets,file,assets,codec,down
     const extra=download&&layout.cold?coldLoader(cpu,download):null;
     const {e,byte,word,protect,pages}=cpu;
     const u32=a=>word[a>>>2], put=(a,v)=>word[a>>>2]=v;
-    const ns=performance.now();
+    const clock=guestClock(fixed),now=clock.now,ns=now();
     protect(STACK-layout.stackReserve,layout.stackReserve,3);
     protect(TEB,0x40000,3);
     const tls=layout.tls;
@@ -71,27 +91,27 @@ export async function createProcess(module,layout,targets,file,assets,codec,down
     api('GetCurrentThreadId',0,()=>u32(e.fs.value+36));
     api('GetCurrentThread',0,()=>-2);api('GetCurrentProcess',0,()=>-1);
     api('GetLastError',0,()=>u32(e.fs.value+0x34));api('SetLastError',1,err);
-    api('GetTickCount',0,()=>Math.floor(performance.now()-ns));
-  services.set('winmm.dll!timeGetTime',{n:0,fn:()=>Math.floor(performance.now()-ns)});
+    api('GetTickCount',0,()=>Math.floor(now()-ns));
+  services.set('winmm.dll!timeGetTime',{n:0,fn:()=>Math.floor(now()-ns)});
     function counter(p,value){
         check(p,8,2);put(p,Number(value&0xffffffffn));put(p+4,Number(value>>32n));return 1;
     }
-    api('QueryPerformanceCounter',1,p=>counter(p,BigInt(Math.trunc(performance.now()*1000))));
+    api('QueryPerformanceCounter',1,p=>counter(p,BigInt(clock.micros())));
     api('QueryPerformanceFrequency',1,p=>counter(p,1000000n));
     const fileTime=ms=>BigInt(Math.trunc(ms))*10000n+116444736000000000n;
     const readFileTime=p=>{check(p,8);return BigInt(u32(p))|(BigInt(u32(p+4))<<32n)};
     function systemTime(p,utc){
         check(p,16,2);
-        const d=new Date(),g=k=>d[(utc?'getUTC':'get')+k]();
+        const d=new Date(clock.date()),g=k=>d[(utc?'getUTC':'get')+k]();
         const v=[g('FullYear'),g('Month')+1,g('Day'),g('Date'),g('Hours'),g('Minutes'),g('Seconds'),g('Milliseconds')];
         for(let i=0;i<8;i++){const x=v[i];byte[p+2*i]=x;byte[p+2*i+1]=x>>>8}
     }
     api('GetSystemTime',1,p=>systemTime(p,true));
     api('GetLocalTime',1,p=>systemTime(p,false));
-    api('GetSystemTimeAsFileTime',1,p=>{counter(p,fileTime(Date.now()))});
+    api('GetSystemTimeAsFileTime',1,p=>{counter(p,fileTime(clock.date()))});
     api('GetTimeZoneInformation',1,p=>{
         check(p,172,2);byte.fill(0,p,p+172);
-        put(p,new Date().getTimezoneOffset());return 0;
+        put(p,new Date(clock.date()).getTimezoneOffset());return 0;
     });
     api('SystemTimeToFileTime',2,(s,f)=>{
         check(s,16);check(f,8,2);
@@ -113,11 +133,11 @@ export async function createProcess(module,layout,targets,file,assets,codec,down
     });
     api('LocalFileTimeToFileTime',2,(src,dst)=>{
         check(src,8);check(dst,8,2);
-        return counter(dst,readFileTime(src)+BigInt(new Date().getTimezoneOffset())*600000000n);
+        return counter(dst,readFileTime(src)+BigInt(new Date(clock.date()).getTimezoneOffset())*600000000n);
     });
     api('FileTimeToLocalFileTime',2,(src,dst)=>{
         check(src,8);check(dst,8,2);
-        return counter(dst,readFileTime(src)-BigInt(new Date().getTimezoneOffset())*600000000n);
+        return counter(dst,readFileTime(src)-BigInt(new Date(clock.date()).getTimezoneOffset())*600000000n);
     });
     const modules=new Map([['kernel32.dll',KERNEL],['driver.exe',layout.base]]);
     const moduleNames=new Map([[KERNEL,'kernel32.dll'],[layout.base,'driver.exe']]);
@@ -412,7 +432,7 @@ export async function createProcess(module,layout,targets,file,assets,codec,down
     const winExtra=new Map(),messages=[];
     let windowProc=0,activated=false,interactive=false;
     function queueMessage(id,w,l){
-        if(messages.length<256)messages.push([mainWnd,id,w,l,(performance.now()-ns)>>>0,0,0]);
+        if(messages.length<256)messages.push([mainWnd,id,w,l,(now()-ns)>>>0,0,0]);
     }
     function peekMessage(out,h,low,high,remove){
         if(interactive&&!activated&&d3d9.stats.presents>=3){
@@ -530,7 +550,7 @@ export async function createProcess(module,layout,targets,file,assets,codec,down
     }
     api('GetVersion',0,()=>0x1db10106);
     const files=installFiles({api,byte,put,u32,err,check,string,sendText,assets,profile,folders,closeExtra:h=>objects.delete(h),signalEvent:h=>{const o=objects.get(h);if(o?.type==='event')o.signaled=true}});
-    const d3d9=installD3D9({register,services,alloc,release,processHeap,check,byte,put,u32,string});
+    const d3d9=installD3D9({clock,register,services,alloc,release,processHeap,check,byte,put,u32,string});
     api('GetSystemInfo',1,p=>{
         check(p,36,2);
         // i686, one guest processor, 4 KiB pages and 64 KiB reservations.
@@ -581,7 +601,7 @@ export async function createProcess(module,layout,targets,file,assets,codec,down
         if(!obj)return 0x8007000e;
         put(out,obj);return 0;
     }});
-    const input=installInput({services,guid,com,check,byte,u32,put,onKey:(vk,scan,down)=>{
+    const input=installInput({now,services,guid,com,check,byte,u32,put,onKey:(vk,scan,down)=>{
         if(activated)queueMessage(down?0x100:0x101,vk,1|((scan&127)<<16)|((scan&128)<<17)|(down?0:0xc0000000));
     }});
     services.set('iphlpapi.dll!GetAdaptersInfo',{n:2,fn:(data,size)=>{put(check(size,4,2),0);return 232}});
@@ -631,7 +651,7 @@ export async function createProcess(module,layout,targets,file,assets,codec,down
         });
         api('GetDriveType'+suffix,1,p=>!p||/^[cd]:/i.test(string(p,wide))?3:1);
     }
-    const tasks=scheduler({e,byte,layout,api,check,put,u32,err,vm,objects,newObj,register,services,ns});
+    const tasks=scheduler({e,byte,layout,api,check,put,u32,err,vm,objects,newObj,register,services,now});
     let slice=0;
     const ole=(name,n,fn)=>services.set('ole32.dll!'+name,{n,fn});
     const apartments=new Map();
@@ -648,8 +668,8 @@ export async function createProcess(module,layout,targets,file,assets,codec,down
         const ap=apartments.get(e.fs.value);
         if(ap&&!--ap.refs)apartments.delete(e.fs.value);
     });
-    const video=movies({services,alloc,release,processHeap,byte,check,put,u32,string,assets,codec});
-    const sound=directSound({com,check,byte,put,u32,alloc,release,processHeap});
+    const video=movies({now,services,alloc,release,processHeap,byte,check,put,u32,string,assets,codec});
+    const sound=directSound({now,com,check,byte,put,u32,alloc,release,processHeap});
     ole('CoCreateInstance',5,(id,outer,flags,iid,out)=>{
         if(!apartments.has(e.fs.value))return 0x800401f0;
         put(check(out,4,2),0);
@@ -710,7 +730,11 @@ export async function createProcess(module,layout,targets,file,assets,codec,down
             if(tasks.blocked||(tasks.threads.length>1&&blocks+apiCalls-slice>=20000)){
                 const result=tasks.next(pc);
                 if(result.reason)return report(result.reason);
-                if(result.delay!==undefined){await new Promise(r=>setTimeout(r,result.delay));continue}
+                if(result.delay!==undefined){
+                    if(fixed)clock.wake(result.deadline);
+                    else await new Promise(r=>setTimeout(r,result.delay));
+                    continue;
+                }
                 pc=result.pc;slice=blocks+apiCalls;
             }
             if(pc===packageSite||pc===packageDone){
@@ -770,5 +794,5 @@ export async function createProcess(module,layout,targets,file,assets,codec,down
         }
         return report('Budget');
     }
-    return {...cpu,activate(){interactive=true},setRunner(fn){run=fn},execute,countApis,services,files,input,d3d9,vm,tasks,sound,video};
+    return {...cpu,clock,activate(){interactive=true},setRunner(fn){run=fn},execute,countApis,services,files,input,d3d9,vm,tasks,sound,video};
 }

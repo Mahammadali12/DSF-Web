@@ -3,7 +3,7 @@
 import {regs} from './core.mjs';
 const state=[...regs,'fs','cw','sw','depth','mxcsr'];
 const infinite=0xffffffff;
-export function scheduler({e,byte,layout,api,check,put,u32,err,vm,objects,newObj,register,services,ns}){
+export function scheduler({e,byte,layout,api,check,put,u32,err,vm,objects,newObj,register,services,now=()=>performance.now()}){
     const threads=[],locks=new Map();
     let current,rotations=0,waits=0,elapsed=0;
     const stats=()=>({current:current.id,switches:rotations,waits,elapsed,
@@ -69,7 +69,7 @@ export function scheduler({e,byte,layout,api,check,put,u32,err,vm,objects,newObj
         return t.suspended++;
     });
     function park(reason,tryNow,ms,timeout=258){
-        const deadline=ms===infinite?Infinity:performance.now()+ms;
+        const deadline=ms===infinite?Infinity:now()+ms;
         current.wait={reason,tryNow,deadline,timeout};waits++;
     }
     const sleep=ms=>park('sleep',()=>null,ms,0);
@@ -143,7 +143,7 @@ export function scheduler({e,byte,layout,api,check,put,u32,err,vm,objects,newObj
         locks.delete(p);
     });
     function next(pc){
-        const start=performance.now();
+        const start=performance.now(),guest=now();
         save(current,pc);
         const index=threads.indexOf(current);
         let deadline=Infinity;
@@ -152,7 +152,7 @@ export function scheduler({e,byte,layout,api,check,put,u32,err,vm,objects,newObj
             if(t.suspended||t.exit!==undefined)continue;
             if(t.wait){
                 let status=t.wait.tryNow();
-                if(status===null&&start>=t.wait.deadline)status=t.wait.timeout;
+                if(status===null&&guest>=t.wait.deadline)status=t.wait.timeout;
                 if(status===null){deadline=Math.min(deadline,t.wait.deadline);continue}
                 t.saved.eax=status;t.wait=null;
             }
@@ -160,7 +160,7 @@ export function scheduler({e,byte,layout,api,check,put,u32,err,vm,objects,newObj
             restore(t);elapsed+=performance.now()-start;
             return {pc:t.pc};
         }
-        if(deadline<Infinity)return {delay:Math.min(25,Math.max(0,deadline-start))};
+        if(deadline<Infinity)return {deadline,delay:Math.min(25,Math.max(0,deadline-guest))};
         return {reason:threads.every(t=>t.exit!==undefined)?'All threads returned':'No runnable threads'};
     }
     return {stats,next,threads,get current(){return current},

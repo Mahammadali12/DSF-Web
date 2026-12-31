@@ -1,11 +1,11 @@
 // DirectInput offsets for the PC keyboard, relative mouse and XInput controller 0.
-export function installInput({services,guid,com,check,byte,u32,put,onKey}){
+export function installInput({now=()=>performance.now(),services,guid,com,check,byte,u32,put,onKey}){
     const scan=new Uint8Array(256),vk=new Uint8Array(256),buttons=new Uint8Array(8);
     const motion=new Int32Array(3),devices=new Map();
     let seq=0,pad=null,packet=0,enabled=true;
     const view=new DataView(byte.buffer);
     function emit(kind,offset,value) {
-        const item=[offset,value,performance.now()>>>0,++seq,0];
+        const item=[offset,value,now()>>>0,++seq,0];
         for(const d of devices.values()){
             if(!d.acquired||d.kind!==kind||!d.capacity||offset>=d.size)continue;
             if(d.queue.length>=d.capacity){d.queue.shift();d.lost=true}

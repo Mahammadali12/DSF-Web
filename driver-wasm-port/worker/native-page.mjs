@@ -3,7 +3,8 @@ import {controls} from '../runtime/controls.mjs';
 
 const params=new URLSearchParams(location.search);
 const dispatch=params.has('dispatch')&&params.has('audit');
-const benchmark=params.has('audit')&&(params.has('benchmark')||params.has('free'));
+const fixed=params.has('audit')&&(params.has('benchmark')||params.has('phase1'));
+const benchmark=fixed||params.has('audit')&&params.has('free');
 const status=document.querySelector('output');
 const canvas=document.querySelector('canvas');
 const worker=new Worker('/worker/x86-worker.mjs',{type:'module'});
@@ -49,7 +50,7 @@ if(!muted&&!params.has('entry')){
 }
 if(params.has('audit'))report({event:'audioOutput',muted,connected:!!port});
 worker.postMessage({kind:'start',entryOnly:params.has('entry'),baseline:params.has('baseline'),input:input.buffer,
-    canvas:offscreen,benchmark,dispatch,audit:params.has('audit'),breakdown:params.has('breakdown'),
+    canvas:offscreen,benchmark,fixed,dispatch,audit:params.has('audit'),breakdown:params.has('breakdown'),
     lowDetail:params.has('lowDetail'),port},port?[offscreen,port]:[offscreen]);
 canvas.ondblclick=()=>canvas.requestFullscreen();
 

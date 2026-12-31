@@ -16,7 +16,7 @@ const assets={
         return buf;
     }
 };
-export function boot({cold=false,onRead}={}){
+export function boot({cold=false,onRead,fixed=false}={}){
     const source=onRead?{...assets,read(path,offset,size){
         const data=assets.read(path,offset,size);
         onRead(path,offset,data.length);
@@ -25,5 +25,5 @@ export function boot({cold=false,onRead}={}){
     const download=path=>Uint8Array.from(read(path.slice(1))).buffer;
     return createProcess(new WebAssembly.Module(read('build/driver.wasm')),JSON.parse(read('build/layout.json')),
         new Uint32Array(Uint8Array.from(read('build/dispatch.bin')).buffer),read('../Driver.exe'),source,
-        ()=>read('build/video-decoder.wasm'),cold?download:undefined);
+        ()=>read('build/video-decoder.wasm'),cold?download:undefined,true,fixed);
 }

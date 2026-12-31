@@ -1,6 +1,6 @@
 // DirectSound mixing is done by the original game. Only transport PCM obtained
 // from its secondary buffer. No decoding, synthesis or external audio requests.
-export function directSound({com,check,byte,put,u32,alloc,release,processHeap}){
+export function directSound({now=()=>performance.now(),com,check,byte,put,u32,alloc,release,processHeap}){
     const buffers=new Map(),invalid=0x80070057,oom=0x8007000e;
     const stats={created:0,plays:0,unlocks:0,bytes:0,pcmBytes:0,peak:0};
     const deviceIID='937e0ac595f334489ef67fa99de50966';
@@ -13,7 +13,7 @@ export function directSound({com,check,byte,put,u32,alloc,release,processHeap}){
     }
     function cursor(b){
         if(!b.playing)return b.pos;
-        const elapsed=Math.floor((performance.now()-b.start)*b.rate/1000)*b.stride;
+        const elapsed=Math.floor((now()-b.start)*b.rate/1000)*b.stride;
         if(!b.loop&&elapsed+b.pos>=b.size){b.playing=false;b.pos=0;return 0}
         return (b.pos+elapsed)%b.size;
     }
@@ -57,12 +57,12 @@ export function directSound({com,check,byte,put,u32,alloc,release,processHeap}){
             b.lock=[b.addr+off,first,rest?b.addr:0,rest];return 0;
         }],
         12:['Play',3,(s,res,pri,flags)=>{
-            const b=buffers.get(s);b.pos=cursor(b);b.start=performance.now();
+            const b=buffers.get(s);b.pos=cursor(b);b.start=now();
             b.playing=true;b.loop=!!(flags&1);stats.plays++;publish(b);return 0;
         }],
         13:['SetCurrentPosition',1,(s,pos)=>{
             const b=buffers.get(s);if(pos>=b.size)return invalid;
-            b.pos=pos-pos%b.stride;b.start=performance.now();publish(b);return 0;
+            b.pos=pos-pos%b.stride;b.start=now();publish(b);return 0;
         }],
         14:['SetFormat',1,(s,p)=>{
             const b=buffers.get(s);if(!(b.flags&1))return invalid;
