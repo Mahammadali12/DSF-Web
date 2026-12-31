@@ -35,10 +35,14 @@ def workload(rows, first, frames, times):
     require(samples,'No scheduler samples')
     def group(busy):
         return [ms for rate,ms in samples if (rate>=1e6)==busy]
+    worst=set(sorted(range(len(times)),key=times.__getitem__)[-50:])
+    high_indices={i for a,b in high for i in range(a,b)}
     return dict(firstHeavy=high[0] if high else None,heavyIntervals=sum(b-a for a,b in high),
+                worst50InHeavy=len(worst & high_indices),
+                worst50InLast200=sum(i>=800 for i in worst),
                 heavyMeanMs=statistics.mean(group(True)) if group(True) else None,
                 otherMeanMs=statistics.mean(group(False)) if group(False) else None,
-                p95First800=p95(times[:800]),p95Last200=p95(times[800:]),
+                p95First120Presents=p95(times[:119]),p95First800=p95(times[:800]),p95Last200=p95(times[800:]),
                 renderP95=p95([f['cpuMs'] for f in frames[1:]]))
 
 def motion(folder, first, last):

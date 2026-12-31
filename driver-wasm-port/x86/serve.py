@@ -7,6 +7,7 @@ import os
 import subprocess
 import tempfile
 import threading
+import time
 import uuid
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -62,6 +63,7 @@ def main():
     saved_hash=None
     restarted=False
     dispatch_done=False
+    final_shot=None
     class Handler(server.Handler):
         def log_message(self,*args):pass
         def do_GET(self):
@@ -78,7 +80,7 @@ def main():
             self.end_headers()
             self.wfile.write(seed.read_bytes())
         def do_POST(self):
-            nonlocal successful,profiler,saved_hash,dispatch_done
+            nonlocal successful,profiler,saved_hash,dispatch_done,final_shot
             if not args.test or self.headers.get('Origin')!=origin:
                 return self.send_error(403)
             size=int(self.headers['Content-Length'])
@@ -99,6 +101,8 @@ def main():
                 if done:
                     successful=(data['event']=='startup' and args.test=='entry' and data['reason']=='Budget'
                                 or data['event']=='finished' and args.test!='entry')
+                    if successful and args.out and args.test in ('free','benchmark') and data['frame']%60==0:
+                        final_shot=args.out/(str(data['frame'])+'.png')
                 if restarted and data['event']=='restored' and data['key'].endswith('autosave.dat'):
                     done=True
                     successful=data['size']==19704 and data['hash']==saved_hash
@@ -140,6 +144,14 @@ def main():
                             raise RuntimeError(f'Chrome exited before the test finished ({chrome.returncode})')
                     else:raise TimeoutError('Browser milestone not reached')
                     if not successful:raise SystemExit(1)
+                    # convertToBlob finishes asynchronously. Keep Chrome alive
+                    # after the last timed Present until its PNG has arrived.
+                    if final_shot is not None:
+                        deadline=time.monotonic()+10
+                        while not final_shot.is_file():
+                            if time.monotonic()>=deadline:
+                                raise TimeoutError('Missing final screenshot '+str(final_shot))
+                            time.sleep(.02)
                 finally:
                     chrome.terminate()
                     chrome.wait(timeout=10)
