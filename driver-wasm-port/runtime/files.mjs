@@ -205,15 +205,46 @@ export function installFiles({api,check,byte,err,put,u32,string,sendText,assets,
         if(count)put(count,b.length);
         err(0);return 1;
     });
+    // The temporary driving replay grows throughout play. Store it in pages
+    // so every append neither copies the entire recording nor runs into the
+    // profile-file ceiling. Holes from a seek read as zeroes.
+    function replayData(){
+        const pages=new Map(),size=65536;
+        function transfer(bytes,at,write){
+            for(let i=0;i<bytes.length;){
+                const page=Math.floor((at+i)/size),off=(at+i)%size;
+                const n=Math.min(size-off,bytes.length-i);
+                if(write&&!pages.has(page))pages.set(page,new Uint8Array(size));
+                const block=pages.get(page);
+                if(write)block.set(bytes.subarray(i,i+n),off);
+                else if(block)bytes.set(block.subarray(off,off+n),i);
+                i+=n;
+            }
+        }
+        return {set(bytes,at){transfer(bytes,at,true)},subarray(at,end){
+            const bytes=new Uint8Array(end-at);transfer(bytes,at,false);return bytes;
+        }};
+    }
+    function extend(f,end){
+        if(!Number.isSafeInteger(end))return false;
+        if(end<=f.file.size)return true;
+        if(f.name.endsWith('\\dng.replay')&&!profileFiles.has(f.name)){
+            if(!f.file.size)f.file.data=replayData();
+        }else{
+            if(end>16*1024*1024)return false;
+            const data=new Uint8Array(end);data.set(f.file.data);f.file.data=data;
+        }
+        f.file.size=end;
+        return true;
+    }
     api('WriteFile',5,(h,p,n,count,over)=>{
         if(count)put(check(count,4,2),0);
         if(over){
             check(over,20,2);const f=handles.get(h);
             if(!f||!f.write||!f.file.data)return fail(f?5:6);
             const at=(u32(over+8)>>>0)+(u32(over+12)>>>0)*4294967296,end=at+n;
-            if(end>16*1024*1024)return fail(112);
             check(p,n);
-            if(end>f.file.size){const data=new Uint8Array(end);data.set(f.file.data);f.file.data=data;f.file.size=end}
+            if(!extend(f,end))return fail(112);
             f.file.data.set(byte.subarray(p,p+n),at);put(over,0);put(over+4,n);if(count)put(count,n);
             const ev=u32(over+16);if(ev)signalEvent?.(ev);return 1;
         }
@@ -222,12 +253,8 @@ export function installFiles({api,check,byte,err,put,u32,string,sendText,assets,
         if(!n)return 1;
         check(p,n);
         const end=f.pos+n;
-        if(end>16*1024*1024)return fail(112);
-        if(end>f.file.size){
-            const data=new Uint8Array(end);data.set(f.file.data);
-            f.file.data=data;f.file.size=end;
-        }
-        f.file.data.set(byte.subarray(p,p+n),f.pos);f.pos=end;put(count,n);return 1;
+        if(!extend(f,end))return fail(112);
+        f.file.data.set(byte.subarray(p,p+n),f.pos);f.pos=end;if(count)put(count,n);return 1;
     });
     return {handles,local,dirs,profileFiles,onCommit(fn){commit=fn}};
 }

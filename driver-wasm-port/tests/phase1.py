@@ -1,0 +1,114 @@
+"""Join every warmed driving interval to its guest and GPU records."""
+import argparse
+import csv
+import json
+import math
+from pathlib import Path
+from statistics import median
+import runpy
+from PIL import Image
+
+def require(ok,message):
+    if not ok:raise ValueError(message)
+
+def stats(rows):
+    results={}
+    for name in rows[0]:
+        if name=='frame':continue
+        values=sorted(r[name] for r in rows)
+        require(all(math.isfinite(v) and v>=0 for v in values),name)
+        results[name]=[median(values),values[math.ceil(len(values)*.95)-1]]
+    return results
+
+def write(folder,rows):
+    require(len(rows)==1000,'Expected 1000 consecutive driving intervals')
+    with (folder/'phase1.tsv').open('w') as f:
+        table=csv.DictWriter(f,fieldnames=rows[0],delimiter='\t')
+        table.writeheader()
+        table.writerows(rows)
+    summary=stats(rows)
+    (folder/'phase1.json').write_text(json.dumps(summary,indent=2)+'\n')
+    print(folder, '1000 intervals, median / p95')
+    for k,(a,b) in summary.items():print(f'{k:16} {a:11.3f} {b:11.3f}')
+    return summary
+
+def chrome(path):
+    log=[json.loads(s) for s in path.read_text().splitlines() if s.startswith('{')]
+    def one(event):
+        r,=[x for x in log if x['event']==event]
+        return r
+    require(not any(x['event'] in ('error','stalled','glError') for x in log),'Browser error')
+    test=one('test')
+    require(test['mode']=='phase1' and test['instrumented'] and not test['mute'] and not test['lowDetail'],'Settings')
+    require(one('entry')['tuned'] and one('audioOutput')['connected'],'Wrong path')
+    renderer=one('renderer')
+    require(renderer['shared'] and (renderer['width'],renderer['height'])==(960,540),'Wrong renderer')
+    one('finished')
+    pedals=sorted((x['index'],x['down'],x['frame']-x['index']) for x in log if x['event']=='pedal')
+    anchor=pedals[0][2]
+    expected=[0,120,300,360,540,600,780,840,1020,1080]
+    require(pedals==[(n,i%2==0,anchor) for i,n in enumerate(expected)],'Pedal changes')
+    require(anchor>=one('throttle')['frame'],'Missing throttle')
+    first=anchor+180
+    end=first+1000
+    def indexed(kind):
+        selected=[x for x in log if x['event']==kind and first<=x['frame']<=end]
+        d={x['frame']:x for x in selected}
+        require(len(d)==len(selected) and len(d)==1001,f'{kind} coverage {len(d)}/1001')
+        return d
+    frames,cost,gpu=map(indexed,['frame','cost','gpu'])
+    rows=[]
+    for n in range(first+1,end+1):
+        f,c=frames[n],cost[n]
+        clock=c['clock']
+        require(clock['fixed'] and clock['frames']==n and clock['ticks']==33300*n+clock['idle'],'Guest clock')
+        require(f['driving'] and f['draws']==c['draws'] and f['draws']>0,'Invalid Present')
+        rows.append(dict(frame=n,wallMs=f['time']-frames[n-1]['time'],guestMs=c['guestMs'],
+            apiMs=c['apiMs'],serializeMs=c['serializeMs'],queueMs=c['queueMs'],renderMs=f['cpuMs'],
+            gpuMs=gpu[n]['ms'],draws=f['draws'],calls=c['calls'],blocks=c['blocks'],
+            idleMs=(clock['idle']-cost[n-1]['clock']['idle'])/1000))
+    folder=path.with_suffix('')
+    screen=runpy.run_path(str(Path(__file__).with_name('phase0-compare.py')))['motion'](folder,first,end)
+    print('warmup',anchor,first,'motion',screen)
+    require(screen['passed'],'Motion check failed')
+    seed=one('seed')['hash']
+    return write(folder,rows), (seed,one('fixture')['sha'],renderer['device'],tuple(pedals[i][:2] for i in range(len(pedals))))
+
+def native(folder):
+    with (folder/'frames.tsv').open() as f:
+        data=[{k:int(v) for k,v in r.items()} for r in csv.DictReader(f,delimiter='\t')]
+    start=next(r['drive'] for r in data if r['drive'])
+    measured=[r for r in data if start+180<=r['frame']<=start+1180]
+    require(len(measured)==1001,'Short native run')
+    require(all(not r['interval'] and r['draws']>0 and r['drive']==start for r in measured),'Native swap interval or draws')
+    rows=[]
+    for a,b in zip(measured,measured[1:]):
+        require(b['frame']==a['frame']+1,'Native gap')
+        rows.append(dict(frame=b['frame'],wallMs=(b['wall_ns']-a['wall_ns'])/1e6,
+            gameCpuMs=(b['game_ns']-a['game_ns'])/1e6,renderCpuMs=(b['render_ns']-a['render_ns'])/1e6,
+            draws=b['draws']))
+    hits=shots=0
+    for frame in range(start+180,start+1181):
+        if frame%120:continue
+        with Image.open(folder/f'shot-{frame}.ppm') as img:
+            require(img.size==(1280,720),'Unexpected native resolution')
+            shots+=1
+            hits+=sum(r>205 and 105<g<215 and b<95 for r,g,b in img.crop((978,628,1175,655)).getdata())>500
+    print('native start',start,'HUD',hits,shots)
+    require(shots and hits>=shots*.9,'Native HUD')
+    return write(folder,rows)
+
+if __name__=='__main__':
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('paths',type=Path,nargs='+')
+    parser.add_argument('--native',action='store_true')
+    args=parser.parse_args()
+    if args.native:
+        for p in args.paths:native(p)
+    else:
+        results=[chrome(p) for p in args.paths]
+        if len(results)==3:
+            require(len(set(x[1] for x in results))==1,'Inconsistent inputs')
+            for metric in results[0][0]:
+                values=[s[metric] for s,_ in results]
+                print(metric,'range / median %',*[round(100*(max(a)-min(a))/median(a),2) if median(a) else 'n/a' for a in zip(*values)])
