@@ -30,6 +30,33 @@ def owners():
         return table[i][2] or 'unowned'
     return resolve
 
+def merged(run):
+    files=sorted(run.glob('worker.cpuprofile.*')) or [run/'worker.cpuprofile']
+    out=dict(nodes=[],samples=[],timeDeltas=[])
+    gaps=[]
+    for path in files:
+        part=json.loads(path.read_text())
+        if not out['nodes']:
+            out.update(startTime=part['startTime'],timestamps=part['timestamps'])
+            last=out['startTime']
+        else:
+            gaps.append(part['startTime']-out['endTime'])
+        base=len(out['nodes'])
+        for node in part['nodes']:
+            node['id']+=base
+            if 'children' in node:node['children']=[i+base for i in node['children']]
+            out['nodes'].append(node)
+        if part['timeDeltas']:
+            part['timeDeltas'][0]+=part['startTime']-last
+            last+=sum(part['timeDeltas'])
+        out['samples'].extend(i+base for i in part['samples'])
+        out['timeDeltas'].extend(part['timeDeltas'])
+        out['endTime']=part['endTime']
+        for name in ('stop','stopped'):out['timestamps'][name]=part['timestamps'][name]
+    require(len({r['id'] for r in out['nodes']})==len(out['nodes']),'ID collision')
+    print(len(files),'profiles. Time between recordings (ms)',sum(gaps)/1000)
+    return out
+
 def read(path):
     phase1['chrome'](path)
     streams=defaultdict(dict)
@@ -79,7 +106,7 @@ def read(path):
             ms=mean(r.get(f'ms{tid}',0) for r in items)
             work=mean(r.get(f'blocks{tid}',0) for r in items)/1e6
             if ms>=.01:print(tid,round(ms,3),round(work,4))
-    with (run/'worker.cpuprofile').open() as f:profile=json.load(f)
+    profile=merged(run)
     stamps=profile['timestamps']
     start,stop=profile['startTime']/1000,profile['endTime']/1000
     for t,a,b in [(start,'start','started'),(stop,'stop','stopped')]:
