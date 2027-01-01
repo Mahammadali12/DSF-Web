@@ -45,6 +45,10 @@ for(const pc of [0x4085d0,0x40b110,0x40b1c0]){
         if(pc===0x40b110&&i%3)input.writeFloatLE((random()/2**32-.5)*100,0);
         if(pc===0x40b1c0&&i%3)for(let j=0;j<4;j++)
             input.writeUInt32LE(0x800000+random()%0x7f000000,j*4);
+        if(pc===0x40b1c0&&i%8<2){
+            const special=[0,0x80000000,1,0x7fffff,0xbf800000,0x7f800000,0x7fa00001,0xffc01234];
+            for(let j=0;j<4;j++)input.writeUInt32LE(special[((i>>3)+j)%8],j*4);
+        }
         const [a,b]=modules.map(m=>invoke(m,pc,i));
         if(!a.equals(b)){
             const j=a.findIndex((v,j)=>v!==b[j]);

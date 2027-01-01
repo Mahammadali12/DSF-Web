@@ -52,24 +52,34 @@ static inline int freeStack(Thread *t,U count){
     return !(((t->x87_busy<<8)|t->x87_busy) >> (top+8-count) & ((1u<<count)-1));
 }
 
-// Four independent positive float inputs. Keep the original extended
-// intermediate and the second x87 rounding before the binary32 store.
+// Keep the original extended intermediate and the second x87 rounding
+// before the binary32 store. Reads and writes alternate even on aliases.
 int inverseRoots(Thread *t){
     CPU *c=&t->cpu;
     U out=MR32(c->esp+4),in=MR32(c->esp+8);
-    if((c->fcw&63)!=63 || !freeStack(t,3) || in>UINT32_MAX-15 ||
-       out>UINT32_MAX-15 || (out>in && out-in<16))return 0;
-    U v[4];
-    for(U j=0;j<4;j++){
-        v[j]=MR32(in+j*4);
-        if(v[j]-0x00800000u>=0x7f000000u)return 0;
-    }
+    if((c->fcw&63)!=63 || !freeStack(t,3))return 0;
     FX one={fx_bits(1.0)},root,inv;
     fx_cancel(c);
     c->top=(c->top+7)&7;
     for(U j=0;j<4;j++){
-        root=root87(c,magnitude87(fx_unpack(v[j],32)));
-        inv=quotient87(c,0,(Magnitude87){FX_SIGN,0},magnitude87(root));
+        U bits=MR32(in+j*4);
+        FX input=fx_unpack(bits,32);
+        if(bits-0x00800000u<0x7f000000u){
+            root=root87(c,magnitude87(input));
+            inv=quotient87(c,0,(Magnitude87){FX_SIGN,0},magnitude87(root));
+        }else if(!(bits<<1)){
+            // sqrt preserves negative zero. Its reciprocal has the same sign.
+            root=input;
+            inv=(FX){FX_INF|(input.bits&FX_SIGN)};
+            c->fsw|=FX_ZE;
+        }else{
+            // Match FLD quieting before the two masked arithmetic operations.
+            c->fsw|=input.flags;
+            if(input.flags&FX_IE)input.bits|=FX_Q;
+            input.flags=0;
+            root=arithmetic87(c,input,(FX){0},FX_SQRT);
+            inv=arithmetic87(c,one,root,FX_QUOTIENT);
+        }
         fx_write(c,0,inv);
         MR32(out+j*4)=fx_real_store(c,32);
     }
