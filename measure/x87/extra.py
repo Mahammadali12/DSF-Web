@@ -55,6 +55,11 @@ for a in range(1,24001,31):
 for a in ('+0','one','negative','denormal','snan','+inf'):
     for b in ('+0','negative','three','denormal','+inf'):
         rows.extend([call('reset87',0x37f),call('examine',v[a],v[b])])
+for a in (0,1,3,5,7,23,2**53+1,2**63-1,2**63,2**64-5):
+    for b in (0.,1.,2.,3.,-7.,0.25,2.**-40,2.**-80):
+        bits=int.from_bytes(struct.pack('<d',b),'little')
+        for name in ('reduce_trunc','reduce_nearest'):
+            rows.extend([call('reset87',0x37f),call(name,a,bits)])
 # Check both C1 directions in the saved status, including a pending
 # upward round immediately before the implicit initialization.
 ten=0x4024000000000000

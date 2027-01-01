@@ -483,3 +483,41 @@ void fx_examine(CPU*c){
     else if(mag==FX_INF)c->fsw|=FSW_C2|FSW_C0;
     else c->fsw|=FSW_C2|(magnitude87(x).e < -16382?FSW_C3:0);
 }
+
+// One FPREM/FPREM1 step, including partial reductions. A large exponent
+// difference leaves C2 set so the original guest can repeat the instruction.
+void fx_reduce(CPU*c,U nearest){
+    FX a=fx_reg(c,0),b=fx_reg(c,1);
+    FXBits x=a.bits&~FX_SIGN,y=b.bits&~FX_SIGN,sign=a.bits&FX_SIGN;
+    fx_cancel(c);
+    c->fsw&=~(FSW_C0|FSW_C2|FSW_C3);
+    if(x>FX_INF || y>FX_INF){
+        fx_write(c,0,arithmetic87(c,a,b,FX_ADD));
+        return;
+    }
+    if(x==FX_INF || !y){fx_write(c,0,invalid87(c));return;}
+    if(!x || y==FX_INF)return;
+    Magnitude87 u=magnitude87(a),v=magnitude87(b);
+    if(u.e < -16382 || v.e < -16382)c->fsw|=FX_DE;
+    int d=u.e-v.e;
+    if(d<0){
+        if(nearest && d==-1 && u.m>v.m){
+            fx_write(c,0,pack87(sign^FX_SIGN,2*v.m-u.m,u.e));
+            c->fsw|=FSW_C1;
+        }
+        return;
+    }
+    U shift=d>=64?32+(d&31):d;
+    Wide87 dividend=(Wide87)u.m<<shift;
+    FXBits q=dividend/v.m,r=dividend%v.m;
+    if(d>=64)c->fsw|=FSW_C2;
+    else{
+        if(nearest && (r>v.m-r || (r==v.m-r && (q&1)))){
+            q++;r=v.m-r;sign^=FX_SIGN;
+        }
+        if(q&1)c->fsw|=FSW_C1;
+        if(q&2)c->fsw|=FSW_C3;
+        if(q&4)c->fsw|=FSW_C0;
+    }
+    fx_write(c,0,pack87(sign,r,u.e-(int)shift));
+}

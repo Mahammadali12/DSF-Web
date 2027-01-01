@@ -225,3 +225,17 @@ begin examine
     fnstsw word ptr [edx+12]
     endprobe
 .section .note.GNU-stack,"",@progbits
+
+.text
+.macro remainder87 name,op
+begin \name
+    fld qword ptr [eax+8]
+    fild qword ptr [eax]
+    \op
+    fnstsw word ptr [edx+8]
+    fstp st(1)
+    finish qword
+.endm
+remainder87 reduce_trunc,fprem
+remainder87 reduce_nearest,fprem1
+.section .note.GNU-stack,"",@progbits
