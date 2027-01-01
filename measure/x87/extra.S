@@ -112,3 +112,17 @@ begin absolute_quotient
     fst dword ptr [edx+10]
     finish qword
 .section .note.GNU-stack,"",@progbits
+
+.text
+begin filter_cutoff
+    fld dword ptr [eax]
+    fmul dword ptr [eax+4]
+    fild dword ptr [eax+8]
+    fdivp st(1),st
+    fptan
+    fstp st(0)
+    fld1
+    fdivrp st(1),st
+    fstp dword ptr [edx]
+    endprobe
+.section .note.GNU-stack,"",@progbits

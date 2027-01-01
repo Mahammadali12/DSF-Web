@@ -40,6 +40,11 @@ for a in (0,1,2**53+1,2**63-1,2**63,2**63+1,2**64-1):
     for b in ('three','+0','negative','+inf','denormal'):
         rows.extend([call('reset87',0x37f),call('negate_product',a,v[b])])
         rows.extend([call('reset87',0x37f),call('absolute_quotient',a,v[b])])
+# 0xc8d2b0 through the reciprocal and float store at 0xc8d2e8.
+import struct
+for hz in range(24001):
+    args=int.from_bytes(struct.pack('<ff',hz,3.1415927410125732),'little')
+    rows.extend([call('reset87',0x37f),call('filter_cutoff',args,48000)])
 # Check both C1 directions in the saved status, including a pending
 # upward round immediately before the implicit initialization.
 ten=0x4024000000000000

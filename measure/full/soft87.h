@@ -290,3 +290,60 @@ U fx_order(CPU*c,FX a,FX b,U quiet){
     if(m.e!=n.e)return (m.e<n.e)^neg;
     return m.m==n.m?2:((m.m<n.m)^neg);
 }
+
+// Audio cutoff angles are below 2 radians. Compute sine and cosine in
+// fixed point (104 fractional bits), then round their ratio to a 64-bit
+// significand. Keeping the quotient extended matters near pi/2.
+static Wide87 mul104(Wide87 a,Wide87 b){
+    Wide87 mask=((Wide87)1<<52)-1;
+    Wide87 ah=a>>52,bh=b>>52,al=a&mask,bl=b&mask;
+    return ah*bh+((ah*bl+al*bh+((al*bl)>>52))>>52);
+}
+static FX tangent87(CPU*c,FX x){
+    FXBits sign=x.bits&FX_SIGN,mag=x.bits&~FX_SIGN;
+    if(!mag || mag>FX_INF)return x;
+    if(mag==FX_INF)return invalid87(c);
+    Magnitude87 m=magnitude87(x);
+    if(m.e>=1){
+        // Retain the existing libm path for ordinary larger arguments.
+        // An extended input outside the tested range must still stop.
+        if(x.extra)fault(c->eip,c->top,UNSUPPORTED);
+        return (FX){fx_bits(tan(fx_double(x.bits)))};
+    }
+    c->fsw|=FX_PE;
+    if(m.e < -32)return x;
+    Wide87 z=(Wide87)m.m<<(41+m.e),square=mul104(z,z);
+    Wide87 sn=z,cs=(Wide87)1<<104,s=sn,k=cs;
+    for(U i=2;s||k;i+=2){
+        s=mul104(s,square)/(i*(i+1));
+        k=mul104(k,square)/(i*(i-1));
+        if(i&2){sn-=s;cs-=k;}else{sn+=s;cs+=k;}
+    }
+    if(cs&HIGH87){sign^=FX_SIGN;cs=-cs;}
+    if(!cs || !sn)fault(c->eip,c->top,UNSUPPORTED);
+    int exp=0;
+    while(sn<cs){sn<<=1;exp--;}
+    while(sn>=2*cs){cs<<=1;exp++;}
+    Wide87 q=0;
+    for(U i=0;i<65;i++){
+        q<<=1;
+        if(sn>=cs){q++;sn-=cs;}
+        sn<<=1;
+    }
+    Magnitude87 r=round87(c,sign,(q<<63)|(sn!=0),exp,64,16383);
+    return pack87(sign,r.m,r.e);
+}
+void fx_tangent(CPU*c){
+    FX x=fx_reg(c,0);
+    fx_cancel(c);
+    c->fsw&=~FSW_C2;
+    if((x.bits&~FX_SIGN)<FX_INF && (x.bits&~FX_SIGN) && magnitude87(x).e>=63){
+        c->fsw|=FSW_C2;
+        return;
+    }
+    FX result=tangent87(c,x);
+    U up=c->fsw&FSW_C1;
+    fx_write(c,0,result);
+    fx_push(c,(FX){fx_bits(1.0)});
+    c->fsw|=up;
+}

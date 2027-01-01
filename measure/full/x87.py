@@ -18,6 +18,7 @@ def lower(lifter,ins):
         return f'FX_COMPARE_I({reg(args[-1])},{int(m.startswith("fu"))});'+('FPOP();' if pop else '')
     if m=='fchs':return 'FX_NEGATE();'
     if m=='fabs':return 'FX_ABS();'
+    if m=='fptan':return 'FX_TAN();'
     if m=='fldcw':
         return f'FX_CONTROL(MR16{lifter.ea(args[0].mem)});'
     if m=='fld' and args[0].type==lift.X86_OP_MEM and args[0].size==10:
