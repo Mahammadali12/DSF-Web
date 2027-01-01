@@ -23,7 +23,15 @@ objdump -d -Mintel --start-address=0xc28f34 --stop-address=0xc28fbe Driver.exe
 # 645f848, incremental build directory cmp01, clean equivalent below
 rebuild_full rem01
 check_trace rem01
+# 18c0f66, same translation, new differential loader and unchanged plan
+python3 -B measure/diff/build.py
+python3 -B measure/diff/audit.py
+check_trace rem02
 ```
+
+**Stage 4c completeness.** The [first verification](.bench/bn/rem01-trace.log) at `645f848` failed. At frame 2,910, 17/18 functions had matching totals. In [batch 2](.bench/d-cmp01/rem01d2.log), 0x4085d0 recorded 35,956,780 calls started, 35,956,778 confirmed equal, no mismatch record. Aggregate equal counts were 2,847,435, 49,160,892 and 1,289,944. The total was 53,298,271 equal of 53,298,273 started. The loader SHA-256 was `5773e1300e1e1606b714e63a30da79ac0f2b8a60367ebbf0718e672d999082d6`. The counters were sampled separately while guest threads could be inside comparisons. The two outstanding calls cannot be verified retroactively.
+
+`18c0f66` pauses new hook entries at the final snapshot until all active comparisons finish. The same checks still reject any mismatch or incomplete count. The [fresh set](.bench/bn/rem02-trace.log) covered 18/18 functions at frame 2,910. All **46,983,469** calls matched, split across batches as 2,591,956, 43,128,457 and 1,263,056. The previously incomplete function had 31,183,863 starts and confirmations. Loader SHA-256 was `72a203d1297d729d4ef872e578e091c424be3e9f1741672fac2aefd6d791a8d1`. This loader change is confined to native validation. Browser Wasm remained unchanged.
 
 ### January 1 · Full recompile in Chrome
 
