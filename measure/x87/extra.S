@@ -102,3 +102,13 @@ begin negate_product
     fst dword ptr [edx+10]
     finish qword
 .section .note.GNU-stack,"",@progbits
+
+.text
+begin absolute_quotient
+    fild qword ptr [eax]
+    fdivr qword ptr [eax+8]
+    fabs
+    fnstsw word ptr [edx+8]
+    fst dword ptr [edx+10]
+    finish qword
+.section .note.GNU-stack,"",@progbits
