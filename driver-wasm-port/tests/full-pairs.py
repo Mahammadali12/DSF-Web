@@ -1,7 +1,8 @@
 """Run or resume AB, BA, AB with two verified full recompile modules.
 
 Pass a directory below build/ containing the baseline full.json and full.wasm.
-The current build/x86 provides B. Neither module is modified. A previous log
+The current build/x86 provides B unless --candidate points to an archived
+build below build/. Neither module is modified. A previous log
 is reused only after the same Phase 1 checks and module comparison as a new run.
 """
 import argparse
@@ -36,7 +37,7 @@ def module(folder):
 
 
 def series(args):
-    folders = {'a': args.baseline, 'b': ROOT / 'build/x86'}
+    folders = {'a': args.baseline, 'b': args.candidate}
     modules = {key: module(folder) for key, folder in folders.items()}
     require(modules['a'][0] != modules['b'][0], 'Identical modules')
     require(modules['a'][1] == modules['b'][1], 'Different memory layout or PE')
@@ -112,6 +113,8 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('baseline', type=Path)
     parser.add_argument('prefix', type=Path)
+    parser.add_argument('--candidate', type=Path, default=ROOT / 'build/x86',
+                        help='Directory below build/ containing the candidate full.json and full.wasm')
     parser.add_argument('--pairs', type=int, choices=(3, 4), default=3,
                         help='Append a fourth BA pair to check a power change')
     parser.add_argument('--report', action='store_true', help='Read existing captures only')
@@ -120,6 +123,8 @@ if __name__ == '__main__':
     args = parser.parse_args()
     args.baseline = args.baseline.resolve()
     args.baseline.relative_to(ROOT / 'build')
+    args.candidate = args.candidate.resolve()
+    args.candidate.relative_to(ROOT / 'build')
     require(not args.prefix.suffix, 'Use a prefix without a suffix')
     if args.capture:
         capture(args.baseline, args.prefix)
