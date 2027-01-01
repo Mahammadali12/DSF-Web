@@ -468,3 +468,18 @@ void fx_trig(CPU*c,U cosine){
     if(v&HIGH87){sign^=FX_SIGN;v=-v;}
     fx_write(c,0,from104(c,sign,v,0));
 }
+
+// FXAM reports the x87 class, including empty and extended subnormal.
+// A binary64 subnormal loaded by FLD is normal in the x87 register file.
+void fx_examine(CPU*c){
+    FX x=fx_reg(c,0);
+    FXBits mag=x.bits&~FX_SIGN;
+    fx_cancel(c);
+    c->fsw&=~(FSW_C0|FSW_C2|FSW_C3);
+    if(x.bits&FX_SIGN)c->fsw|=FSW_C1;
+    if(!(((Thread*)c)->x87_busy&(1u<<c->top)))c->fsw|=FSW_C3|FSW_C0;
+    else if(!mag)c->fsw|=FSW_C3;
+    else if(mag>FX_INF)c->fsw|=FSW_C0;
+    else if(mag==FX_INF)c->fsw|=FSW_C2|FSW_C0;
+    else c->fsw|=FSW_C2|(magnitude87(x).e < -16382?FSW_C3:0);
+}

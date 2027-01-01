@@ -19,6 +19,7 @@ def lower(lifter,ins):
     if m=='fchs':return 'FX_NEGATE();'
     if m=='fabs':return 'FX_ABS();'
     if m in ('fsin','fcos'):return f'FX_TRIG({int(m=="fcos")});'
+    if m=='fxam':return 'FX_EXAMINE();'
     if m=='fptan':return 'FX_TAN();'
     if m in ('fyl2x','frndint','f2xm1','fscale','fldln2','fldl2e'):
         return f'FX_EXP_OP({m.upper()}_87);'

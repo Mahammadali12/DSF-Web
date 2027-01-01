@@ -52,6 +52,9 @@ for a in range(1,24001,31):
     for b in (0.5,1,10,128,1000,12000):
         args=int.from_bytes(struct.pack('<ff',a,b),'little')
         rows.extend([call('reset87',0x37f),call('audio_curve',args,48000)])
+for a in ('+0','one','negative','denormal','snan','+inf'):
+    for b in ('+0','negative','three','denormal','+inf'):
+        rows.extend([call('reset87',0x37f),call('examine',v[a],v[b])])
 # Check both C1 directions in the saved status, including a pending
 # upward round immediately before the implicit initialization.
 ten=0x4024000000000000

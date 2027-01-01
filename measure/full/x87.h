@@ -311,6 +311,8 @@ void fx_exp_op(CPU*,U);
 #define FX_EXP_OP(k) fx_exp_op(c,k)
 void fx_trig(CPU*,U);
 #define FX_TRIG(cosine) fx_trig(c,cosine)
+void fx_examine(CPU*);
+#define FX_EXAMINE() fx_examine(c)
 #define FX_SWAP(n) fx_swap(c,n)
 #define FX_STORE(w) fx_store_op(c,w)
 #define FX_ROOT() fx_sqrt_op(c)

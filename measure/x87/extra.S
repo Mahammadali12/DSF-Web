@@ -211,3 +211,17 @@ begin audio_trig
     fstp dword ptr [edx+4]
     endprobe
 .section .note.GNU-stack,"",@progbits
+
+.text
+begin examine
+    fld qword ptr [eax]
+    fxam
+    fnstsw word ptr [edx+8]
+    fdiv qword ptr [eax+8]
+    fxam
+    fnstsw word ptr [edx+10]
+    fstp qword ptr [edx]
+    fxam
+    fnstsw word ptr [edx+12]
+    endprobe
+.section .note.GNU-stack,"",@progbits
