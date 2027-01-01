@@ -30,6 +30,25 @@ def owners():
         return table[i][2] or 'unowned'
     return resolve
 
+def full_owners():
+    # A single Wasm page can inline multiple functions. Retain every
+    # candidate instead of assigning the entire page to the first block.
+    base=0x401000
+    pages=defaultdict(set)
+    with (ROOT/'.bench/4a/blocks.tsv').open() as f:
+        for row in csv.DictReader(f,delimiter='\t'):
+            lo=(int(row['start'],16)-base)//256
+            hi=(int(row['endExclusive'],16)-1-base)//256
+            for index in range(lo,hi+1):
+                pages[index].update((row['owners'] or 'unowned').split(','))
+    def resolve(name):
+        if re.fullmatch(r'(?:body|enter)\d+',name):
+            return '%08x'%int(re.search(r'\d+',name)[0])
+        if re.fullmatch(r'(?:page|slow)\d+',name):
+            index=int(name[4:])
+            return ','.join(sorted(pages[index])) or 'unmapped'
+    return resolve
+
 def merged(run):
     files=sorted(run.glob('worker.cpuprofile.*')) or [run/'worker.cpuprofile']
     out=dict(nodes=[],samples=[],timeDeltas=[])
@@ -57,8 +76,9 @@ def merged(run):
     print(len(files),'profiles. Time between recordings (ms)',sum(gaps)/1000)
     return out
 
-def read(path):
-    phase1['chrome'](path)
+def read(path,full=False):
+    phase1['chrome'](path,full)
+    unit='pageEntries' if full else 'blocks'
     streams=defaultdict(dict)
     run=path.with_suffix('')
     with (run/'phase1.tsv').open() as f:
@@ -93,7 +113,7 @@ def read(path):
         record=dict(frame=n,slow=int(n in slow),wallMs=rows[n]['wallMs'],guestMs=rows[n]['guestMs'])
         for tid in sorted(blocks):
             record[f'ms{tid}']=times[tid] if tid<len(times) else 0
-            record[f'blocks{tid}']=blocks[tid]
+            record[f'{unit}{tid}']=blocks[tid]
         results.append(record)
     require(starts==sorted(starts),'Unordered thread activity')
     with (run/'threads.tsv').open('w') as f:
@@ -101,10 +121,10 @@ def read(path):
         w.writeheader();w.writerows(results)
     for label in (0,1):
         items=[r for r in results if r['slow']==label]
-        print('Slow' if label else 'Other',len(items),'intervals. Mean guest ms, million blocks')
+        print('Slow' if label else 'Other',len(items),'intervals. Mean guest ms, million',unit)
         for tid in sorted(blocks):
             ms=mean(r.get(f'ms{tid}',0) for r in items)
-            work=mean(r.get(f'blocks{tid}',0) for r in items)/1e6
+            work=mean(r.get(f'{unit}{tid}',0) for r in items)/1e6
             if ms>=.01:print(tid,round(ms,3),round(work,4))
     profile=merged(run)
     stamps=profile['timestamps']
@@ -143,7 +163,7 @@ def read(path):
               if bounds[0]+3000<t<bounds[-1]-3000 and first+bisect_right(bounds,t) not in slow]
     correction=max(range(-2500,2501,25),key=votes)
     print('Alignment adjustment us',correction)
-    resolve=owners()
+    resolve=full_owners() if full else owners()
     counts=defaultdict(Counter);blocks_seen=defaultdict(Counter);agree=Counter();total=Counter()
     mapped={name:resolve(name) for _,_,name in samples}
     for t,tid,name in samples:
@@ -171,4 +191,6 @@ def read(path):
 if __name__=='__main__':
     cli=argparse.ArgumentParser(description=__doc__)
     cli.add_argument('log',type=Path)
-    read(cli.parse_args().log)
+    cli.add_argument('--full',action='store_true')
+    args=cli.parse_args()
+    read(args.log,args.full)

@@ -16,6 +16,9 @@ def patch(name,edits,folder):
     serve.server.public['/'+name]=str(dest.relative_to(ROOT))
 
 def main():
+    if len(sys.argv)!=2 and sys.argv[2:]!=['--full']:
+        raise SystemExit('usage: thread-profile.py OUTPUT [--full]')
+    args=sys.argv[2:]
     output=Path(sys.argv[1]).resolve()
     if output.exists():raise ValueError('Use a fresh profile directory')
     with tempfile.TemporaryDirectory(dir=ROOT/'build') as tmp:
@@ -58,7 +61,7 @@ def main():
                 postMessage({event:'threads',frame,length:events.length,...info});
             }""")
         ],tmp)
-        sys.argv=['serve.py','--test','phase1','--profile','--port','0','--timeout','1000','--out',str(output)]
+        sys.argv=['serve.py','--test','phase1','--profile','--port','0','--timeout','1000','--out',str(output),*args]
         serve.main()
 
 if __name__=='__main__':main()
