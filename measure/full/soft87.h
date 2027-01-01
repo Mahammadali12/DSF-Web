@@ -97,7 +97,36 @@ static FX plus87(CPU*c,FX a,FX b){
     U n=(diff>>64)?__builtin_clzll((FXBits)(diff>>64)):64+__builtin_clzll((FXBits)diff);
     return result87(c,sign,diff<<n,x.e-(int)n);
 }
+// Approximate a normalized 64-bit significand using Wasm f64, then
+// recover the low bits from an exact integer residual. The approximation
+// never determines a rounding decision. Reject an out-of-range estimate
+// before conversion (a value just below 2^64 can round up to 2^64).
+static inline FXBits refine87(Wide87 n,double estimate,FXBits divisor){
+    FXBits q=estimate>=0x1p64 ? UINT64_MAX : (FXBits)estimate;
+    Wide87 delta=n-(Wide87)q*(divisor?divisor:q);
+    double residual=(double)(int64_t)(delta>>64)*0x1p64+(double)(FXBits)delta;
+    double correction=residual/(divisor?(double)divisor:2.0*(double)q);
+    if(!(correction>=-65536.0 && correction<=65536.0))return 0;
+    // Round the correction to a nearby integer. A one-unit overshoot
+    // is fixed below. Larger errors take the original integer path.
+    return q+((int)(correction+65536.5)-65536);
+}
 static FX quotient87(CPU*c,FXBits sign,Magnitude87 a,Magnitude87 b){
+#ifndef DSF_REFERENCE_87
+    U low=a.m<b.m;
+    Wide87 n=(Wide87)a.m<<(63+low);
+    double estimate=(double)a.m/(double)b.m*(low?0x1p64:0x1p63);
+    FXBits guess=refine87(n,estimate,b.m);
+    Wide87 product=(Wide87)guess*b.m;
+    if(product>n){guess--;product-=b.m;}
+    Wide87 r=n-product;
+    // n = guess*b + r, 0 <= r < b uniquely determines floor(n/b).
+    if(guess>=FX_SIGN && r<b.m){
+        Wide87 twice=r<<1;
+        Wide87 tail=(twice>=b.m?FX_SIGN:0)|(r && twice!=b.m);
+        return result87(c,sign,((Wide87)guess<<64)|tail,a.e-b.e-(int)low);
+    }
+#endif
     // Restoring division keeps a remainder strictly less than b. Generate
     // the guard bit from twice the final remainder and retain sticky.
     int e=a.e-b.e;
@@ -119,6 +148,18 @@ static FX root87(CPU*c,Magnitude87 a){
     // the fractional part exceeds 1/2 exactly when the remainder exceeds q.
     U odd=(U)a.e&1;
     Wide87 rem=(Wide87)a.m<<(63+odd),q=0;
+#ifndef DSF_REFERENCE_87
+    double estimate=__builtin_sqrt((double)a.m*(odd?0x1p64:0x1p63));
+    FXBits guess=refine87(rem,estimate,0);
+    Wide87 square=(Wide87)guess*guess;
+    if(square>rem){square-=(Wide87)2*guess-1;guess--;}
+    Wide87 r=rem-square;
+    // Exact certificate: guess^2 <= rem < (guess+1)^2.
+    if(guess>=FX_SIGN && r<=(Wide87)2*guess){
+        Wide87 tail=(r>guess?FX_SIGN:0)|(r!=0);
+        return result87(c,0,((Wide87)guess<<64)|tail,(a.e-(int)odd)/2);
+    }
+#endif
     for(Wide87 bit=(Wide87)1<<126;bit;bit>>=2){
         Wide87 trial=q+bit;
         q>>=1;
