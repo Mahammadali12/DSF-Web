@@ -299,6 +299,16 @@ static Wide87 mul104(Wide87 a,Wide87 b){
     Wide87 ah=a>>52,bh=b>>52,al=a&mask,bl=b&mask;
     return ah*bh+((ah*bl+al*bh+((al*bl)>>52))>>52);
 }
+static void sincos104(Magnitude87 m,Wide87 *sine,Wide87 *cosine){
+    Wide87 z=(Wide87)m.m<<(41+m.e),square=mul104(z,z);
+    Wide87 sn=z,cs=(Wide87)1<<104,s=sn,k=cs;
+    for(U i=2;s||k;i+=2){
+        s=mul104(s,square)/(i*(i+1));
+        k=mul104(k,square)/(i*(i-1));
+        if(i&2){sn-=s;cs-=k;}else{sn+=s;cs+=k;}
+    }
+    *sine=sn;*cosine=cs;
+}
 static FX tangent87(CPU*c,FX x){
     FXBits sign=x.bits&FX_SIGN,mag=x.bits&~FX_SIGN;
     if(!mag || mag>FX_INF)return x;
@@ -312,13 +322,8 @@ static FX tangent87(CPU*c,FX x){
     }
     c->fsw|=FX_PE;
     if(m.e < -32)return x;
-    Wide87 z=(Wide87)m.m<<(41+m.e),square=mul104(z,z);
-    Wide87 sn=z,cs=(Wide87)1<<104,s=sn,k=cs;
-    for(U i=2;s||k;i+=2){
-        s=mul104(s,square)/(i*(i+1));
-        k=mul104(k,square)/(i*(i-1));
-        if(i&2){sn-=s;cs-=k;}else{sn+=s;cs+=k;}
-    }
+    Wide87 sn,cs;
+    sincos104(m,&sn,&cs);
     if(cs&HIGH87){sign^=FX_SIGN;cs=-cs;}
     if(!cs || !sn)fault(c->eip,c->top,UNSUPPORTED);
     int exp=0;
@@ -434,4 +439,32 @@ void fx_exp_op(CPU*c,U op){
         Magnitude87 r=round87(c,a.bits&FX_SIGN,(Wide87)m.m<<64,m.e,64,16383);
         fx_write(c,0,r.e>16383?(FX){(a.bits&FX_SIGN)|FX_INF}:pack87(a.bits&FX_SIGN,r.m,r.e));
     }
+}
+
+// Signed sine and cosine share the same series as the tangent above.
+// An audio filter evaluates cos(2*pi*f/sampleRate) up to Nyquist.
+void fx_trig(CPU*c,U cosine){
+    FX x=fx_reg(c,0);
+    FXBits mag=x.bits&~FX_SIGN;
+    fx_cancel(c);
+    c->fsw&=~FSW_C2;
+    if(mag>FX_INF)return;
+    if(mag==FX_INF){fx_write(c,0,invalid87(c));return;}
+    if(!mag){if(cosine)fx_write(c,0,(FX){fx_bits(1.0)});return;}
+    Magnitude87 m=magnitude87(x);
+    if(m.e>=63){c->fsw|=FSW_C2;return;}
+    if(m.e>=2){
+        if(x.extra)fault(c->eip,c->top,UNSUPPORTED);
+        double v=fx_double(x.bits);
+        fx_write(c,0,(FX){fx_bits(cosine?cos(v):sin(v))});
+        return;
+    }
+    c->fsw|=FX_PE;
+    if(m.e < -32){if(cosine)fx_write(c,0,(FX){fx_bits(1.0)});return;}
+    Wide87 sn,cs;
+    sincos104(m,&sn,&cs);
+    Wide87 v=cosine?cs:sn;
+    FXBits sign=cosine?0:x.bits&FX_SIGN;
+    if(v&HIGH87){sign^=FX_SIGN;v=-v;}
+    fx_write(c,0,from104(c,sign,v,0));
 }

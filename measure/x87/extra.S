@@ -193,3 +193,21 @@ begin audio_curve
     fstp dword ptr [edx+4]
     endprobe
 .section .note.GNU-stack,"",@progbits
+
+.text
+begin audio_trig
+    fild dword ptr [eax+8]
+    fld1
+    fdivrp st(1),st
+    fmul dword ptr [eax]
+    fmul dword ptr [eax+4]
+    fld st(0)
+    fcos
+    mov dword ptr [edx+32],0x3f7fcb92
+    fmul dword ptr [edx+32]
+    fadd st(0),st
+    fstp dword ptr [edx]
+    fsin
+    fstp dword ptr [edx+4]
+    endprobe
+.section .note.GNU-stack,"",@progbits

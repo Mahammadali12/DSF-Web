@@ -45,6 +45,8 @@ import struct
 for hz in range(24001):
     args=int.from_bytes(struct.pack('<ff',hz,3.1415927410125732),'little')
     rows.extend([call('reset87',0x37f),call('filter_cutoff',args,48000)])
+    args=int.from_bytes(struct.pack('<ff',hz,6.2831854820251465),'little')
+    rows.extend([call('reset87',0x37f),call('audio_trig',args,48000)])
 # Both coefficient stores from the audio curve at 0xcc89c0.
 for a in range(1,24001,31):
     for b in (0.5,1,10,128,1000,12000):
