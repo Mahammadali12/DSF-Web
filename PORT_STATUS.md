@@ -5,6 +5,107 @@ Entirely client-side in the browser, 30 FPS (p95 frame time <= 33.3 ms,
 5 minutes of driving, 960x540). No native host process — everything runs
 inside the browser tab: x86 game execution, renderer, audio, input, saves.
 
+## January 1, 2027 · First hybrid math experiment
+
+The user reopened optimization after the feasibility decision below. This experiment replaces the inner loops for extended-precision square root and division in the full recompile. No change to the 66 ms decision threshold, 33.3 ms target, or game settings. The browser runs the entire game. Native programs below are offline comparison tools.
+
+**Driving results.** Guest p95 fell in all four comparisons. The first three pairs' median of run p95s fell from 330.300 to 286.575 ms (13.24%). Wall p95 went from 394.205 to 354.205 ms (10.15%). **The existing 5% repeatability check failed for both builds.** Guest p95 range divided by median was 16.39% for A and 23.48% for B. Treat the size of the driving gain as provisional. No hybrid interval out of 4,000 reached 66 ms. The best hybrid p95 was 243.135 ms, still 3.68× the cutoff. No 30 FPS claim.
+
+Each row is 1,000 fixed-clock intervals after 180 warmup Presents. A is the full baseline, B adds the two hybrid math paths. Times in ms are median / nearest-rank p95. The [comparison](.bench/bn/hyb01-pairs.log) retains the original three pairs plus an extra reversed pair to check power effects.
+
+| Pair in run order | Power at throttle → finish | Guest | Wall | FPS | p95 million page entries |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 1 A | battery | 158.675 / 380.945 | 231.725 / 459.380 | 3.779 | 7.375 |
+| 1 B | battery | 134.905 / 286.575 | 195.415 / 354.205 | 4.555 | 7.273 |
+| 2 B | battery | 139.020 / 310.410 | 200.287 / 384.600 | 4.453 | 7.073 |
+| 2 A | battery → charging | 146.828 / 326.815 | 211.373 / 390.995 | 4.210 | 6.762 |
+| 3 A | charging | 134.387 / 330.300 | 191.890 / 394.205 | 4.552 | 7.283 |
+| 3 B | charging | 133.812 / 243.135 | 193.043 / 299.425 | 4.835 | 6.412 |
+| 4 B | charging | 135.562 / 259.205 | 196.143 / 314.355 | 4.758 | 6.548 |
+| 4 A | charging | 135.127 / 292.135 | 194.390 / 351.110 | 4.617 | 6.865 |
+
+**Limits.** Pairs 1, 3 and 4 had matching recorded power states. The median of their paired guest p95 changes was −24.77%. Wall medians worsened by 0.60% and 0.90% in the two charging pairs. Page entry p95 dropped by 11.96% and 4.61% in those pairs, so the workloads differ. In pair 4, aggregate guest cost per page entry changed only from 59.891 to 59.233 ns. A page may contain different amounts of work. The route check found the corresponding minimap frame nearest in 17/17 samples per pair, with median road-mask overlap 0.970, 0.877, 0.948 and 0.918. All eight drives passed HUD, motion, clock, audio and ten pedal-event checks. These checks do not establish identical physics, audio quality or a repeatable end-to-end speedup.
+
+**Excluded starts.** Required pedal anchor 1,711. `hyb02b-1481` completed 1,000 intervals at 141.122 / 344.080 ms guest, 205.085 / 419.440 ms wall and 4.281 FPS, but started at 1,481. `hyb02b-1701` and `hyb03b-1491` were stopped during warmup, with zero measured intervals. All three are retained locally. No interval was trimmed from an accepted run.
+
+**Scope.** The earlier profile at `51e5c9b` found 3,536 / 3,745 self samples in arithmetic87 and 1,464 / 1,561 in quotient87 on threads 2 / 3. Root extraction was inside arithmetic87. The original 0x40b1c0 has 4 FSQRT instructions and 4 divisions in 53 bytes. The first replacement targets the shared math used by these routines. No whole physics or game subsystem has been replaced.
+
+**Implementation and checks.** `95de2dc` uses Wasm f64 sqrt and division to estimate a significand. An exact 128-bit residual corrects low bits. The result is accepted only after checking the floor inequalities with integers. Otherwise the old integer loop runs. The final precision control, rounding, flags and exponent handling stay shared. The [validation log](.bench/bn/hyb01-check.log) at `8d48de4` includes the following results.
+
+| Check | Result |
+| --- | --- |
+| Wasm kernel comparison, 12 control modes | 786,432/786,432 records identical for each operation including status and extra significand bits |
+| Isolated Wasm, median ns/record, 12 timed rounds alternating order | root 319.03 → 100.05 (3.19×), division 180.61 → 96.48 (1.87×) |
+| Hardware x87 vs native and Wasm | Each matched 106,778 extended checkpoints and 12 × 25,315 mode records |
+| Full image audit | 61,644/61,644 entries, 2,893,806 instructions, 59 explicit traps, 553 objects per target, zero warnings |
+| Stage 4c vs original at Present 2,910 | 49,150,343/49,150,343 matched on 18 functions, batches 2,732,086 + 45,015,657 + 1,402,600. Last batch is 0x40b1c0 |
+| Linked browser module | Interrupted call, 2 contexts, 3 audio comparisons, 1 expected trap passed |
+
+**Reproduction.** Run from the game directory with the existing Stage 4 inputs. Baseline `b941207` used the retained rem01 full.wasm SHA-256 `7651472641bdcaec3fb37c3987c42dcd40687075c0cb9753728be306ed8f99e7`. The first A ran separately and was revalidated by the pair runner. B at `8d48de4` is 109,174,079 bytes, SHA-256 `ab536ee95d5325bb8e84b233b805585f3cfa52ceb9b57c77b8a4a439398abf0f`. Both use `/?audit&phase1&breakdown&full`, `worker/full-worker.mjs`, 960×540, default detail, active game audio and a silent desktop sink.
+
+```bash
+# b941207, before relinking. Use unused capture names for fresh measurements.
+export __NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia DSF_LOW_DETAIL=0 DSF_MUTE=0
+mkdir driver-wasm-port/build/hyb01-before
+cp driver-wasm-port/build/x86/full.{json,wasm} driver-wasm-port/build/hyb01-before/
+python3 -B driver-wasm-port/x86/serve.py --full --test phase1 --port 0 --timeout 900 --out .bench/bn/hyb01a >.bench/bn/hyb01a.log 2>&1
+objdump -d -Mintel --start-address=0x40b1c0 --stop-address=0x40b1f5 Driver.exe
+# 8d48de4
+python3 -B measure/x87/hybrid.py
+for type in --extra --modes; do
+  for mode in hardware after; do driver-wasm-port/.venv/bin/python -B measure/x87/build.py "$mode" "$type"; done
+done
+python3 -B measure/x87/extra.py
+python3 -B measure/x87/modes.py oracle native wasm
+# Incremental rem01 build in cmp01. Only table.c includes the changed implementation.
+export DSF_FULL_BUILD=cmp01
+python3 -B - <<'PY'
+from pathlib import Path
+import shlex,subprocess
+d=Path('.bench/4b/cmp01')
+assert [f.name for f in d.glob('*.c') if b'#define X87_IMPLEMENTATION' in f.read_bytes()]==['table.c']
+for arch in ('native','wasm'):
+    log=d/arch/'table.log'
+    cmd=shlex.split(log.read_text().splitlines()[0])
+    assert cmd[-4:]==['-c',str(d/'table.c'),'-o',str(log.with_suffix('.o'))]
+    subprocess.run(cmd,check=True)
+PY
+driver-wasm-port/.venv/bin/python -B measure/full/audit.py cmp01
+python3 -B measure/diff/build.py
+python3 -B measure/diff/audit.py
+cmp .bench/d-jan01/plan.tsv .bench/d-cmp01/plan.tsv
+for batch in 1 2 3; do python3 -B -u measure/diff/run.py "hyb01d$batch" "$batch" || break; done
+python3 -B measure/diff/totals.py --verify hyb01d1 hyb01d2 hyb01d3
+python3 -B measure/full/browser.py cmp01
+node measure/full/test_browser.mjs cmp01
+python3 -B -u driver-wasm-port/tests/full-pairs.py driver-wasm-port/build/hyb01-before .bench/bn/hyb0
+```
+
+The final three captures (3B, 4B, 4A) used the same modules with the updated runner at `b59ca07`. The runner rechecks earlier logs before continuing. Rejected captures were moved aside with the first pedal frame as suffix. The commands below include the two expected repeatability failures.
+
+```bash
+python3 -B -u driver-wasm-port/tests/full-pairs.py driver-wasm-port/build/hyb01-before .bench/bn/hyb0 --pairs 4
+python3 -B driver-wasm-port/tests/full-pairs.py driver-wasm-port/build/hyb01-before .bench/bn/hyb0 --report
+python3 -B driver-wasm-port/tests/phase1.py --full .bench/bn/hyb0{1,2,3}a.log
+python3 -B driver-wasm-port/tests/phase1.py --full .bench/bn/hyb0{1,2,3}b.log
+for n in 1 2 3 4; do
+  python3 -B driver-wasm-port/tests/route-check.py .bench/bn/hyb0"${n}"{a,b} .bench/bn/hyb0"$((n%4+1))"b
+done
+grep -m1 '"event": "pedal"' .bench/bn/hyb0?b-*.log
+python3 -B driver-wasm-port/tests/phase1.py --full .bench/bn/hyb02b-1481.log
+python3 -B - <<'PY'
+from pathlib import Path
+import csv,statistics
+for f in sorted(Path('.bench/bn').glob('hyb0[1234][ab]/phase1.tsv')):
+ rows=list(csv.DictReader(f.open(),delimiter='\t'))
+ t=sum(float(r['guestMs']) for r in rows)
+ p=sum(int(r['pageEntries']) for r in rows)
+ g=sorted(float(r['guestMs']) for r in rows)
+ w=sorted(float(r['wallMs']) for r in rows)
+ print(f.parent.name, *[round(x,3) for x in (statistics.median(g),g[949],statistics.median(w),w[949],1e6/sum(w),t/1e3,p/1e6,1e6*t/p,min(g))],sum(ms<=66 for ms in g))
+PY
+```
+
 ## January 15, 2027 decision
 
 ### January 8 checkpoint · evaluated January 1, 2027
