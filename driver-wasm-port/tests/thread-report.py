@@ -76,14 +76,17 @@ def merged(run):
     print(len(files),'profiles. Time between recordings (ms)',sum(gaps)/1000)
     return out
 
-def read(path,full=False):
-    phase1['chrome'](path,full)
+def read(path,full=False,*,budget=None):
+    _,inputs=phase1['chrome'](path,full)
     unit='pageEntries' if full else 'blocks'
     streams=defaultdict(dict)
     run=path.with_suffix('')
     with (run/'phase1.tsv').open() as f:
         rows={int(row['frame']):row for row in csv.DictReader(f,delimiter='\t')}
     slow=set(sorted(rows,key=lambda n:float(rows[n]['wallMs']))[-50:])
+    held_out=slow
+    if budget is not None:
+        held_out=slow.union(sorted(rows,key=lambda n:float(rows[n]['guestMs']))[-50:])
     first,last=min(rows)-1,max(rows)
     chunks=defaultdict(dict)
     for line in path.open():
@@ -155,24 +158,34 @@ def read(path,full=False):
         us+=dt
         t=us+delta*1000
         if by_node[k] and bounds[0]<=t<bounds[-1]:
-            samples.append((t,by_node[k],nodes[k]['callFrame']['functionName']))
+            samples.append((t,by_node[k],k))
     require(len(samples)>1000,'Missing labeled samples')
     def votes(correction):
         return sum(ids[bisect_right(starts,t+correction)-1]==tid for t,tid in training)
     training=[(t,tid) for t,tid,_ in samples[::9]
-              if bounds[0]+3000<t<bounds[-1]-3000 and first+bisect_right(bounds,t) not in slow]
+              if bounds[0]+3000<t<bounds[-1]-3000 and first+bisect_right(bounds,t) not in held_out]
     correction=max(range(-2500,2501,25),key=votes)
     print('Alignment adjustment us',correction)
     resolve=full_owners() if full else owners()
     counts=defaultdict(Counter);blocks_seen=defaultdict(Counter);agree=Counter();total=Counter()
-    mapped={name:resolve(name) for _,_,name in samples}
-    for t,tid,name in samples:
+    mapped={name:resolve(name) for name in {node['callFrame']['functionName'] for node in nodes.values()}}
+    def enclosing(k):
+        # Attribute an instruction helper to its nearest translated caller.
+        # The sample is still counted only once, at its self frame.
+        while k:
+            owner=mapped.get(nodes[k]['callFrame']['functionName'])
+            if owner:return owner
+            k=parents.get(k)
+    for t,tid,k in samples:
         t+=correction
         if not bounds[0]<=t<bounds[-1]:continue
+        name=nodes[k]['callFrame']['functionName']
         frame=first+bisect_right(bounds,t)
         key=('slow' if frame in slow else 'other',tid)
         total[key]+=1
-        agree[key]+=ids[bisect_right(starts,t)-1]==tid
+        match=ids[bisect_right(starts,t)-1]==tid
+        agree[key]+=match
+        if budget is not None:budget(frame,tid,name,enclosing(k),match)
         counts[key][mapped[name] or '['+name+']']+=1
         blocks_seen[key][name]+=1
     with (run/'hot.tsv').open('w') as f:
@@ -187,6 +200,7 @@ def read(path,full=False):
     for tid in (2,3):
         key=('slow',tid)
         require(total[key]>100 and agree[key]/total[key]>.9,'Weak slow frame attribution')
+    return results,inputs
 
 if __name__=='__main__':
     cli=argparse.ArgumentParser(description=__doc__)
