@@ -5,6 +5,105 @@ Entirely client-side in the browser, 30 FPS (p95 frame time <= 33.3 ms,
 5 minutes of driving, 960x540). No native host process — everything runs
 inside the browser tab: x86 game execution, renderer, audio, input, saves.
 
+## January 1, 2027 · Three specialized guest functions
+
+**66 ms gate missed.** All three candidates failed, with **0/3,000** measured guest intervals at or below 66 ms. The fastest single interval was 98.770 ms. The median of run p95s went from 276.160 ms to 303.325 ms (+9.84%). The previous hybrid module is active again. The replacements are retained as an opt-in experiment.
+
+### Stable-power driving results
+
+[Six runs](.bench/bn/leaf-summary.log), 1,000 fixed-clock driving intervals each. A is the previous hybrid. B changes three guest functions. Same `/?audit&phase1&breakdown&full`, `worker/full-worker.mjs`, MX450, 960×540, default detail and active game audio with desktop output silenced. Times are median / nearest-rank p95 in ms. Page counts are in millions.
+
+| Order | Guest CPU | Wall interval | FPS | Page entries p95 |
+| --- | ---: | ---: | ---: | ---: |
+| 1 A | 133.947 / 269.410 | 192.828 / 335.255 | 4.747 | 6.709 |
+| 1 B | 135.475 / 314.985 | 197.105 / 383.715 | 4.543 | 7.435 |
+| 2 B | 129.687 / 295.625 | 186.013 / 362.645 | 4.770 | 7.523 |
+| 2 A | 129.727 / 276.160 | 187.898 / 338.915 | 4.802 | 7.001 |
+| 3 A | 139.495 / 294.765 | 202.530 / 368.155 | 4.409 | 7.162 |
+| 3 B | 136.295 / 303.325 | 197.650 / 378.500 | 4.533 | 7.440 |
+
+**No demonstrated driving gain.** Guest p95 rose by 16.92%, 7.05% and 2.90% in the three pairs. Both groups failed the 5% repeatability check, with guest p95 range/median of 9.18% for A and 6.38% for B. Page entries at p95 rose by 10.82%, 7.45% and 3.89%. These are different workload samples. The slower observed p95 cannot be attributed solely to the replacements. All three functions ran faster in isolation.
+
+All 2,310 mains samples reported online with performance policy and maximum frequency 4,200,000 kHz. The largest gap was 1.023 seconds. The first pedal event was at 1,711 with 180 warmup Presents. All six runs passed 17/17 HUD checks and the expected ten pedal events. The same-index road mask was nearest at 17/17 samples in each pair. Median overlaps were 0.908, 0.952 and 0.814. This does not establish bit-identical driving. Two rejected warmups (2B at 1,721 and 2A at 1,491) provided zero intervals. The first A used unbuffered event logging. Splitting 433 adjacent JSON objects preserved all non-newline bytes and the raw file. Other captures used buffered logging.
+
+### Correctness and coverage
+
+The comparison is against the previous hybrid build (`e841711`), including its exact square root and division kernels. The candidate is `0a12eb5`. It specializes the highest-ranked unambiguous sampled owner (0x40b110), the high-frequency mask leaf it shares the translation unit with (0x4085d0), and the reciprocal-root leaf (0x40b1c0). Larger multi-page routines such as 0x91ab20 remain translated. The code is opt-in, pins the executable hash and retains the fused fallback and alternate entries.
+
+| Original address | Replacement | Original calls matched | Used specialization | Median ns/call A → B |
+| --- | --- | ---: | ---: | ---: |
+| 0x40b110 | Local extended-precision polynomial | 798,254 | 797,162 | 907.24 → 726.98 |
+| 0x4085d0 | Wasm SIMD bit selection | 32,789,605 | 32,789,605 | 66.42 → 58.90 |
+| 0x40b1c0 | Four ordered reciprocal roots | 1,289,280 | 1,289,280 | 830.28 → 680.05 |
+
+[Stage 4c](.bench/bn/leaf-verify02.log) matched 49,961,476/49,961,476 observed calls through Present 2,910 across 19 functions. The first 18 plan entries were identical to the previous build. Batch 4 also checks the polynomial's overwritten argument, x87 tags and all 80 bits of ST(0). The [linked Wasm tests](.bench/bn/leaf-micro02.log) compared context, scratch and data on 8,192 inputs per function, 24,576 matches total. Timings above are isolated Node/V8 measurements including reset and call overhead, 12 alternating timed rounds of 131,072 calls after four warmups. Counters run only in native validation. The browser build uses no native execution service.
+
+The initial version (`c63bab8`, timing harness `8816b98`) passed [49,457,012 comparisons](.bench/bn/leaf-verify01.log), but only 42,417/1,357,384 root calls took the replacement. The revised version handles signed zeros directly, uses exact x87 handling for exceptional lanes and preserves load/store order for overlapping buffers. Both passed the linked context and audio checks. No x87 precision reduction.
+
+### Reproduction
+
+Use the local Stage 4 inputs and the same CPU profile. Only table.c and code0001.c changed in the existing cmp01 directory. For a fresh build, run gen.sh, then specialize.py before compile.py. The commands below use the incremental objects and previously recorded compiler flags. Use fresh capture names on reruns.
+
+```bash
+# e841711 full.wasm SHA-256 ab536ee95d5325bb8e84b233b805585f3cfa52ceb9b57c77b8a4a439398abf0f
+mkdir driver-wasm-port/build/leaf-before
+cp driver-wasm-port/build/x86/full.{json,wasm} driver-wasm-port/build/leaf-before/
+export DSF_FULL_BUILD=cmp01
+export __NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia DSF_LOW_DETAIL=0 DSF_MUTE=0
+# First A captured separately with the c63bab8 monitor. Avoid unbuffered server output.
+python3 -B driver-wasm-port/tests/stable-ac.py .bench/bn/leaf1a.jsonl python3 -B driver-wasm-port/x86/serve.py --full --test phase1 --port 0 --timeout 900 --out .bench/bn/leaf1a >.bench/bn/leaf1a.log 2>&1
+# 0a12eb5. Run specialize.py once per fresh fused source tree.
+python3 -B measure/full/specialize.py cmp01
+python3 -B - <<'PY'
+import subprocess,shlex
+from pathlib import Path
+d=Path('.bench/4b/cmp01')
+for unit in ('table','code0001'):
+    for arch in ('native','wasm'):
+        log=d/arch/(unit+'.log')
+        cmd=shlex.split(log.read_text().splitlines()[0])
+        assert cmd[-4:]==['-c',str(d/(unit+'.c')),'-o',str(log.with_suffix('.o'))]
+        subprocess.run(cmd,check=True)
+PY
+driver-wasm-port/.venv/bin/python -B measure/full/audit.py cmp01
+python3 -B measure/diff/build.py
+python3 -B measure/diff/audit.py
+head -19 .bench/d-cmp01/plan.tsv | cmp - .bench/d-leaf-before/plan.tsv
+python3 -B measure/full/browser.py cmp01
+node measure/full/test_browser.mjs cmp01
+node measure/full/test_leaves.mjs driver-wasm-port/build/leaf-before --time
+# First version used leaf01d and order 4 2 3 1. Final version used leaf02d.
+for batch in 3 4 2 1; do
+  python3 -B -u measure/diff/run.py "leaf02d$batch" "$batch" || break
+done
+python3 -B measure/diff/totals.py --verify leaf02d1 leaf02d2 leaf02d3 leaf02d4
+# 0a12eb5 full.wasm SHA-256 3eef237901347b79b7a80b1718378130f9bd708bb93e701a5d996b497d72b623
+python3 -B -u driver-wasm-port/tests/full-pairs.py driver-wasm-port/build/leaf-before .bench/bn/leaf --ac
+for v in a b; do python3 -B driver-wasm-port/tests/phase1.py --full .bench/bn/leaf{1,2,3}"$v".log; done
+for n in 1 2 3; do python3 -B driver-wasm-port/tests/route-check.py .bench/bn/leaf"$n"{a,b} .bench/bn/leaf"$((n%3+1))"b; done
+python3 -B - <<'PY'
+from pathlib import Path
+import csv,statistics
+for f in sorted(Path('.bench/bn').glob('leaf[123][ab]/phase1.tsv')):
+ rows=list(csv.DictReader(f.open(),delimiter='\t'))
+ t=sum(float(r['guestMs']) for r in rows)
+ p=sum(int(r['pageEntries']) for r in rows)
+ g=sorted(float(r['guestMs']) for r in rows)
+ w=sorted(float(r['wallMs']) for r in rows)
+ print(f.parent.name, *[round(x,3) for x in (statistics.median(g),g[949],statistics.median(w),w[949],1e6/sum(w),t/1e3,p/1e6,1e6*t/p,min(g))],sum(ms<=66 for ms in g))
+PY
+# After archiving B in build/leaf-candidate and restoring A, 6b68d58
+node measure/full/test_browser.mjs cmp01
+python3 -B driver-wasm-port/tests/full-pairs.py driver-wasm-port/build/leaf-before .bench/bn/leaf --ac --candidate driver-wasm-port/build/leaf-candidate --report
+grep -m1 '"event": "pedal"' .bench/bn/leaf*-rejected-*/*.log
+python3 -B - <<'PY'
+from pathlib import Path
+p=Path('.bench/bn/leaf1a.raw')
+assert p.read_bytes().replace(b'\n',b'')==p.with_suffix('.log').read_bytes().replace(b'\n',b'')
+print(p.read_bytes().count(b'}{'))
+PY
+```
+
 ## January 1, 2027 · First hybrid math experiment
 
 The user reopened optimization after the feasibility decision below. This experiment replaces the inner loops for extended-precision square root and division in the full recompile. No change to the 66 ms decision threshold, 33.3 ms target, or game settings. The browser runs the entire game. Native programs below are offline comparison tools.
