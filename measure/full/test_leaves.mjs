@@ -53,3 +53,35 @@ for(const pc of [0x4085d0,0x40b110,0x40b1c0]){
     }
     console.log(pc.toString(16),8192,'context, scratch and data matches');
 }
+
+// Alternating microbenchmarks include the same reset and Wasm boundary
+// costs in both builds. The full driving test remains the decision metric.
+if(process.argv.includes('--time')){
+    const count=131072;
+    for(const pc of [0x4085d0,0x40b110,0x40b1c0]){
+        const times=[[],[]];
+        for(let round=-4;round<12;round++){
+            let previous;
+            for(const id of (round&1)?[1,0]:[0,1]){
+                const {e,mem}=modules[id],words=new Uint32Array(mem.buffer);
+                for(let j=0;j<12;j++)mem.writeFloatLE((j+1)*(round+10)/64,data+j*4);
+                [exit,data+64,pc===0x4085d0?data+32:data,data,data+16]
+                    .forEach((v,j)=>words[(sp>>>2)+j]=v);
+                let hash=0;
+                const start=process.hrtime.bigint();
+                for(let i=0;i<count;i++){
+                    e.reset(0x300000,sp);
+                    if(pc===0x40b110)words[(sp>>>2)+1]=0x3e800000+(i*1033&0xffffff);
+                    hash^=e.run(pc,64);
+                    hash+=pc===0x40b110?words[(sp>>>2)+1]:mem.readUInt32LE(data+64);
+                }
+                const elapsed=Number(process.hrtime.bigint()-start)/count;
+                if(previous!==undefined)assert.equal(hash,previous);
+                previous=hash;
+                if(round>=0)times[id].push(elapsed);
+            }
+        }
+        const med=times.map(x=>{x.sort((a,b)=>a-b);return (x[5]+x[6])/2});
+        console.log(pc.toString(16),'median ns/call including reset',...med,'ratio',med[0]/med[1]);
+    }
+}
