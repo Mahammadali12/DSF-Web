@@ -7,11 +7,58 @@ inside the browser tab: x86 game execution, renderer, audio, input, saves.
 
 ## January 15, 2027 decision
 
-The gate applies to **guest CPU p95 on real driving frames in the verified browser-only full recompile**. At or below 66 ms, report the remaining work toward 33.3 ms. Above 66 ms or without a measurement by the deadline, stop and ask which requirement to drop. The final acceptance test still requires three fresh five-minute drives at 960×540, default detail and active game audio. Desktop playback is silenced during automated tests at the user's request. Record any step blocked for over two days and ask for direction.
+### January 8 checkpoint · evaluated January 1, 2027
+
+**Stop.** The browser-only full recompile has no supported path to guest p95 ≤66 ms under the current plan. The 295.075 ms baseline requires 4.47× speedup (77.63% removed). Even the most aggressive scenario below needs a further 1.81×. The January 15 three-run gate was conditional on this checkpoint and was not run. The five-minute 33.3 ms target remains unmet. No settings or precision changes.
+
+**Evidence.** Baseline `4b85677` and [profile](.bench/bn/fullslow02/budget.txt) `51e5c9b` each passed 1,000 fixed-clock intervals, 17/17 HUD checks, all 10 pedal changes starting at 1,711, and nonzero audio. Same full.wasm (`76514726…`), seed, fixture, MX450, 960×540 and default detail. Guest median/p95 was 123.443/295.075 ms on the baseline and 159.745/368.560 ms with profiling. The laptop was charging for the baseline and discharging for the profile. Only 9/50 slowest guest frames shared indices. This is a diagnostic, with no paired speedup claim. The earlier `fullslow01` capture stopped at 1,716 before measurement and contributed zero intervals.
+
+**Slowest 50 by guest time.** The per-thread timers reconcile across all 1,000 intervals. Of 299,971 labeled self samples, 43,376 fell in these 50 and 43,368 agreed with the scheduler. Timers continued through 6.445 seconds of gaps across 31 recordings. Guest function counts use the nearest translated caller of each helper. Multiple possible owners stay grouped.
+
+| Thread | Mean ms other 950 / slow 50 | Leading self samples | Guest addresses and samples |
+| ---: | ---: | --- | --- |
+| 1 | 108.173 / 118.234 | round87 733, invoke 679 | 0052e200 374, 0040b110 365 |
+| 2 | 6.127 / 190.140 | arithmetic87 3,536, quotient87 1,464 | 0091ab20 1,429, 0040b110 1,216 |
+| 3 | 5.712 / 197.112 | arithmetic87 3,745, quotient87 1,561 | 0040b110 1,304, 00918960 839 |
+| 4 | 29.347 / 33.051 | page31842 282 | 00bc6fa0 or 00bc72d0 300 |
+| 9 | 20.247 / 18.974 | round87 124 | 00cb28c0 226 |
+| 11 | 3.102 / 7.143 | arithmetic87 119 | 00425af0 or 00425b70 230 |
+
+Threads 2 and 3 start at 0x922c90. Their largest shared group (0040f5d0, 0040f650, 0040f6c0) accounts for 3,061 and 3,203 samples respectively. Both ran ≥1 ms in 46/50 intervals. Perfect pair overlap could hide 152.587 ms on average there. **We could verify 0 ms of safe new overlap.** One Wasm context, shared memory, cooperative locks and waits preclude assuming independence. Overlap could shorten elapsed time while leaving total CPU work unchanged.
+
+**Breakdown of the 564.656 ms slow-frame mean.** Self samples apportion each thread's measured time within each interval. Direct calls could target 36.117 ms (6.40%) of visible call and return handling, including required checks. Necessary semantics run in x87 helpers (215.404 ms), instruction helpers (24.994 ms) and translated bodies/entries (22.533 ms). Their implementation costs may be reducible. Page code (247.133 ms) and fallback paths (16.887 ms) mix game work with dispatch, register and memory overhead. Another 1.588 ms was unclassified or unsampled. These data cannot isolate an irreducible floor or justify a specific SIMD or register saving. No measured saving is credited.
+
+**Sensitivity only.** Each row ranks all 1,000 modeled intervals again. The last column multiplies 295.075 by modeled p95 / 368.560. Zero costs and perfect overlap are deliberately optimistic assumptions. The ten functions use only unambiguous owners, excluding call handling. No x87 change was made.
+
+| Hypothetical change | Profile p95 ms | Baseline-scaled ms |
+| --- | ---: | ---: |
+| Free call and return handling | 337.056 | 269.852 |
+| Also free x87 helpers | 250.902 | 200.876 |
+| Free call handling and ten hottest functions | 256.343 | 205.233 |
+| Perfect overlap of threads 2 and 3 alone | 313.090 | 250.665 |
+| Perfect overlap of all threads alone | 185.540 | 148.546 |
+| Free call handling, ten free functions and perfect overlap of all threads | 148.996 | 119.288 |
+
+The existing Stage 4c snapshots from `18c0f66` still verify 46,983,469/46,983,469 observed calls across 18 functions through Present 2,910. Commands below use local captures. The baseline command follows in the next section.
+
+```bash
+# 51e5c9b, use a fresh output name for a new capture. First attempt used fullslow01.
+systemd-run --user --unit=dsf-fullslow02 --working-directory="$PWD" \
+  --setenv=__NV_PRIME_RENDER_OFFLOAD=1 --setenv=__GLX_VENDOR_LIBRARY_NAME=nvidia \
+  --setenv=DSF_LOW_DETAIL=0 --setenv=DSF_MUTE=0 --property=RuntimeMaxSec=1070s \
+  --property=LimitCORE=0 --property="StandardOutput=file:$PWD/.bench/bn/fullslow02.log" \
+  --property=StandardError=inherit /usr/bin/python3 -B driver-wasm-port/tests/thread-profile.py .bench/bn/fullslow02 --full
+# 6efd3fc, after capture
+python3 -B driver-wasm-port/tests/full-budget.py .bench/bn/fullbase2.log .bench/bn/fullslow02.log >.bench/bn/fullslow02/budget.txt
+DSF_FULL_BUILD=cmp01 python3 -B measure/diff/totals.py --verify rem02d1 rem02d2 rem02d3
+git show 51e5c9b:measure/full/browser.c
+git show 51e5c9b:driver-wasm-port/runtime/whole.mjs
+git show 51e5c9b:driver-wasm-port/runtime/threads.mjs
+```
 
 ### January 1 · Full browser build missed the 66 ms threshold
 
-**Guest CPU p95 was 295.075 ms. All 1,000 measured guest intervals exceeded 66 ms.** The fastest was 93.510 ms. Wall p95 was 351.840 ms and the measured average was 4.995 FPS. No measured wall interval met 33.3 ms. Guest p95 alone would need a 4.47× speedup to reach the decision threshold and 8.86× to fit in the entire frame budget. The present build does not support a credible 30 FPS claim. The requested stop rule is being applied to this first complete measurement ahead of January 15. No requirements were dropped.
+**Guest CPU p95 was 295.075 ms. All 1,000 measured guest intervals exceeded 66 ms.** The fastest was 93.510 ms. Wall p95 was 351.840 ms and the measured average was 4.995 FPS. No measured wall interval met 33.3 ms. Guest p95 alone would need a 4.47× speedup to reach the decision threshold and 8.86× to fit in the entire frame budget. The present build does not support a credible 30 FPS claim. The subsequent January 8 checkpoint above supersedes the initial baseline decision.
 
 This is one instrumented full-recompile baseline, before new hot-function optimization experiments. It does not show a theoretical lower bound or a three-run performance comparison. No five-minute acceptance pass has been made. No gain is claimed against the old engine. Its dispatch counters are not comparable and this run did not sample the full module's function-level hotspots.
 
