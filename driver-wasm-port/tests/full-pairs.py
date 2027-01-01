@@ -43,7 +43,10 @@ def series(args):
     results = {'a': [], 'b': []}
     settings, ids = set(), set()
     previous = None
-    for i, order in enumerate(('ab', 'ba', 'ab'), 1):
+    stable = []
+    for i in range(1, args.pairs + 1):
+        order = 'ab' if i % 2 else 'ba'
+        power = set()
         for key in order:
             output = args.prefix.with_name(args.prefix.name + str(i) + key)
             log = output.with_suffix('.log')
@@ -68,19 +71,32 @@ def series(args):
             settings.add((inputs, anchor, one('test')['silentOutput']))
             require(len(settings) == 1, 'Different seed, trace, GPU, fixture or playback')
             results[key].append(stats)
+            for event in ('test', 'throttle', 'finished'):
+                state = one(event)['power']
+                power.add(tuple(sorted((k, v) for k, v in state.items() if not k.endswith('Percent'))))
             print(output, modules[key][0], one('throttle')['power'], one('finished')['power'], flush=True)
+        if len(power) == 1:
+            stable.append(i - 1)
+        else:
+            print('Power changed within pair', i, sorted(power))
+    print('Pairs with matching recorded power states', [i + 1 for i in stable])
     for metric in ('guestMs', 'wallMs', 'pageEntries'):
         for index, label in enumerate(('median', 'p95')):
             a, b = [[s[metric][index] for s in group] for group in results.values()]
             print(metric, label, 'A / B', median(a), median(b), 'change %',
                   100 * (median(b) / median(a) - 1), 'paired changes %',
                   [round(100 * (y / x - 1), 3) for x, y in zip(a, b)])
+            if stable:
+                print('Matching power only', metric, label, 'median paired change %',
+                      median(100 * (b[j] / a[j] - 1) for j in stable))
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('baseline', type=Path)
     parser.add_argument('prefix', type=Path)
+    parser.add_argument('--pairs', type=int, choices=(3, 4), default=3,
+                        help='Append a fourth BA pair to check a power change')
     parser.add_argument('--report', action='store_true', help='Read existing captures only')
     parser.add_argument('--capture', action='store_true', help=argparse.SUPPRESS)
     args = parser.parse_args()
