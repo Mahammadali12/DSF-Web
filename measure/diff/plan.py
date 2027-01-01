@@ -14,6 +14,8 @@ def decode(p,n):return list(Decoder(32,raw(p,n),ip=p))
 fast={int(r['entry'],16) for r in rows(src/'fused.tsv')}
 kernels={k:int(s,16) for k,s in re.findall(r'^(\w+) (0x\w+) calls',Path('.bench/stage2/gen.log').read_text(),re.M)}
 rank={int(r.split()[1],16) for r in Path('.bench/stage2/rank').read_text().splitlines() if r}
+specialized='#include "leaves.h"' in (src/'table.c').read_text()
+if specialized:rank.add(0x40b110)
 blocks=collections.defaultdict(list)
 bad=set()
 for r in rows(Path('.bench/4a/blocks.tsv')):
@@ -84,6 +86,15 @@ for pc in sorted(rank):
         batch=1
     plans.append((batch,pc,n,adjust,int(pc in fast)))
 assert {kernels[name] for name in ('lookup','mask','vector','root')}<=set(p for _,p,*_ in plans)
+if specialized:
+    # This scalar leaf mutates its one stack argument and returns ST(0).
+    # Include it in a separate batch without changing the original 18 IDs.
+    pc=0x40b110
+    assert blocks[pc]==[(pc,pc+163)]
+    ins,n,adjust=safe(pc)
+    assert pc in fast and not adjust and ins[-1].ip==pc+162
+    assert all(m.base==R.ESP for i in ins for m in writes(i))
+    plans.append((4,pc,n,adjust,1))
 plans.sort()
 with (d/'sites.h').open('w') as h,(d/'hooks.S').open('w') as asm,(d/'plan.tsv').open('w') as f:
     print('#include "bridge.S"',file=asm)

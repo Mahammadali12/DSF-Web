@@ -25,7 +25,10 @@ for arch,cc in [('native',native),('wasm',wasm)]:
     if 'units' not in sys.argv:units.extend([src/'runtime.c',src/'unwind.c'])
     def build(f):
         obj=path/(f.stem+'.o')
-        if not obj.exists() or obj.stat().st_mtime<max(f.stat().st_mtime,headers):
+        changed=max(f.stat().st_mtime,headers)
+        if f.name=='table.c' and '#include "leaves.h"' in f.read_text():
+            changed=max(changed,(src/'leaves.h').stat().st_mtime)
+        if not obj.exists() or obj.stat().st_mtime<changed:
             opt='-O2'
             run(cc+common+[opt,'-c',str(f),'-o',str(obj)],obj.with_suffix('.log'))
         return str(obj)

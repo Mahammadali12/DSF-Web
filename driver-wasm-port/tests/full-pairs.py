@@ -44,18 +44,22 @@ def series(args):
     settings, ids = set(), set()
     previous = None
     stable = []
+    policy = None
     for i in range(1, args.pairs + 1):
         order = 'ab' if i % 2 else 'ba'
         power = set()
         for key in order:
             output = args.prefix.with_name(args.prefix.name + str(i) + key)
             log = output.with_suffix('.log')
+            monitor = output.with_suffix('.jsonl')
             if not log.exists() and not args.report:
                 require(not output.exists(), 'Stale directory')
                 print('Starting', output, flush=True)
+                command = [sys.executable, '-B', __file__, folders[key], output, '--capture']
+                if args.ac:
+                    command[:0] = [sys.executable, '-B', ROOT/'tests/stable-ac.py', monitor]
                 with log.open('x') as stream:
-                    subprocess.run([sys.executable, '-B', __file__, folders[key], output, '--capture'],
-                                   check=True, stdout=stream, stderr=subprocess.STDOUT)
+                    subprocess.run(command, check=True, stdout=stream, stderr=subprocess.STDOUT)
             records = [json.loads(s) for s in log.read_text().splitlines() if s.startswith('{')]
             def one(event):
                 row, = [r for r in records if r['event'] == event]
@@ -67,13 +71,26 @@ def series(args):
             require(previous is None or previous < log.stat().st_mtime, 'Out-of-order logs')
             previous = log.stat().st_mtime
             stats, inputs = phase['chrome'](log, True)
+            if args.ac:
+                samples = [json.loads(s) for s in monitor.read_text().splitlines()]
+                stamps = [r.pop('time') for r in samples]
+                require(len(stamps)>1 and stamps==sorted(stamps), 'Missing mains timeline')
+                gap = max(b-a for a,b in zip(stamps,stamps[1:]))
+                last = log.stat().st_mtime
+                elapsed = max(r['time'] for r in records if r['event']=='frame') / 1000
+                require(gap < 2 and stamps[-1]-stamps[0] >= elapsed, 'Incomplete mains sampling')
+                require(stamps[0] <= last <= stamps[-1]+1 and last > stamps[-1]-10, 'Unrelated mains log')
+                policy = policy or samples[0]
+                require(policy['online'] and all(p==policy for p in samples), 'Power or CPU policy changed')
+                print('AC', len(samples), 'samples, maximum gap', round(gap,3), policy)
             anchor = next(r['frame'] for r in records if r['event'] == 'pedal' and r['index'] == 0)
             settings.add((inputs, anchor, one('test')['silentOutput']))
             require(len(settings) == 1, 'Different seed, trace, GPU, fixture or playback')
             results[key].append(stats)
             for event in ('test', 'throttle', 'finished'):
                 state = one(event)['power']
-                power.add(tuple(sorted((k, v) for k, v in state.items() if not k.endswith('Percent'))))
+                power.add(tuple(sorted((k, v) for k, v in state.items() if not k.endswith('Percent')
+                                       and not (args.ac and k.endswith('Status')))))
             print(output, modules[key][0], one('throttle')['power'], one('finished')['power'], flush=True)
         if len(power) == 1:
             stable.append(i - 1)
@@ -98,6 +115,7 @@ if __name__ == '__main__':
     parser.add_argument('--pairs', type=int, choices=(3, 4), default=3,
                         help='Append a fourth BA pair to check a power change')
     parser.add_argument('--report', action='store_true', help='Read existing captures only')
+    parser.add_argument('--ac', action='store_true', help='Require continuous mains and stable CPU policy')
     parser.add_argument('--capture', action='store_true', help=argparse.SUPPRESS)
     args = parser.parse_args()
     args.baseline = args.baseline.resolve()

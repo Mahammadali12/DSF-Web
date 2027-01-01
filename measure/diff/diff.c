@@ -5,6 +5,7 @@ typedef struct {U pc,batch,adjust,fast;void (*hook)(void);unsigned char original
 #define N (sizeof(sites)/sizeof(*sites))
 typedef struct {U pc,fast,started,equal;} Counts;
 static Counts counts[N];
+U leaf_hits[3];
 static U low,high,stopped;
 extern void report(const void*,U,U);
 extern void bounds(U*,U*);
@@ -67,7 +68,8 @@ void prepare(U *entry,U id){
     Before *b=before(entry);
     b->resume=MR32(sp);
     memcpy(b->stack,(void*)(sp-256),256);
-    if(sites[id].batch>=2)memcpy(b->dest,(void*)MR32(sp+4),16);
+    if(sites[id].batch==4)b->dest[0]=MR32(sp+4);
+    else if(sites[id].batch>=2)memcpy(b->dest,(void*)MR32(sp+4),16);
 }
 // PUSHAD order is reversed with the flags word following EAX.
 void compare(U *after,U id){
@@ -86,7 +88,11 @@ void compare(U *after,U id){
     memcpy(c->xmm,b->fx+40,128);
     memcpy(stack,(void*)(sp-256),256);
     memcpy((void*)(sp-256),b->stack,256);
-    if(s->batch>=2){
+    if(s->batch==4){
+        result[0]=MR32(sp+4);
+        MR32(sp+4)=b->dest[0];
+        t->x87_busy=b->fx[1]&255;
+    }else if(s->batch>=2){
         out=MR32(sp+4);
         memcpy(result,(void*)out,16);
         memcpy((void*)out,b->dest,16);
@@ -115,7 +121,17 @@ void compare(U *after,U id){
         fx[40+j]=val;
     }
     if(fx[0]!=(c->fcw|((U)fsw_get(c)<<16)))mismatch(id,10,0,fx[0],c->fcw|((U)fsw_get(c)<<16));
-    if((fx[1]^b->fx[1])&255)mismatch(id,11,1,fx[1]&255,b->fx[1]&255);
+    if(s->batch==4){
+        if(result[0]!=MR32(sp+4))mismatch(id,8,0,result[0],MR32(sp+4));
+        if((fx[1]&255)!=t->x87_busy)mismatch(id,11,1,fx[1]&255,t->x87_busy);
+        U extended[3]={0};
+        fx_extended(c,0,(U)extended,1);
+        // FXSAVE stores ST(0) at byte 32 independent of physical TOP.
+        for(U j=0;j<3;j++){
+            U val=fx[8+j]&(j==2?65535u:~0u);
+            if(val!=extended[j])mismatch(id,13,j,val,extended[j]);
+        }
+    }else if((fx[1]^b->fx[1])&255)mismatch(id,11,1,fx[1]&255,b->fx[1]&255);
     if(fx[6]!=(t->mxcsr_delta^0x1f80))mismatch(id,12,6,fx[6],t->mxcsr_delta^0x1f80);
     __atomic_fetch_add(&counts[id].equal,1,__ATOMIC_RELAXED);
     __atomic_fetch_sub(&active,1,__ATOMIC_RELEASE);
