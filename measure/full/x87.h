@@ -141,6 +141,7 @@ FXBits fx_real_store(CPU*,U);
 FXBits fx_integer_store(CPU*,U,U);
 FX fx_integer_load(FXBits,U);
 FX fx_extended_load(CPU*,U);
+enum { FYL2X_87,FRNDINT_87,F2XM1_87,FSCALE_87,FLDLN2_87,FLDL2E_87 };
 #ifdef X87_IMPLEMENTATION
 #include "soft87.h"
 #endif
@@ -306,6 +307,8 @@ static inline void fx_save(CPU*c,U addr,int reset){
 #define FX_ABS() do{FX x=fx_reg(c,0);x.bits&=~FX_SIGN;fx_write(c,0,x);fx_cancel(c);}while(0)
 void fx_tangent(CPU*);
 #define FX_TAN() fx_tangent(c)
+void fx_exp_op(CPU*,U);
+#define FX_EXP_OP(k) fx_exp_op(c,k)
 #define FX_SWAP(n) fx_swap(c,n)
 #define FX_STORE(w) fx_store_op(c,w)
 #define FX_ROOT() fx_sqrt_op(c)

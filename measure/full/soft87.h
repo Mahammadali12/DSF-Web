@@ -347,3 +347,91 @@ void fx_tangent(CPU*c){
     fx_push(c,(FX){fx_bits(1.0)});
     c->fsw|=up;
 }
+
+static const Wide87 one104=(Wide87)1<<104;
+static const Wide87 ln104=((Wide87)0xb17217f7d1ULL<<64)|0xcf79abc9e3b39804ULL;
+static const Wide87 loge104=((Wide87)0x171547652b8ULL<<64)|0x2fe1777d0ffda0d2ULL;
+
+static FX from104(CPU*c,FXBits sign,Wide87 v,int scale){
+    if(!v)return (FX){sign};
+    U n=(v>>64)?__builtin_clzll((FXBits)(v>>64)):64+__builtin_clzll((FXBits)v);
+    Magnitude87 r=round87(c,sign,v<<n,23-(int)n+scale,64,16383);
+    return pack87(sign,r.m,r.e);
+}
+// Evaluate ln(m) = 2 atanh((m-1)/(m+1)) on [0.75,1.5].
+// Reducing on both sides of 1 avoids cancellation for x just below 1.
+static FX log2_87(CPU*c,FX x){
+    Magnitude87 m=magnitude87(x);
+    Wide87 unit=FX_SIGN;
+    if(m.m>0xc000000000000000ULL){unit<<=1;m.e++;}
+    U below=m.m<unit;
+    Wide87 a=below?unit-m.m:m.m-unit,b=unit+m.m,z=0;
+    for(U i=0;i<104;i++){
+        a<<=1;z<<=1;
+        if(a>=b){a-=b;z++;}
+    }
+    Wide87 square=mul104(z,z),sum=0;
+    for(U i=1;z;i+=2){sum+=z/i;z=mul104(z,square);}
+    Wide87 frac=mul104(sum*2,loge104);
+    Wide87 v=(Wide87)m.e*one104+(below?-frac:frac);
+    U negative=(v&HIGH87)!=0;
+    if(frac)c->fsw|=FX_PE;
+    return from104(c,negative?FX_SIGN:0,negative?-v:v,0);
+}
+// Compute exp(x ln 2)-1 without subtracting nearly equal values.
+static FX expm1_87(CPU*c,FX x){
+    FXBits sign=x.bits&FX_SIGN;
+    if(!(x.bits&~FX_SIGN))return x;
+    Magnitude87 m=magnitude87(x);
+    if(m.e>0 || (m.e==0 && m.m!=FX_SIGN))fault(c->eip,c->top,UNSUPPORTED);
+    if(!m.e)return (FX){sign|((FXBits)(sign?1022:1023)<<52)};
+    Wide87 v=mul104((Wide87)m.m<<41,ln104);
+    c->fsw|=FX_PE;
+    if(m.e < -70)return from104(c,sign,v,m.e);
+    Wide87 z=v>>(-m.e),term=v,sum=v;
+    for(U i=2;term;i++){
+        term=mul104(term,z)/i;
+        if(sign && !(i&1))sum-=term;else sum+=term;
+    }
+    return from104(c,sign,sum,m.e);
+}
+void fx_exp_op(CPU*c,U op){
+    fx_cancel(c);
+    if(op==FLDLN2_87 || op==FLDL2E_87){
+        U status=c->fsw;
+        FX x=from104(c,0,op==FLDLN2_87?ln104:loge104,0);
+        c->fsw=status;
+        fx_push(c,x);
+        return;
+    }
+    FX a=fx_reg(c,0),b=fx_reg(c,1);
+    FXBits mag=a.bits&~FX_SIGN;
+    if(mag>=FX_INF)fault(c->eip,c->top,UNSUPPORTED);
+    if(op==FRNDINT_87){
+        if(!mag || magnitude87(a).e>=63)return;
+        FX result=fx_integer_load(fx_integer_store(c,64,0),64);
+        if(!result.bits)result.bits=a.bits&FX_SIGN;
+        fx_write(c,0,result);
+    }else if(op==F2XM1_87){
+        fx_write(c,0,expm1_87(c,a));
+    }else if(op==FYL2X_87){
+        if(!mag || (a.bits&FX_SIGN))fault(c->eip,c->top,UNSUPPORTED);
+        U cw=c->fcw;
+        c->fcw|=0x300;
+        FX l=log2_87(c,a);
+        fx_write(c,1,arithmetic87(c,b,l,FX_MUL));
+        c->fcw=cw;
+        ((Thread*)c)->x87_busy&=~(1u<<c->top);
+        c->top=(c->top+1)&7;
+    }else{
+        if(!mag || !(b.bits&~FX_SIGN))return;
+        if((b.bits&~FX_SIGN)>=FX_INF)fault(c->eip,c->top,UNSUPPORTED);
+        Magnitude87 m=magnitude87(a),n=magnitude87(b);
+        if(n.e<0)return;
+        if(n.e>=15)fault(c->eip,c->top,UNSUPPORTED);
+        int shift=n.m>>(63-n.e);
+        m.e+=(b.bits&FX_SIGN)?-shift:shift;
+        Magnitude87 r=round87(c,a.bits&FX_SIGN,(Wide87)m.m<<64,m.e,64,16383);
+        fx_write(c,0,r.e>16383?(FX){(a.bits&FX_SIGN)|FX_INF}:pack87(a.bits&FX_SIGN,r.m,r.e));
+    }
+}

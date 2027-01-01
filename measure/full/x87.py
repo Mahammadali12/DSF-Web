@@ -19,6 +19,8 @@ def lower(lifter,ins):
     if m=='fchs':return 'FX_NEGATE();'
     if m=='fabs':return 'FX_ABS();'
     if m=='fptan':return 'FX_TAN();'
+    if m in ('fyl2x','frndint','f2xm1','fscale','fldln2','fldl2e'):
+        return f'FX_EXP_OP({m.upper()}_87);'
     if m=='fldcw':
         return f'FX_CONTROL(MR16{lifter.ea(args[0].mem)});'
     if m=='fld' and args[0].type==lift.X86_OP_MEM and args[0].size==10:
