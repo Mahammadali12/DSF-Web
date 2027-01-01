@@ -9,6 +9,156 @@ inside the browser tab: x86 game execution, renderer, audio, input, saves.
 
 The gate applies to **guest CPU p95 on real driving frames in the verified browser-only full recompile**. At or below 66 ms, report the remaining work toward 33.3 ms. Above 66 ms or without a measurement by the deadline, stop and ask which requirement to drop. The final acceptance test still requires three fresh five-minute drives at 960×540, default detail and active game audio. Desktop playback is silenced during automated tests at the user's request. Record any step blocked for over two days and ask for direction.
 
+### January 1 · Full recompile in Chrome
+
+The opt-in path uses `html/index-native.html?full` (served at `/?full`), `worker/full-worker.mjs`, `build/x86/full.json` and `build/x86/full.wasm`. It verifies the guest module and PE hashes and uses the existing renderer, Windows services, input, saves and audio. No block engine, cold modules or shader helper modules are loaded for guest execution. The full image counts **page entries**, including entries within nested calls. This is a different work unit from the old block counter. Wall time and guest milliseconds keep the same host clock.
+
+| Commit | Test and raw log | Page entries | API calls | Outcome |
+| --- | --- | ---: | ---: | --- |
+| `38fca05` | [entry only](.bench/bn/fullentry1.log) | 98,835 | 1,166 | Entry 0xc2fbd0, first target 0xc47f52, return 0xc2fbd5, startup budget ended at 0xd2d980 |
+| `38fca05` | [menu 1](.bench/bn/fullmenu1.log) | 3,150,072 | 193,476 | Failed after 11 Presents on thread 7, PC 0xc9f2c0, reason 2, operand 6 |
+| `2d5aeef` | [menu 2](.bench/bn/fullmenu2.log) | 2,794,461 | 128,855 | Same failure after 11 Presents. Capturing CPUID leaf 6 did not help. Reverted in `fd7ead6` |
+
+Both menu tests used 960×540 on the MX450 with default detail, Web Audio connected and desktop output silenced. Entry only never starts audio. First module SHA-256 `31a8ab7607beaa352cd170d3eb230d4133031bb3f9efac79f1d6cdd8e6566bff`, 109,123,125 bytes. The second was `e66f28c2dea64f989a4207bbc1223272e6b6c8de5a46be7c8b8d438ef139d9fe`, 109,123,158 bytes. Both linked 551 guest units from `jan01`.
+
+The reported PC was the fused function entry. Its comparison at 0xc9f31c read x87 slot 6 through a binary64-only accessor after a non-popping float store. The new FCOMI family lowering compares extended significands and exponents before setting flags. Hardware, native and Wasm tests on `fd7ead6` included the audio compare pattern, adjacent 64-bit integers and quiet NaNs. **954 checkpoints each, 0 mismatches** on each translation. The first sandboxed hardware launch stopped with SIGSYS, then the 32-bit executable ran outside the sandbox. The integrated test at `1aae9c8` first used the JMP fixture in place of the CALL fixture. After correcting the test, it reproduced fault 2 in the old second module on the first audio case.
+
+```bash
+# From the repository root. Local browser runs use fresh profiles and saves.
+export __NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia DSF_LOW_DETAIL=0 DSF_MUTE=0
+full_probe() {
+  python3 -B driver-wasm-port/x86/serve.py --full --test "$2" --port 0 --timeout "$3" \
+    --out ".bench/bn/$1" >".bench/bn/$1.log" 2>&1
+}
+# 38fca05
+python3 -B measure/full/browser.py jan01
+full_probe fullentry1 entry 60
+full_probe fullmenu1 menu 180
+# 2d5aeef
+d=.bench/4b/jan01
+cc -O2 measure/sites/profile.c -o "$d/profile-new"
+taskset -c 3 "$d/profile-new" >"$d/new.h"
+sed '/^{6u,/d' "$d/new.h" | cmp "$d/cpu_profile.h" -
+cp "$d/new.h" "$d/cpu_profile.h"
+python3 -B measure/full/browser.py jan01
+full_probe fullmenu2 menu 180
+objdump -d -Mintel --start-address=0xc9f2c0 --stop-address=0xc9f342 Driver.exe
+# fd7ead6
+taskset -c 3 "$d/profile" >"$d/cpu_profile.h"
+for mode in hardware after; do
+  driver-wasm-port/.venv/bin/python -B measure/x87/build.py "$mode" --extra
+done
+python3 -B measure/x87/extra.py
+# 1aae9c8 with the retained 2d5aeef module, expected failure
+node measure/full/test_browser.mjs jan01
+```
+
+**Integrated checks.** The two sign changes below affect distinct x87 instructions. Each preserves the extended significand and exponent. Tests use fresh browser profiles with the same detail and audio configuration. The short Free Drive test is only a startup and visual check. No timing from it counts toward the 1,000-interval measurement or five-minute gate.
+
+| Commit | Test | Outcome |
+| --- | --- | --- |
+| `1aae9c8` | [menu 3](.bench/bn/fullmenu3.log) | [Visible menu](.bench/bn/fullmenu3/1740.png), 2 navigation events, 1,764 Presents, DirectSound peak 8,144 |
+| `1aae9c8` | [Free Drive 1](.bench/bn/fullfree1.log) | Failed at Present 2,435 on thread 9 after 213,971,581 page entries and 6,567,921 API calls. PC 0xc8cac1, FCHS at 0xc8cac9, x87 slot 7 |
+| `8b29849` | [Free Drive 2](.bench/bn/fullfree2.log) | Failed at Present 2,574 on thread 2 after 304,370,050 page entries and 7,951,061 API calls. PC 0x447970, FABS at 0x447982, x87 slot 7 |
+| `e26862d` | [Free Drive 3](.bench/bn/fullfree3.log) | Failed at Present 2,590 on thread 9 after 335,238,589 page entries and 7,776,972 API calls. PC 0xc8d2b0, FPTAN at 0xc8d2e0, x87 slot 7 |
+| `1d031ae` | [Free Drive 4](.bench/bn/fullfree4.log) | Failed at Present 2,786 on thread 9 after 467,385,267 page entries and 14,993,775 API calls. PC 0xcc89c0, FYL2X at 0xcc89da, x87 slot 4 |
+| `23a9976` | [Free Drive 5](.bench/bn/fullfree5.log) | Failed at Present 2,597 on thread 9 after 452,084,894 page entries and 14,692,152 API calls. PC 0xcc8730, FCOS at 0xcc8842, x87 slot 3 |
+| `63b350c` | [Free Drive 6](.bench/bn/fullfree6.log) | Shift at 2,980, accelerator at 3,010, [81 mph at 3,060](.bench/bn/fullfree6/3060.png). Failed on thread 9 at 3,100 after 91 driving Presents, 1,480,517,294 page entries and 25,034,664 API calls. PC 0xc3927e, FXAM at 0xc39294, x87 slot 6. Native verification overlapped part of this visual check. |
+
+| Revision | Browser module bytes | Wasm SHA-256 | Native and Wasm x87 mismatches, each |
+| --- | ---: | --- | ---: |
+| `1aae9c8` | 109,189,183 | `4f84d17ea9d98a752f3baee50c21970e5b54b7d68fb699fa58ccf1662b2a9747` | 0 / 954 |
+| `8b29849` | 109,187,241 | `f9388a4f28e2f79a19987fc0b7da49e69981f8380be2d4c51ca0ea466b557b74` | 0 / 1,024 |
+| `e26862d` | 109,180,004 | `ca99ff48456d69a85445c039cb4659ac6d1a191bc1301c84a9e6b41e568dbed1` | 0 / 1,094 |
+| `1d031ae` | 109,181,999 | `581a413a8edc076ad19240fcf1400b7e75aa35d9e347767561aa8801c23c79a4` | 0 / 49,096 |
+| `23a9976` | 109,174,181 | `84fa00c349f7dc0c0f6bfb383df440edcb8c3d8e05a0515b24d5e904cdc257d6` | 0 / 58,396 |
+| `63b350c` | 109,174,736 | `ce96923ddaec883fdbbcf36558d8070b27d2821f54adc3b1b1adcdbaaf3be783` | 0 / 106,398 |
+| `45bf4b9` | 109,174,666 | `2188e48317e05cfcb6563c0bd84323212043eaca3f3e8359c8d9db89123046d2` | 0 / 106,458 |
+
+The audio filter at 0xc8d2b0 uses the binary32 approximation of π and a 48,000 Hz sample rate. The new tangent code keeps extended inputs for magnitudes below two radians. The differential checks compare the final float after the reciprocal and store at 0xc8d2e8 and the x87 status for all 24,001 integer cutoff frequencies from 0 through 24 kHz. They do not prove identical intermediate rounding on all CPUs. Larger ordinary arguments still use libm. Unsupported extended inputs still stop execution.
+
+The following audio routine uses FYL2X, FRNDINT, F2XM1 and FSCALE in the same calculation. The new helper group preserves extended inputs and the logarithm constants. The hardware comparison covers both float outputs and final x87 status for 4,650 input pairs at 48 kHz. Unsupported inputs, including nonpositive logarithm arguments, still trap. These are correctness checks, with no claim of a speed improvement.
+
+At `63b350c`, sine and cosine use the same fixed-point series below four radians. The test checks the float cosine coefficient, sine and status for the same 24,001 cutoffs. It preserves the guard for larger extended angles.
+
+Each module passed the interrupted indirect call, two-context resume, three audio deadline comparisons and one expected trap. The first full build used `cmp01`. The incremental builds regenerated all units in `sign01` and `abs01` and used the same compiler directory `cmp01`. The only header addition in each was the corresponding new macro. Unchanged sources without that macro reused their existing objects after byte comparisons. The updates replaced 40 and 78 generated files respectively. The tangent update then replaced seven sources from `tan01` and recompiled `table.c` for the new helper in `soft87.h`. The audio curve update replaced 18 sources from `exp01` and recompiled `table.c`. The sine and cosine update replaced eight sources from `trig01` plus `table.c`. The FXAM update replaced one source from `exam01` plus `table.c`. The first object set remains in `.bench/4b/cmp01-before-sign`. Use the following commands at the listed revisions with a fresh build directory for independent reproduction.
+
+```bash
+rebuild_full() {
+  export DSF_FULL_BUILD="$1"
+  for mode in hardware after; do
+    driver-wasm-port/.venv/bin/python -B measure/x87/build.py "$mode" --extra || return
+  done
+  python3 -B measure/x87/extra.py &&
+  bash measure/full/gen.sh "$1" &&
+  python3 -B measure/full/compile.py "$1" wasm-only &&
+  python3 -B measure/full/browser.py "$1" &&
+  node measure/full/test_browser.mjs "$1" &&
+  python3 -B measure/full/compile.py "$1" &&
+  driver-wasm-port/.venv/bin/python -B measure/full/audit.py "$1" &&
+  python3 -B measure/diff/build.py &&
+  python3 -B measure/diff/audit.py
+}
+# 1aae9c8
+rebuild_full cmp01
+full_probe fullmenu3 menu 180
+full_probe fullfree1 free 360
+objdump -d -Mintel --start-address=0xc8cac1 --stop-address=0xc8cb15 Driver.exe
+# 8b29849
+rebuild_full sign01
+full_probe fullfree2 free 360
+objdump -d -Mintel --start-address=0x447970 --stop-address=0x447a18 Driver.exe
+# e26862d
+rebuild_full abs01
+full_probe fullfree3 free 360
+objdump -d -Mintel --start-address=0xc8d2b0 --stop-address=0xc8d35a Driver.exe
+# 1d031ae
+rebuild_full tan01
+full_probe fullfree4 free 360
+objdump -d -Mintel --start-address=0xcc89c0 --stop-address=0xcc8abb Driver.exe
+# 23a9976
+rebuild_full exp01
+full_probe fullfree5 free 360
+objdump -d -Mintel --start-address=0xcc8730 --stop-address=0xcc88e0 Driver.exe
+# 63b350c
+rebuild_full trig01
+full_probe fullfree6 free 360
+objdump -d -Mintel --start-address=0xc3927e --stop-address=0xc392ef Driver.exe
+# 45bf4b9
+rebuild_full exam01
+```
+
+**Reverification.** The `45bf4b9` [audit](.bench/4b/cmp01/audit.log) still covers 61,644/61,644 entries and 2,893,806 instructions with 59 explicit traps, 553 objects per target and zero compiler warnings. All 551 generated units in the incremental directory matched the new translation byte for byte. The [separate probe](.bench/4b/cmp01/test.log) returned 1, unwind 321 and the four expected trap reasons 1, 1, 2, 3 on native and Chrome. Probe SHA-256 `aef176ed93080487dbe0a7d791263bfd77f2d7f4b3a419b9b1b158b42268a8c5` differs from the browser game module.
+
+| Commit and Stage 4c totals | Batch 1 | Batch 2 | Batch 3 | Equal calls | Mismatches |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [`63b350c`](.bench/bn/trig01-trace.log) | 2,720,469 | 45,752,269 | 1,373,664 | 49,846,402 | 0 |
+| [`45bf4b9`](.bench/bn/exam01-trace.log) | 2,633,144 | 44,618,226 | 1,317,768 | 48,569,138 | 0 |
+
+The two checks use independent native runs through frame 2,910. Each covers all 18 functions in the original plan. The plan and each loaded binary were verified before accepting the results. The `trig01` loader SHA-256 was `efc0d26307c3b46c2d77889ac0ade9daa0ed0b7007979dbe9c7470bfe2eb6b8d`. The `exam01` loader was `fac9a7da3ad5f6260bc279d6cf32b659f491d0bfeade298e8e8ad3796cf2f637`.
+
+```bash
+# After the corresponding rebuild_full command above. Both incremental runs
+# used DSF_FULL_BUILD=cmp01. Use the selected fresh directory for a clean run.
+check_trace() {
+  cmp .bench/d-jan01/plan.tsv ".bench/d-$DSF_FULL_BUILD/plan.tsv" || return
+  for batch in 1 2 3; do
+    python3 -B -u measure/diff/run.py "$1d$batch" "$batch" >".bench/d-$DSF_FULL_BUILD/$1d$batch.log" 2>&1 || return
+    magick ".bench/$1d$batch/shot-2800.ppm" -resize 400x ".bench/$1d$batch/check.png"
+    python3 -B measure/diff/totals.py "$1d$batch"
+  done
+  python3 -B measure/diff/totals.py --verify "$1d1" "$1d2" "$1d3"
+}
+# 63b350c
+check_trace trig01
+# 45bf4b9
+check_trace exam01
+python3 -B measure/full/run.py "$DSF_FULL_BUILD"
+sha256sum ".bench/4b/$DSF_FULL_BUILD/probe.wasm"
+diff -q .bench/4b/{cmp01,exam01}/table.c
+for unit in .bench/4b/exam01/*.c; do cmp "$unit" ".bench/4b/cmp01/${unit##*/}" || break; done
+```
+
 ### January 1 checkpoint · Stage 4c
 
 **All 47,637,574 calls in the defined three-batch differential trace matched.** The historical run failed at frame 2378 in 0x40b1c0 with original x87 status 0x0025 versus 0x0020. The fresh build using the existing x87 fixes passed through frame 2910 in every batch. No additional change to x87 arithmetic was necessary. The comparison covers the 18 planned guest functions in the native build. It cannot establish correctness of all 61,644 entries or the browser's performance.
