@@ -9,6 +9,22 @@ inside the browser tab: x86 game execution, renderer, audio, input, saves.
 
 The gate applies to **guest CPU p95 on real driving frames in the verified browser-only full recompile**. At or below 66 ms, report the remaining work toward 33.3 ms. Above 66 ms or without a measurement by the deadline, stop and ask which requirement to drop. The final acceptance test still requires three fresh five-minute drives at 960×540, default detail and active game audio. Desktop playback is silenced during automated tests at the user's request. Record any step blocked for over two days and ask for direction.
 
+### January 1 · Fixed-clock driving with the full build
+
+[`45bf4b9` first attempt](.bench/bn/fullbase1.log) used the whole-image worker, 960×540, default detail, Web Audio and a silent desktop sink. The selection transitioned to driving at Present 1,710 and the first pedal event was at 1,711. After 180 warmup Presents the capture reached 1,996, leaving **105 of 1,000 intervals**. Thread 9 stopped in the routine at 0xc28f34, FPREM at 0xc28f3f, slot 6. The last frame had 1,932 draws. No percentile from this incomplete run is accepted.
+
+`645f848` computes FPREM and FPREM1 with the full significand, including partial reduction and the quotient flags. The extended test on hardware, native and Wasm added 160 operand/instruction cases with a reset for each. Native and Wasm each matched **106,778/106,778** checkpoints. The [rebuild](.bench/bn/rem01-wasm.log) replaced three generated files and recompiled the helper in table.c. All 551 guest units linked into 109,173,230 bytes, SHA-256 `7651472641bdcaec3fb37c3987c42dcd40687075c0cb9753728be306ed8f99e7`. The linked resume, two thread contexts, three audio comparisons and negative control passed. The [audit](.bench/4b/cmp01/audit.log) still counted 61,644/61,644 entries, 59 explicit traps and zero warnings across 553 objects per target.
+
+```bash
+# Use full_probe, rebuild_full and check_trace below.
+# 45bf4b9
+full_probe fullbase1 phase1 900
+objdump -d -Mintel --start-address=0xc28f34 --stop-address=0xc28fbe Driver.exe
+# 645f848, incremental build directory cmp01, clean equivalent below
+rebuild_full rem01
+check_trace rem01
+```
+
 ### January 1 · Full recompile in Chrome
 
 The opt-in path uses `html/index-native.html?full` (served at `/?full`), `worker/full-worker.mjs`, `build/x86/full.json` and `build/x86/full.wasm`. It verifies the guest module and PE hashes and uses the existing renderer, Windows services, input, saves and audio. No block engine, cold modules or shader helper modules are loaded for guest execution. The full image counts **page entries**, including entries within nested calls. This is a different work unit from the old block counter. Wall time and guest milliseconds keep the same host clock.
