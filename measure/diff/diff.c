@@ -41,10 +41,28 @@ void install_diff(void){
         MR32(s->pc+1)=(U)s->hook-s->pc-5;
     }
 }
-void report_diff(void){snapshot(0,0,0,0,0);}
+// Each instrumented function is a leaf (plan.py). Freeze admission at
+// Present 2910, then drain every hook from prepare through the final check.
+// A mismatch still writes error.bin immediately and never counts as equal.
+static U active;
+#define CLOSED (1u<<31)
+static void enter_check(void){
+    for(;;){
+        U n=__atomic_load_n(&active,__ATOMIC_RELAXED);
+        if(n&CLOSED){__asm__ volatile("pause");continue;}
+        if(__atomic_compare_exchange_n(&active,&n,n+1,0,__ATOMIC_ACQUIRE,__ATOMIC_RELAXED))return;
+    }
+}
+void report_diff(void){
+    __atomic_fetch_or(&active,CLOSED,__ATOMIC_ACQ_REL);
+    while(__atomic_load_n(&active,__ATOMIC_ACQUIRE)!=CLOSED)__asm__ volatile("pause");
+    snapshot(0,0,0,0,0);
+    __atomic_store_n(&active,0,__ATOMIC_RELEASE);
+}
 typedef struct {U fx[128],resume,stack[64],dest[4];} Before;
 static Before* before(U *entry){return (Before*)(((U)entry+63)&~15u);}
 void prepare(U *entry,U id){
+    enter_check();
     U sp=(U)entry+3108;
     Before *b=before(entry);
     b->resume=MR32(sp);
@@ -100,4 +118,5 @@ void compare(U *after,U id){
     if((fx[1]^b->fx[1])&255)mismatch(id,11,1,fx[1]&255,b->fx[1]&255);
     if(fx[6]!=(t->mxcsr_delta^0x1f80))mismatch(id,12,6,fx[6],t->mxcsr_delta^0x1f80);
     __atomic_fetch_add(&counts[id].equal,1,__ATOMIC_RELAXED);
+    __atomic_fetch_sub(&active,1,__ATOMIC_RELEASE);
 }
