@@ -36,6 +36,9 @@ for a in ('one','negative','+0','denormal','snan','+inf'):
     for b in ('three','+0','negative','+inf','denormal'):
         for op in ('compare_zero','compare_quiet'):
             rows.extend([call('reset87',0x37f),call(op,v[a],v[b])])
+for a in (0,1,2**53+1,2**63-1,2**63,2**63+1,2**64-1):
+    for b in ('three','+0','negative','+inf','denormal'):
+        rows.extend([call('reset87',0x37f),call('negate_product',a,v[b])])
 # Check both C1 directions in the saved status, including a pending
 # upward round immediately before the implicit initialization.
 ten=0x4024000000000000

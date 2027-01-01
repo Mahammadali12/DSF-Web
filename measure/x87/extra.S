@@ -91,3 +91,14 @@ begin compare_quiet
     fucomip st,st(1)
     cmpflags
 .section .note.GNU-stack,"",@progbits
+
+.text
+begin negate_product
+    fild qword ptr [eax]
+    fld qword ptr [eax+8]
+    fmulp st(1),st
+    fchs
+    fnstsw word ptr [edx+8]
+    fst dword ptr [edx+10]
+    finish qword
+.section .note.GNU-stack,"",@progbits

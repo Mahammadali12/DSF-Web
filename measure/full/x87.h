@@ -301,6 +301,8 @@ static inline void fx_save(CPU*c,U addr,int reset){
 #define FX_REG(n) fx_reg(c,n)
 #define FX_PUSH(v) fx_push(c,v)
 #define FX_COPY(n) do{fx_write(c,n,fx_reg(c,0));fx_cancel(c);}while(0)
+// FCHS changes only the sign bit and clears C1, even on extended values.
+#define FX_NEGATE() do{FX x=fx_reg(c,0);x.bits^=FX_SIGN;fx_write(c,0,x);fx_cancel(c);}while(0)
 #define FX_SWAP(n) fx_swap(c,n)
 #define FX_STORE(w) fx_store_op(c,w)
 #define FX_ROOT() fx_sqrt_op(c)
