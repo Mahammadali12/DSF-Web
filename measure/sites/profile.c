@@ -11,6 +11,5 @@ static void capture(unsigned first,unsigned last){
 }
 int main(void){
     capture(0,2);
-    if(__get_cpuid_max(0,0)>=6)capture(6,6);
     capture(0x80000000u,__get_cpuid_max(0x80000000u,0));
 }

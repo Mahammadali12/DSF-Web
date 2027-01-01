@@ -16,8 +16,9 @@ def run(cmd,log):
         if sp.call(cmd,stdout=f,stderr=f):
             print(log,log.read_text()[-1100:],flush=True)
             raise RuntimeError(log)
-headers=max((src/h).stat().st_mtime for h in ('runtime.h','scope.h','x87.h'))
+headers=max((src/h).stat().st_mtime for h in ('runtime.h','scope.h','x87.h','soft87.h','controls.inc'))
 for arch,cc in [('native',native),('wasm',wasm)]:
+    if 'wasm-only' in sys.argv and arch!='wasm':continue
     path=d/arch
     path.mkdir(exist_ok=True)
     units=sorted(d.glob('*.c'))

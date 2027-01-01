@@ -27,6 +27,15 @@ for prefix in ('chain_','fast_'):
                 rows.extend([reset,seed,call(prefix+op,v[num],v[den])])
         for exponent in (-25,-24,23,24,25):
             rows.extend([reset,seed,call(prefix+op,v['three'],(1023+exponent)<<52)])
+# The audio deadline check stores a float without popping, then compares
+# the original extended value with zero. Probe adjacent Int64s separately.
+for a in (0,1,2**53,2**53+1,2**63-1,2**63,2**63+1,2**64-1):
+    for b in (a,(a+1)%2**64,(a-1)%2**64):
+        rows.extend([call('reset87',0x37f),call('compare_int',a,b)])
+for a in ('one','negative','+0','denormal','snan','+inf'):
+    for b in ('three','+0','negative','+inf','denormal'):
+        for op in ('compare_zero','compare_quiet'):
+            rows.extend([call('reset87',0x37f),call(op,v[a],v[b])])
 # Check both C1 directions in the saved status, including a pending
 # upward round immediately before the implicit initialization.
 ten=0x4024000000000000

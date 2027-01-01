@@ -61,3 +61,33 @@ begin observe
     mov word ptr [edx+8],ax
     finish qword
 .section .note.GNU-stack,"",@progbits
+
+.text
+.macro cmpflags
+    setb byte ptr [edx]
+    sete byte ptr [edx+1]
+    setp byte ptr [edx+2]
+    seto byte ptr [edx+3]
+    sets byte ptr [edx+4]
+    fstp st(0)
+    endprobe
+.endm
+begin compare_int
+    fild qword ptr [eax+8]
+    fild qword ptr [eax]
+    fcomip st,st(1)
+    cmpflags
+begin compare_zero
+    fld qword ptr [eax]
+    fdiv qword ptr [eax+8]
+    fst dword ptr [edx+12]
+    fldz
+    fxch st(1)
+    fcomip st,st(1)
+    cmpflags
+begin compare_quiet
+    fld qword ptr [eax+8]
+    fld qword ptr [eax]
+    fucomip st,st(1)
+    cmpflags
+.section .note.GNU-stack,"",@progbits

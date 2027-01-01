@@ -128,6 +128,14 @@ static inline uint16_t fx_status(CPU*c){
     }
     return fsw_get(c);
 }
+// Keep the comparison separate from the flag writes. Fused bodies carry
+// EFLAGS in locals, while alternate entry points write back to CPU.
+U fx_order(CPU*,FX,FX,U);
+#define FX_COMPARE_I(n,quiet) do{ \
+    U order=fx_order(c,fx_reg(c,0),fx_reg(c,n),quiet); \
+    RG_(cf)=order&1;RG_(pf)=order==3;RG_(zf)=order>>1; \
+    RG_(of)=RG_(sf)=RG_(af)=0; \
+}while(0)
 void fx_soft(CPU*,U,FX,U,U);
 FXBits fx_real_store(CPU*,U);
 FXBits fx_integer_store(CPU*,U,U);

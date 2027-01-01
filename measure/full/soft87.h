@@ -271,3 +271,22 @@ FX fx_extended_load(CPU*c,U addr){
     }
     return pack87(sign,m,exp?(int)exp-16383:-16382);
 }
+
+// Greater, less, equal, unordered map to 0, 1, 2, 3. Preserve all 64
+// significand bits even when either operand is outside binary64 range.
+U fx_order(CPU*c,FX a,FX b,U quiet){
+    fx_cancel(c);
+    FXBits x=a.bits&~FX_SIGN,y=b.bits&~FX_SIGN;
+    if(x>FX_INF || y>FX_INF){
+        if(!quiet || (x>FX_INF && !(x&FX_Q)) || (y>FX_INF && !(y&FX_Q)))c->fsw|=FX_IE;
+        return 3;
+    }
+    if(!x && !y)return 2;
+    U neg=a.bits>>63;
+    if((a.bits^b.bits)&FX_SIGN)return neg;
+    if(!x || !y || x==FX_INF || y==FX_INF)
+        return x==y?2:((x<y)^neg);
+    Magnitude87 m=magnitude87(a),n=magnitude87(b);
+    if(m.e!=n.e)return (m.e<n.e)^neg;
+    return m.m==n.m?2:((m.m<n.m)^neg);
+}

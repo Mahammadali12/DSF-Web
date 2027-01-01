@@ -13,6 +13,9 @@ def lower(lifter,ins):
         if op.type!=lift.X86_OP_MEM or op.size not in (4,8):raise lift.Unsupported(m)
         w=op.size*8
         return f'fx_unpack(MR{w}{lifter.ea(op.mem)},{w})'
+    if m in ('fcomi','fcomip','fcompi','fucomi','fucomip','fucompi'):
+        pop=m.endswith(('ip','pi'))
+        return f'FX_COMPARE_I({reg(args[-1])},{int(m.startswith("fu"))});'+('FPOP();' if pop else '')
     if m=='fldcw':
         return f'FX_CONTROL(MR16{lifter.ea(args[0].mem)});'
     if m=='fld' and args[0].type==lift.X86_OP_MEM and args[0].size==10:
