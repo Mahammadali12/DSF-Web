@@ -9,6 +9,46 @@ inside the browser tab: x86 game execution, renderer, audio, input, saves.
 
 The gate applies to **guest CPU p95 on real driving frames in the verified browser-only full recompile**. At or below 66 ms, report the remaining work toward 33.3 ms. Above 66 ms or without a measurement by the deadline, stop and ask which requirement to drop. The final acceptance test still requires three fresh five-minute drives at 960×540, default detail and active game audio. Desktop playback is silenced during automated tests at the user's request. Record any step blocked for over two days and ask for direction.
 
+### January 1 · Full browser build missed the 66 ms threshold
+
+**Guest CPU p95 was 295.075 ms. All 1,000 measured guest intervals exceeded 66 ms.** The fastest was 93.510 ms. Wall p95 was 351.840 ms and the measured average was 4.995 FPS. No measured wall interval met 33.3 ms. Guest p95 alone would need a 4.47× speedup to reach the decision threshold and 8.86× to fit in the entire frame budget. The present build does not support a credible 30 FPS claim. The requested stop rule is being applied to this first complete measurement ahead of January 15. No requirements were dropped.
+
+This is one instrumented full-recompile baseline, before new hot-function optimization experiments. It does not show a theoretical lower bound or a three-run performance comparison. No five-minute acceptance pass has been made. No gain is claimed against the old engine. Its dispatch counters are not comparable and this run did not sample the full module's function-level hotspots.
+
+| Metric | Median | p95 |
+| --- | ---: | ---: |
+| Wall interval, ms | 178.048 | 351.840 |
+| Guest execution, ms | 123.443 | 295.075 |
+| Windows services, ms | 21.458 | 27.340 |
+| Serialization, ms | 7.283 | 8.610 |
+| Queue wait, ms | 0.000 | 0.005 |
+| Renderer CPU, ms | 10.058 | 14.665 |
+| GPU, ms | 16.555 | 19.414 |
+| Draw calls | 1,861 | 2,157 |
+| Host calls | 39,459 | 50,485 |
+| Page entries | 2,177,559.5 | 7,252,385 |
+
+[Run log](.bench/bn/fullbase2.log) at `4b856770ef980d564dba136ad7cc675120f55fe6` used `/?audit&phase1&breakdown&full`, `worker/full-worker.mjs`, `build/x86/full.wasm` from `645f848` (SHA-256 `7651472641bdcaec3fb37c3987c42dcd40687075c0cb9753728be306ed8f99e7`), the existing shared renderer and MX450. The test used 960×540, default detail, audio enabled, desktop output silenced, fixture `17fb9c72…` and seed `8a496137…`. The audio worklet reported nonzero 48 kHz output and repeated samples. The fixed guest clock advanced 33.3 ms per Present with no extra idle time in the measured window. Nonzero sound does not demonstrate glitch-free playback.
+
+The capture reached 1,200 driving Presents, including 180 for warmup after the first pedal event at 1,711. The [1,000 measured intervals](.bench/bn/fullbase2/phase1.tsv) between Presents 1,891 and 2,891 span 200.21414 seconds of wall time. All ten pedal changes, 1,001 Present, cost and GPU records per stream, and 17/17 HUD checks passed, with zero consecutive low-motion samples. [Early screenshot](.bench/bn/fullbase2/1920.png) and [late screenshot](.bench/bn/fullbase2/2880.png). Guest execution is elapsed host time inside Wasm. Concurrent stages and separately ranked percentiles do not add up to wall p95.
+
+```bash
+# 4b85677, previously verified rem01 translation
+export __NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia DSF_LOW_DETAIL=0 DSF_MUTE=0
+python3 -B driver-wasm-port/x86/serve.py --full --test phase1 --port 0 --timeout 900 \
+  --out .bench/bn/fullbase2 >.bench/bn/fullbase2.log 2>&1
+python3 -B driver-wasm-port/tests/phase1.py --full .bench/bn/fullbase2.log
+sha256sum .bench/bn/fullbase2/{phase1.tsv,phase1.json}
+python3 -B - <<'PY'
+import csv
+rows=list(csv.DictReader(open('.bench/bn/fullbase2/phase1.tsv'),delimiter='\t'))
+for key,limit in [('guestMs',66),('wallMs',33.3)]:
+    ms=[float(r[key]) for r in rows]
+    print(key,len(ms),sum(t>limit for t in ms),min(ms),sorted(ms)[949]/limit)
+print(sum(float(r['wallMs']) for r in rows))
+PY
+```
+
 ### January 1 · Fixed-clock driving with the full build
 
 [`45bf4b9` first attempt](.bench/bn/fullbase1.log) used the whole-image worker, 960×540, default detail, Web Audio and a silent desktop sink. The selection transitioned to driving at Present 1,710 and the first pedal event was at 1,711. After 180 warmup Presents the capture reached 1,996, leaving **105 of 1,000 intervals**. Thread 9 stopped in the routine at 0xc28f34, FPREM at 0xc28f3f, slot 6. The last frame had 1,932 draws. No percentile from this incomplete run is accepted.
